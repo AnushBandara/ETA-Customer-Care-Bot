@@ -17,6 +17,29 @@ services:
       interval: 2s
       retries: 30
 
+  # Fake Meta, AI Gateway, and Telegram for acceptance tests (S18). Optional: start with
+  # `docker compose -f docker-compose.test.yml --profile fakes up -d` after `make image`.
+  fake-meta: &fake
+    image: eta-support:dev
+    profiles: [fakes]
+    volumes: ["./tests:/app/tests:ro"]
+    command: ["uvicorn", "tests.fakes.meta:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:55081:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/_calls')"]
+      interval: 2s
+      retries: 30
+
+  fake-gateway:
+    <<: *fake
+    command: ["uvicorn", "tests.fakes.gateway:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:55082:8000"]
+
+  fake-telegram:
+    <<: *fake
+    command: ["uvicorn", "tests.fakes.telegram:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:55083:8000"]
+
   redis:
     image: redis:7
     command: ["redis-server", "--requirepass", "test", "--save", "", "--appendonly", "no"]
