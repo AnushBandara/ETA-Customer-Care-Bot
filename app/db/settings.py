@@ -12,3 +12,12 @@ def get_setting(session: Session, key: str, default: Any = None) -> Any:
     """The stored JSON value, or `default` when the row is missing or holds JSON null."""
     value = session.scalar(select(Setting.value).where(Setting.key == key))
     return default if value is None else value
+
+
+def get_int_setting(session: Session, key: str, default: int) -> int:
+    """A whole number of at least 0. A missing or unusable value gives `default`, so a bad
+    admin entry can never stop the handlers."""
+    try:
+        return max(0, int(get_setting(session, key, default)))
+    except (TypeError, ValueError):
+        return default

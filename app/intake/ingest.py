@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.conversations import Conversation, Event
 from app.db.session import transaction
-from app.db.settings import get_setting
+from app.db.settings import get_int_setting
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
@@ -115,7 +115,8 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
         conv.pending_attachment = True
     conv.last_inbound_at = ev.meta_ts  # every actionable kind is customer-originated
 
-    due = func.now() + timedelta(milliseconds=_debounce_ms(session))
+    debounce = get_int_setting(session, "debounce_ms", DEFAULT_DEBOUNCE_MS)
+    due = func.now() + timedelta(milliseconds=debounce)
     jobs = [
         (create_job(session, "decide", "inbound", f"decide:{event_id}", conv_id, event_id, due),
          "inbound"),
@@ -139,11 +140,3 @@ def _conversation_id(session: Session, page_id: str, psid: str) -> int:
     return session.scalar(
         select(Conversation.id).where(Conversation.page_id == page_id, Conversation.psid == psid)
     )
-
-
-def _debounce_ms(session: Session) -> int:
-    value = get_setting(session, "debounce_ms")
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError):  # missing or not a number
-        return DEFAULT_DEBOUNCE_MS

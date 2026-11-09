@@ -367,8 +367,34 @@ def test_get_started_without_a_start_message(catalog):
 def test_get_started_with_a_start_message(catalog):
     sql("INSERT INTO settings (key, value) VALUES ('start_message_key', '\"T_OFFER\"')")
     tap(wh.postback("u1", "GET_STARTED", "Get Started", mid=False))
-    selected("T_OFFER", "en", path="payload")
+    d = selected("T_OFFER", "en", path="payload")
+    assert d.language_reason == "button"
     assert conv().language is None  # a tapped label is never remembered
+
+
+def test_get_started_with_a_disabled_start_message(catalog):
+    sql("INSERT INTO settings (key, value) VALUES ('start_message_key', '\"T_OFFER\"')")
+    with transaction() as session:
+        versions.disable(session, catalog["T_OFFER"], None)
+    tap(wh.postback("u1", "GET_STARTED", "Get Started"))
+    handed_off("MESSAGE_DISABLED")
+
+
+def test_language_menu_works_while_paused(catalog):
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'decide test')")
+    tap(wh.postback("u1", "MENU:LANG:si-Latn", "Singlish"))
+    assert decisions() == []
+    assert (conv().language, conv().language_reason, conv().ownership) == (
+        "si-Latn",
+        "menu",
+        "bot",
+    )
+
+
+def test_language_menu_in_a_human_conversation_is_stored(catalog):
+    post(wh.staff_echo("u1", "staff here"))
+    tap(wh.postback("u1", "MENU:LANG:en", "English"))
+    assert (conv().language, conv().ownership) == ("en", "human")
 
 
 # --- other rules ---------------------------------------------------------------------------
@@ -435,6 +461,15 @@ def test_three_quick_fragments_give_one_decision(catalog):
 def test_event_older_than_the_deadline(catalog):
     say("link eka ewanna", ts=wh.now_ms() - 6 * 60 * 1000)
     handed_off("STALE_MESSAGE")
+
+
+def test_bad_deadline_setting_uses_the_default(catalog):
+    sql("UPDATE settings SET value = '\"five minutes\"' WHERE key = 'reply_deadline_seconds'")
+    try:
+        say("link eka ewanna")
+    finally:
+        sql("UPDATE settings SET value = '300' WHERE key = 'reply_deadline_seconds'")
+    selected("T_SEND", "si-Latn")
 
 
 def test_deadline_comes_from_settings(catalog):

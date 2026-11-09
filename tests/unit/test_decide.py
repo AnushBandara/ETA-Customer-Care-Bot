@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.db.settings import get_setting
+from app.db.settings import get_int_setting, get_setting
 from app.jobs.celery_app import app as celery
 from app.jobs.tasks import HANDLERS
 from app.routing import decide
@@ -62,7 +62,8 @@ def test_tapped_label_uses_the_known_language(language, reason, expected):
 
 def test_tapped_label_without_a_known_language_is_used_once():
     t, conv = turn("postback", "Get Started")
-    assert t.resolution.language == "en" and t.resolution.remember is False
+    assert (t.resolution.language, t.resolution.reason) == ("en", "button")
+    assert t.resolution.remember is False
     assert conv.language is None
 
 
@@ -81,6 +82,14 @@ class FakeSession:
 @pytest.mark.parametrize(("stored", "expected"), [(None, "default"), (0, 0), ("x", "x")])
 def test_get_setting(stored, expected):
     assert get_setting(FakeSession(stored), "k", "default") == expected
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [(None, 300), (30, 30), ("45", 45), ("5 minutes", 300), ({"a": 1}, 300), (-1, 0)],
+)
+def test_get_int_setting(stored, expected):
+    assert get_int_setting(FakeSession(stored), "k", 300) == expected
 
 
 def test_empty_text_triggers_nothing_without_a_query():

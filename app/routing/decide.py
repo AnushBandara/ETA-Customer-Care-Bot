@@ -20,19 +20,19 @@ from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import ButtonPayload, Message, MessageVersion
 from app.db.session import transaction
-from app.db.settings import get_setting
+from app.db.settings import get_int_setting, get_setting
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, publish_after_commit
-from app.routing.language import Resolution, detect, resolve
+from app.messages.validate import LANGUAGES
+from app.routing.language import Detection, Resolution, detect, resolve
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN, load_terms, match
 from app.routing.triggers import AMBIGUOUS, find_trigger
 
 log = logging.getLogger(__name__)
 
-LANGUAGES = ("si", "si-Latn", "en")
 PAYLOAD_KINDS = ("quick_reply", "postback")
 LOCK_WAIT = 0.5  # seconds before retrying a busy conversation
 DEFAULT_DEADLINE = 300  # seconds (MSG-05)
@@ -62,7 +62,13 @@ def decide(session: Session, event_id: int) -> str:
         return "already_decided"
     conv = session.get(Conversation, event.conversation_id, populate_existing=True)
     if event.revision is None or event.revision < conv.revision:
-        return "superseded"  # a newer turn has its own job (debounce)
+        return "superseded"  # a newer turn has its own job (debounce); no decision row
+    code = (event.payload or "").removeprefix("MENU:LANG:")
+    if event.kind in PAYLOAD_KINDS and event.payload != code and code in LANGUAGES:
+        # A language choice only stores the language (LANG-03). It sends nothing, so no
+        # gate applies, and staff are not asked to look at it.
+        conv.language, conv.language_reason = code, "menu"
+        return "language_menu"
     if conv.ownership == "human":
         return "human"  # staff own it: no decision
     if conv.bot_resume_after is not None and event.meta_ts <= conv.bot_resume_after:
@@ -75,10 +81,13 @@ def decide(session: Session, event_id: int) -> str:
         select(AutomationBlocker.kind)
         .where(AutomationBlocker.resolved_at.is_(None))
         .order_by(AutomationBlocker.started_at)
+        .limit(1)
     )
     if blocker is not None:
         return turn.handoff("BUDGET_PAUSED" if blocker in BUDGET_BLOCKERS else "MANUAL_PAUSE")
-    deadline = timedelta(seconds=get_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE))
+    deadline = timedelta(
+        seconds=get_int_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE)
+    )
     if session.scalar(select(func.now())) - event.meta_ts > deadline:
         return turn.handoff("STALE_MESSAGE")
 
@@ -107,13 +116,14 @@ class Turn:
         self.detection = detect(event.text or "")
         resolution = resolve(self.detection, conv)
         if event.kind in PAYLOAD_KINDS:
-            # A tapped label is ours, not the customer's writing: it never changes the
-            # remembered language, and a known language wins over the label's language.
+            # A tapped label is not the customer's writing: it never changes the remembered
+            # language, and a known language wins. Without one, the label's language is used
+            # for this reply only. Meta shows Get Started in the user's Facebook language,
+            # so it is a fair signal for a new customer.
             if conv.language is not None:
-                reason = "menu" if conv.language_reason == "menu" else "context"
-                resolution = Resolution(conv.language, reason, False)
+                resolution = resolve(Detection("unknown", False, False, "label"), conv)
             else:
-                resolution = Resolution(resolution.language, resolution.reason, False)
+                resolution = Resolution(resolution.language, "button", False)
         elif resolution.remember:  # a clear turn in another language (LANG-02)
             conv.language, conv.language_reason = resolution.language, "detected"
         self.resolution = resolution
@@ -124,18 +134,12 @@ class Turn:
             return self.button(payload.removeprefix("BTN:"))
         if payload == "MENU:HUMAN":
             return self.handoff("HUMAN_REQUESTED")
-        code = payload.removeprefix("MENU:LANG:")
-        if payload.startswith("MENU:LANG:") and code in LANGUAGES:
-            self.conv.language, self.conv.language_reason = code, "menu"  # sends nothing
-            return "language_menu"
         if payload == "GET_STARTED":
             key = get_setting(self.session, "start_message_key")
-            message_id = self.session.scalar(
-                select(Message.id).where(Message.key == key, Message.status == "enabled")
-            )
+            message_id = self.session.scalar(select(Message.id).where(Message.key == key))
             if message_id is not None:
-                return self.select("payload", message_id)
-        return self.handoff("NO_MATCH")
+                return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
+        return self.handoff("NO_MATCH")  # unknown payload or no start message
 
     def button(self, button_id: str) -> str:
         """A button belongs to an enabled message and points at a target message.
@@ -152,24 +156,24 @@ class Turn:
         target = next((b["target_key"] for b in buttons or [] if b["button_id"] == button_id), None)
         if target is None:
             return self.handoff("NO_MATCH")  # unknown or stale (BTN-01)
-        message_id = self.session.scalar(
-            select(Message.id).where(Message.key == target, Message.status == "enabled")
-        )
+        message_id = self.session.scalar(select(Message.id).where(Message.key == target))
         if message_id is None:
-            return self.handoff("MESSAGE_DISABLED")
-        return self.select("payload", message_id)
+            return self.handoff("NO_MATCH")
+        return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
 
     def select(self, path: str, message_id: int) -> str:
         """Queue the message for sending (S9 renders and sends it), or hand off."""
         language = self.resolution.language
         if language is None:
             return self.handoff("LANGUAGE_UNCLEAR")
-        variants = self.session.scalar(
-            select(MessageVersion.variants)
-            .join(Message, Message.current_version_id == MessageVersion.id)
-            .where(Message.id == message_id, Message.status == "enabled")
-        )
-        if not variants or not (variants.get(language) or {}).get("text"):
+        row = self.session.execute(
+            select(Message.status, MessageVersion.variants)
+            .join(MessageVersion, Message.current_version_id == MessageVersion.id)
+            .where(Message.id == message_id)
+        ).one_or_none()
+        if row is None or row.status != "enabled":
+            return self.handoff("MESSAGE_DISABLED")
+        if not (row.variants.get(language) or {}).get("text"):
             return self.handoff("NO_VARIANT")  # design §9.5
         decision = self._decision(path, "selected", message_id=message_id)
         outbound = OutboundMessage(
