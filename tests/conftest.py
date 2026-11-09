@@ -14,3 +14,13 @@ TEST_ENV = {
 }
 
 os.environ.update(TEST_ENV)
+
+# Fake Meta, AI Gateway, and Telegram servers, started on first use (tests/support/servers.py).
+from tests.support.servers import (  # noqa: E402, F401
+    _gateway_server,
+    _meta_server,
+    _telegram_server,
+    fake_gateway,
+    fake_meta,
+    fake_telegram,
+)
