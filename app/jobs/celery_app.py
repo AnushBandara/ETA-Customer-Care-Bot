@@ -8,6 +8,7 @@ import time
 
 from celery import Celery, bootsteps
 from celery.beat import PersistentScheduler
+from celery.schedules import crontab
 from celery.signals import worker_process_init
 from kombu import Exchange, Queue
 
@@ -23,7 +24,14 @@ app = Celery(
     "eta",
     broker=get_settings().redis_dsn,
     # Every module that registers a handler, so spawned and forked workers all have them.
-    include=["app.jobs.tasks", "app.jobs.sweeper", "app.routing.decide"],
+    include=[
+        "app.jobs.tasks",
+        "app.jobs.sweeper",
+        "app.routing.decide",
+        "app.sending.dispatch",
+        "app.sending.profile",
+        "app.sending.reconcile",
+    ],
 )
 app.conf.update(
     task_acks_late=True,
@@ -47,6 +55,16 @@ app.conf.update(
             "task": "app.jobs.sweeper.sweep_jobs",
             "schedule": 10.0,
             "options": {"queue": "maintenance", "expires": 10},
+        },
+        "resolve_dispatching_sends": {
+            "task": "app.sending.reconcile.resolve_dispatching_sends",
+            "schedule": 30.0,
+            "options": {"queue": "maintenance", "expires": 30},
+        },
+        "refresh_profiles": {
+            "task": "app.sending.profile.refresh_profiles",
+            "schedule": crontab(hour=21, minute=30),  # 03:00 Asia/Colombo (UTC+05:30)
+            "options": {"queue": "profile"},
         },
     },
 )

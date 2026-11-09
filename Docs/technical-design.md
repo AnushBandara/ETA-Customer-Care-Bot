@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.8 draft · **Date** 9 November 2026  
+**Version** 1.9 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1158,7 +1158,7 @@ def usable_first_name(raw: str | None) -> str | None:
 
 The name is inserted as stored, in whatever script the profile uses [NAME-02].
 
-**Name lookup at send time.** If the variant needs a name, the name has never been fetched, and the `profile_fetch` job has not finished, the send handler makes one direct profile call with a 2-second timeout before authorizing. That call happens outside the lock and transaction. On any failure, it uses the no-name version [MSG-07].
+**Name lookup at send time.** If the variant needs a name, the name has never been fetched, and the `profile_fetch` job has not finished, the send handler makes one direct profile call with a 2-second timeout before authorizing. That call happens outside the lock and transaction and has one overall 2-second limit (httpx timeouts apply per phase, so the call runs in a thread the handler stops waiting for). On any failure, it uses the no-name version and stores only the lookup time, so it is not tried again for 30 days. A profile without a first name never erases a stored one [MSG-07].
 
 ---
 
@@ -1233,12 +1233,15 @@ Authorization: Bearer <PAGE_ACCESS_TOKEN>
 | Result | Action |
 | --- | --- |
 | 200 with `message_id` | `sent`, store `meta_mid`, set `accepted_at`. Update `conv.last_bot_message_id` and `last_bot_sent_at`. Create a review item (§14). Apply label and milestone effects (`LINK_SENT` if the message is flagged as a link message). Mark the decision `sent`. |
-| Rate limit (error codes 4, 17, 32, 613) | Back to `queued`. `retry_later` with exponential backoff (2, 4, 8 s, capped). The next attempt passes every gate again, including the deadline. |
-| Temporary send error (code 1200) | Same as rate limit, at most 3 attempts. |
+| Rate limit (error codes 4, 17, 32, 613), with any HTTP status | Back to `queued`. Retry after half the time since the decision (2 s to 60 s), using no job attempt. The next attempt passes every gate again, including the deadline, which ends the retries. |
+| Temporary send error (code 1200) with any HTTP status, or no connection to Meta | Back to `queued` with backoff, at most 3 attempts, then `failed` and `SEND_FAILED`. |
 | Outside messaging window (code 10, subcode 2018278), recipient unavailable (551) | `failed`. Hand off with `STALE_MESSAGE` or `SEND_FAILED`. |
-| Token invalid (190) or permission (10, 200–299) | `failed`. Open a `META_AUTH` or `META_PERMISSION` blocker, which pauses all automation. Hand off. Alert. |
+| Token invalid (190) or permission (10 without a subcode, 200–299) | `failed`. Open a `META_AUTH` or `META_PERMISSION` blocker, which pauses all automation. Hand off with `SEND_FAILED`. Alert. |
+| Code 10 with another subcode (a policy about this recipient) | `failed`. Hand off with `SEND_FAILED`. No blocker. |
 | Other 4xx | `failed`. Hand off with `SEND_FAILED`. |
-| HTTP 5xx, timeout, connection reset after the request was sent | `uncertain`. |
+| HTTP 5xx without a retry code, timeout, connection reset after the request was sent, 200 without `message_id` | `uncertain`. |
+
+The result is recorded under the lock in its own transaction, before the job is finished, so a claim that expired while waiting cannot roll back what Meta answered. A definite answer still applies if the sweeper already marked the send `uncertain`.
 
 `SEND_FAILED` and `STAFF_TAKEOVER` extend the [HND-01] reason list (§24).
 
@@ -1249,6 +1252,7 @@ Authorization: Bearer <PAGE_ACCESS_TOKEN>
 - An outbound stuck in `dispatching` for more than 60 s, because the worker crashed mid-call, becomes `uncertain`.
 - An `uncertain` outbound is resolved when an `echo_bot` event with `echo_metadata = 'ob:<id>'` arrives. Ingest handles this immediately: it marks the outbound `sent`, creates the review item, and applies labels.
 - An `uncertain` outbound older than 120 s with no echo opens a handoff with `SEND_UNCERTAIN`. It is never resent [REL-01].
+- A `queued` outbound whose send job is no longer pending or claimed, older than the reply deadline plus 60 s, becomes `failed` (`send_job_lost`) and opens a handoff with `SEND_FAILED`. No customer is left without a reply or a handoff.
 
 ---
 
@@ -1685,6 +1689,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S6 message changes (v1.6) | `normalize()` (plan S7.1) was built in S6, because trigger phrases are stored normalized. Validation runs against a `Catalog` (keys, enabled triggers and button IDs, link domains) instead of the plan's `enabled_messages` argument, and covers the extra rules in §11.1. Names keep Sinhala zero-width joiners and need a letter (§11.3, NAME-02 v2.2). `render` raises `NoVariant` for a missing language and returns Meta quick replies. The YAML import takes `--user <email>` (the version author), adds `link_domains`, creates new messages disabled, saves a version only when content changed, and never changes status. |
 | S7 text tools (v1.7) | Word lists: `app/routing/data/singlish.txt` (521 tokens, curated from frequent export tokens with names removed, needs fluent review) and `english.txt` (wordfreq top 5,000 minus Singlish). Language: the Sinhala share ignores product terms and counts vowel signs; English needs two English tokens (§9.4); product terms add `apk`, `download`, `install`, `login`, `password`, `messenger`, `whatsapp`, `facebook`. `resolve(detection, conversation)` reads the menu choice from `conversation.language_reason`. Redaction: NFC first; the general phone pattern was narrowed to `+` numbers, because it replaced dates and amounts the model needs (§10.3); sentence punctuation after a link stays; names never match inside a placeholder. Sensitive terms are checked with non-`human` topics first. `.gitignore` now anchors `/Data/`, because git ignores case on macOS and Windows and `Data/` also matched `app/routing/data/`. |
 | S8 rules routing (v1.8) | Phase A writes no decision row for a superseded fragment, a human-owned turn, a turn before resume, or a language menu tap (the schema's `superseded` status is used by phase C only). A language menu tap is stored before the gates, so it never opens a handoff. `button_payloads.message_id` is the message that owns the button; decide reads the target from that message's current version. A tapped label never changes the remembered language; with no known language, its language is used for that reply only (reason `button`), because Meta shows Get Started in the user's Facebook language. Context-trigger windows count from the customer's message time, and a bot message sent after the customer wrote is not context. Numeric settings that are missing or not numbers fall back to their defaults. Until S12, a turn that needs the model hands off with `NO_MATCH`. |
+| S9 sending (v1.9) | The send handler goes from `queued` straight to `dispatching` in the authorization transaction (`authorized_at` is set; the separate `authorized` state is not used). The §12.4 table now retries throttle and temporary codes even with a 5xx status, treats code 10 with a subcode as a per-recipient failure (no global pause), retries no-connection errors like code 1200, and treats 200 without `message_id` as uncertain. Rate limits back off by time since the decision and use no attempt. The result transaction is separate from finishing the job. The sweep also hands off orphaned queued replies (§12.5). `button_payloads` is unchanged; `refresh_profiles` covers customers who wrote in the last 30 days. `GRAPH_BASE_URL` (default Graph) lets tests use the fake Meta. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |

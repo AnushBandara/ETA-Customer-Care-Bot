@@ -21,7 +21,7 @@ from app.jobs.celery_app import QUEUES, app
 from app.jobs.claims import create_job
 from app.jobs.sweeper import sweep_jobs
 from app.jobs.tasks import publish
-from tests.support.jobs_app import HANG_FIRST, HOLD, KIND, QUICK
+from tests.support.jobs_modes import HANG_FIRST, HOLD, KIND, QUICK
 
 ROOT = Path(__file__).parents[2]
 

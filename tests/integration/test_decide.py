@@ -9,58 +9,22 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-from app.db.session import get_engine, transaction
+from app.db.session import transaction
 from app.jobs import tasks
 from app.jobs.locks import conversation_lock
 from app.messages import versions
 from app.routing import decide as decide_module
 from app.routing.triggers import AMBIGUOUS, find_trigger
-from app.webhook.main import PATH, app
+from tests.support import flow
 from tests.support import webhook as wh
-
-PAGE = wh.TEST_PAGE_ID
-EMAIL = "admin@decide.test"
-MINE = "SELECT id FROM messages WHERE key LIKE 'T\\_%'"
-client = TestClient(app)
-
-
-def sql(statement: str, **params):
-    with get_engine().begin() as conn:
-        return conn.execute(text(statement), params)
+from tests.support.flow import PAGE, conv, decisions, post, sql
 
 
 @pytest.fixture(autouse=True)
-def clean():
-    blockers = sql("SELECT id FROM automation_blockers WHERE resolved_at IS NULL").scalars().all()
-    sql("UPDATE automation_blockers SET resolved_at = now() WHERE resolved_at IS NULL")
-    yield
-    sql(
-        "DELETE FROM audit_log a USING handoffs h, conversations c WHERE a.target_type = 'handoff' "
-        "AND a.target_id = h.id::text AND c.id = h.conversation_id AND c.page_id = :p",
-        p=PAGE,
-    )
-    sql(
-        "DELETE FROM audit_log a USING messages m WHERE a.target_type = 'message' "
-        "AND a.target_id = m.id::text AND m.key LIKE 'T\\_%'"
-    )
-    convs = "SELECT id FROM conversations WHERE page_id = :p"
-    for table in ("jobs", "contact_labels", "handoffs", "outbound_messages", "decisions", "events"):
-        sql(f"DELETE FROM {table} WHERE conversation_id IN ({convs})", p=PAGE)  # noqa: S608
-    sql("DELETE FROM conversations WHERE page_id = :p", p=PAGE)
-    for table in ("message_triggers", "button_payloads"):
-        sql(f"DELETE FROM {table} WHERE message_id IN ({MINE})")  # noqa: S608
-    sql("UPDATE messages SET current_version_id = NULL WHERE key LIKE 'T\\_%'")
-    sql(f"DELETE FROM message_versions WHERE message_id IN ({MINE})")  # noqa: S608
-    sql("DELETE FROM messages WHERE key LIKE 'T\\_%'")
-    sql("DELETE FROM allowed_link_domains WHERE domain LIKE '%.test'")
-    sql("DELETE FROM users WHERE email = :e", e=EMAIL)
-    sql("DELETE FROM sensitive_terms WHERE normalized_term LIKE 'zz %'")
-    sql("DELETE FROM settings WHERE key = 'start_message_key'")
-    sql("DELETE FROM automation_blockers WHERE details = 'decide test'")
-    sql("UPDATE automation_blockers SET resolved_at = NULL WHERE id = ANY(:ids)", ids=blockers)
+def flow_db():
+    with flow.cleaned():
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -104,42 +68,11 @@ SPECS = {
 
 @pytest.fixture
 def catalog() -> dict[str, int]:
-    sql("INSERT INTO allowed_link_domains VALUES ('get.test') ON CONFLICT DO NOTHING")
-    user = sql(
-        "INSERT INTO users (email, name, role, password_hash) VALUES (:e, 'A', 'admin', 'x') "
-        "RETURNING id",
-        e=EMAIL,
-    ).scalar()
-    ids = {}
-    with transaction() as session:
-        for key in SPECS:
-            ids[key] = versions.create_message(session, key, key, user).id
-        for key, spec in SPECS.items():
-            data = {"description": "", "model_available": False, "buttons": [], **spec}
-            versions.save_version(session, ids[key], data, user)
-            versions.enable(session, ids[key], user)
-    return ids
-
-
-def post(*items):
-    raw, headers = wh.signed(wh.event(*items))
-    assert client.post(PATH, content=raw, headers=headers).status_code == 200
+    return flow.make_catalog(SPECS)
 
 
 def decide_all():
-    """Run every decide job for the test Page, as a worker would once they are due."""
-    sql(
-        "UPDATE jobs SET due_at = now() WHERE kind = 'decide' AND status = 'pending' "
-        "AND conversation_id IN (SELECT id FROM conversations WHERE page_id = :p)",
-        p=PAGE,
-    )
-    jobs = sql(
-        "SELECT j.id FROM jobs j JOIN conversations c ON c.id = j.conversation_id "
-        "WHERE c.page_id = :p AND j.kind = 'decide' AND j.status = 'pending' ORDER BY j.id",
-        p=PAGE,
-    ).scalars()
-    for job_id in jobs:
-        tasks.run_job(job_id)
+    flow.run_jobs("decide")
 
 
 def say(body, psid="u1", **kwargs):
@@ -165,21 +98,6 @@ def new_conversation(psid="u1", language=None, last_bot=None, minutes_ago=1):
         m=last_bot,
         n=minutes_ago,
     )
-
-
-def conv(psid="u1"):
-    return sql("SELECT * FROM conversations WHERE page_id = :p AND psid = :u", p=PAGE, u=psid).one()
-
-
-def decisions(psid="u1"):
-    return sql(
-        "SELECT d.*, m.key AS message_key FROM decisions d "
-        "JOIN conversations c ON c.id = d.conversation_id "
-        "LEFT JOIN messages m ON m.id = d.message_id "
-        "WHERE c.page_id = :p AND c.psid = :u ORDER BY d.id",
-        p=PAGE,
-        u=psid,
-    ).all()
 
 
 def selected(key, language, path="rule", psid="u1"):
@@ -381,7 +299,7 @@ def test_get_started_with_a_disabled_start_message(catalog):
 
 
 def test_language_menu_works_while_paused(catalog):
-    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'decide test')")
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'test')")
     tap(wh.postback("u1", "MENU:LANG:si-Latn", "Singlish"))
     assert decisions() == []
     assert (conv().language, conv().language_reason, conv().ownership) == (
@@ -493,13 +411,13 @@ def test_deadline_comes_from_settings(catalog):
     ],
 )
 def test_active_blocker(catalog, kind, reason):
-    sql("INSERT INTO automation_blockers (kind, details) VALUES (:k, 'decide test')", k=kind)
+    sql("INSERT INTO automation_blockers (kind, details) VALUES (:k, 'test')", k=kind)
     say("link eka ewanna")
     handed_off(reason)
 
 
 def test_attachment_comes_before_blockers(catalog):
-    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'decide test')")
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'test')")
     tap(wh.attachment("u1", ("audio",)))
     handed_off("VOICE")
 

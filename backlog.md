@@ -327,20 +327,44 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 21. Stage S9: sending
+
+- **Asked (2026-11-09):** "start s9" (after confirming no AI Gateway key is needed before S21). No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s9-sending`, tag `stage-9`):**
+  - `app/meta/graph.py`: Graph client (send 10 s, profile 2 s, labels, Messenger profile; token in the header only). `app/meta/errors.py`: `classify` into ok, retryable, permanent, auth, permission, uncertain.
+  - `app/sending/authorize.py`: every design §12.2 gate under the lock, rendering the current version, `dispatching` committed before the call.
+  - `app/sending/dispatch.py`: `handle_send` (name lookup, authorize, Send API outside any transaction, result in a second locked transaction, then finish the job separately). Rate limits, temporary errors, permanent errors, token and permission blockers, uncertain sends.
+  - `app/sending/reconcile.py`: `mark_sent`, `hand_off`, echo matching (`ob:<id>`, wired into ingest), and `resolve_dispatching_sends` every 30 s (stuck to uncertain, uncertain to `SEND_UNCERTAIN`, orphaned queued replies to `SEND_FAILED`).
+  - `app/sending/profile.py`: `profile_fetch` handler, send-time lookup with one overall 2 s limit, `refresh_profiles` daily at 03:00 Colombo.
+  - `app/budget/blockers.py`: `active_blocker`, `pause_reason`, `open_blocker` (decide uses them too). `app/db/settings.py`: `reply_deadline`.
+  - Handlers `send` and `profile_fetch` registered; Celery includes the sending modules; beat runs the two new tasks. `GRAPH_BASE_URL` setting (tests point it at the fake Meta).
+  - Tests: `tests/support/flow.py` (shared flow helpers; `test_decide.py` now uses them) and `tests/support/jobs_modes.py`.
+- **Tests:** 953 in total, 100% coverage of `app/`. End to end: a signed webhook reaches the fake Meta `/me/messages` with the right text in under 10 s with the debounce, and the fake's echo comes back through a served webhook and is matched. T03 (current version, disabled, missing variant), T09 (old turn, out of order, crash after the call with and without an echo, never resent), T14 (Sinhala, Latin, emoji, digits, missing, failed, and 3 s slow names), rate limit, temporary, permanent, auth and permission errors, new message and takeover before sending, races.
+- **Found while testing:** the worker test app replaced the real `profile_fetch` handler in the pytest process because a test imported it for constants. The constants moved to `tests/support/jobs_modes.py`.
+- **Code review:** 10 findings. Fixed 9: 5xx with a retry code, a definite answer after the sweeper's mark, rate-limit backoff reset by lock waits, the 2 s profile limit being per phase, a per-recipient code-10 error pausing everything, a lost claim rolling back Meta's answer, a refresh erasing a stored name, orphans ending `cancelled`, and three copies of the deadline lookup. Partly fixed: the message is read once in authorize; the per-retry name check stays (one query).
+- **Decisions (defaults, not asked), recorded in design §24 (v1.9):** rate limits use no attempt and stop at the reply deadline; code 10 with a subcode fails only that reply; orphaned replies go to staff; profile refresh only for customers active in 30 days; a send-time lookup failure is not retried for 30 days.
+- **Notes for later stages:**
+  - S10: add the review item and `LINK_SENT` effects in `reconcile.mark_sent` (the one place both the send result and the echo use). The `label_sync` handler must be in Celery's `include`.
+  - S11: when a blocker opens, cancel queued replies and hand off (design §15.6); `open_blocker` is the place to call it.
+  - S15: set httpx logging to WARNING (its INFO lines contain the PSID in profile URLs); alert on `META_*` blockers and `SEND_UNCERTAIN`.
+- **Files:** `app/meta/graph.py`, `app/meta/errors.py`, `app/sending/`, `app/budget/`, `app/db/settings.py`, `app/routing/decide.py`, `app/intake/ingest.py`, `app/jobs/celery_app.py`, `app/config.py`, `.env.example`, `tests/conftest.py`, `tests/support/flow.py`, `tests/support/jobs_modes.py`, `tests/support/jobs_app.py`, `tests/unit/test_graph.py`, `tests/unit/test_sending.py`, `tests/unit/test_decide.py`, `tests/unit/test_jobs.py`, `tests/unit/test_webhook.py`, `tests/integration/test_sending.py`, `tests/integration/test_decide.py`, `tests/integration/test_jobs_worker.py`, `Docs/technical-design.md` (v1.9), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.8 draft | `Docs/technical-design.md` |
+| Technical design | 1.9 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S8 done (tags `stage-0` to `stage-8`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S9 done (tags `stage-0` to `stage-9`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S9: sending.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S10: label sync, review, return to bot.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S10 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S11 onward in order. B3 (Meta feasibility) can start once B1 is done, since S9 is done. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
