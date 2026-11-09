@@ -1,0 +1,7 @@
+# Allow-list: send only what the image needs. Keeps Data/, .env, secrets and backups out.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!app/
+**/__pycache__
