@@ -13,7 +13,8 @@ services:
     volumes: [pgdata:/var/lib/postgresql/data]
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U eta -d eta"]
+      # TCP, not the socket: the first-start init server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eta -d eta"]
       interval: 5s
       retries: 20
 
