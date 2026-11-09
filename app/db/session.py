@@ -16,10 +16,11 @@ SessionLocal = sessionmaker(expire_on_commit=False)
 @lru_cache
 def get_engine() -> Engine:
     # Sessions run in UTC, so date_trunc('month', now()) means the UTC month (design §6, §15).
+    # connect_timeout: an unreachable database fails fast instead of hanging for minutes.
     return create_engine(
         get_settings().database_dsn,
         pool_pre_ping=True,
-        connect_args={"options": "-c timezone=UTC"},
+        connect_args={"options": "-c timezone=UTC", "connect_timeout": 5},
     )
 
 

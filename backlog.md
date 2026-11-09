@@ -198,6 +198,26 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Notes for later stages:** S5 should put `TEST_PAGE_ID`, `TEST_APP_ID`, and `TEST_APP_SECRET` from `tests/support/webhook.py` into the test settings. The fake Meta accepts JSON bodies only, so S10's label calls should send JSON.
 - **Files:** `tests/fakes/`, `tests/support/`, `tests/conftest.py`, `tests/unit/test_fakes.py`, `docker-compose.test.yml`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
 
+### 15. Stage S3: job system
+
+- **Asked (2026-11-09):** "start s3". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s3-jobs`, tag `stage-3`):**
+  - `app/jobs/celery_app.py`: design §8.3 config, five queues with their own exchanges and routing keys, beat schedule (`sweep_jobs` every 10 s), worker heartbeat timer, beat scheduler that writes beat's heartbeat, and the fork hook from S1's note.
+  - `app/jobs/claims.py`: `create_job` (idempotent), `claim`, `complete`, `retry_later`, `fail`, `cancel_jobs`, and `ClaimLost`.
+  - `app/jobs/tasks.py`: `run_job`, `HANDLERS`, `publish`, `publish_after_commit` (dropped on rollback).
+  - `app/jobs/sweeper.py`, `app/jobs/locks.py`, `app/jobs/heartbeats.py`.
+- **Tests:** 183 in total, 100% coverage of `app/`.
+  - Unit: config, queues, beat schedule, heartbeats, fork hook, `run_job` error paths, publishing, lock call.
+  - Integration (database): claim edge cases (not due, already claimed, expired claim, finished), fencing, retry and publish after commit, lock waits, cancel, sweeper, `run_job`, lock, heartbeat upsert. The plan calls the claim tests unit tests; they need PostgreSQL, so they are in `tests/integration/test_claims.py`.
+  - Integration (real Celery workers and beat): a job runs once; two publishes run it once; a lost message runs after the sweeper; a killed worker's job runs again after its claim expires (the 90 s wait is fast-forwarded in the database); one conversation never runs two jobs at once; workers and beat write heartbeats.
+- **Found while testing:**
+  - Queues need their own routing keys. Without them, a message for one queue reached all five.
+  - On macOS, Celery starts pool children with "spawn", so they import only `include` modules. Handlers must be registered by modules the worker imports. The test worker app adds itself to `include`.
+- **Code review:** 10 findings. Fixed 6: attempt cap for jobs that keep killing their worker, lock waits not counted, sweeper throttle for expired claims, heartbeat from a worker timer, connect timeout, ORM heartbeat upsert. Not changed: republishing new jobs at the next sweep (the design's trade-off for fast recovery, at most one duplicate per 30 s), cancelling claimed jobs (the design relies on handler gates), and clock skew (one host). The 10th finding (backlog entry) is this entry.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.3):** claim fencing with `ClaimLost`; `retry_later(counts=False)` for lock waits; 5 attempts with backoff for unexpected errors; only the exception type in `last_error` and logs; heartbeats from processes, not queued tasks (plan S3.6 put a `heartbeat` task in the beat schedule).
+- **Notes for later stages:** handlers finish jobs in their own transaction (`complete(session, job)`), and use `counts=False` for lock waits. Register handlers in a module that `app.jobs.tasks` imports, so spawned or forked workers all have them. S15 should alert on `failed` jobs and on queue backlog age, since heartbeats no longer show backlog.
+- **Files:** `app/jobs/`, `app/db/session.py`, `tests/unit/test_jobs.py`, `tests/unit/test_db_session.py`, `tests/integration/test_claims.py`, `tests/integration/test_jobs_worker.py`, `tests/support/jobs_app.py`, `Docs/technical-design.md` (v1.3), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -205,15 +225,15 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.2 draft | `Docs/technical-design.md` |
+| Technical design | 1.3 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0, S1, S2 done (tags `stage-0` to `stage-2`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S3 done (tags `stage-0` to `stage-3`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S3: job system.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
+1. **S4: handoff core and label state.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S4 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S5 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

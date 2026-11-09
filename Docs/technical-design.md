@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.2 draft · **Date** 9 November 2026  
+**Version** 1.3 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.1](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -848,9 +848,9 @@ A beat task, `sweep_jobs`, runs every 10 seconds on `maintenance`:
 ```sql
 WITH due AS (
   SELECT id FROM jobs
-  WHERE (status = 'pending' AND due_at <= now()
-         AND (enqueued_at IS NULL OR enqueued_at < now() - interval '30 seconds'))
-     OR (status = 'claimed' AND claimed_until < now())
+  WHERE ((status = 'pending' AND due_at <= now())
+         OR (status = 'claimed' AND claimed_until < now()))
+    AND (enqueued_at IS NULL OR enqueued_at < now() - interval '30 seconds')
   ORDER BY due_at
   LIMIT 500
   FOR UPDATE SKIP LOCKED
@@ -873,7 +873,7 @@ def conversation_lock(session, conversation_id) -> bool:
 
 The two-integer form keeps lock keys separate from any other advisory locks. Conversation IDs must stay under 2³¹, which this workload never reaches. The lock is transaction-scoped, so it is released at commit or rollback, including when a worker crashes. Handlers never hold it across a network call (§9.1, §12.2) [QUE-02].
 
-If the lock is busy, the handler calls `retry_later(delay=0.5 s)`.
+If the lock is busy, the handler calls `retry_later(delay=0.5 s, counts=False)`, so the wait does not use up the job's attempts.
 
 ### 8.6 Beat schedule
 
@@ -882,7 +882,7 @@ If the lock is busy, the handler calls `retry_later(delay=0.5 s)`.
 | `sweep_jobs` | maintenance | 10 s |
 | `resolve_dispatching_sends` (§12.5) | maintenance | 30 s |
 | `reconcile_labels` | labels | 60 s |
-| `heartbeat` (each worker records its own) | each | 30 s |
+| Heartbeats: each worker from a timer in its own process, beat on its own tick. Not queued tasks. | none | 30 s |
 | `evaluate_alerts` | maintenance | 60 s |
 | `budget_period_rollover` | maintenance | 5 min |
 | `refresh_profiles` (older than 30 days) | profile | daily 03:00 Asia/Colombo |
@@ -1661,6 +1661,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | New handoff reasons | `STAFF_TAKEOVER` (staff echo) and `SEND_FAILED` (definite non-retryable send error). |
 | Debounce | 1.5 s coalescing window for rapid fragments. |
 | S0 build fixes (v1.1) | Redis starts through the image entrypoint, so it runs as user `redis`, not root. Its password goes in on stdin, not in process arguments. The PostgreSQL health check uses TCP, because the first-start init server listens on the socket only. The image uses `python:3.12-slim-trixie`, so `pg_dump` 17 can dump the PostgreSQL 16 server. |
+| S3 job system changes (v1.3) | `complete`, `retry_later`, and `fail` run in the handler's session and apply only while the worker still holds the claim (the claim's `attempts` is the fencing token). Otherwise they raise `ClaimLost` and the work rolls back. Lock waits use `retry_later(counts=False)`. An unexpected handler error retries with backoff (2, 4, 8 s ... up to 5 min); after 5 counted attempts, or on a 6th claim (a worker killed each time), the job fails. Only the exception type goes into `last_error` and logs, because messages can hold customer text. The sweeper throttles expired claims like pending jobs (§8.4). Heartbeats come from a timer in each worker and from beat's own tick, not from queued tasks, so a backlog cannot make a live worker look dead (§8.6). Each Celery queue has its own exchange and routing key. Database connections time out after 5 s. |
 | S1 schema changes (v1.2) | `message_triggers` gets an `id` key and a unique `(phrase, message, language, after_message)` constraint, so one message can use a phrase for several languages or contexts. The constraint's index serves the phrase lookup, so `message_triggers_phrase` is dropped. `login_attempts` gets a `(key, at)` index for the login rate limit. The `eval` table columns are defined (§6.8). `updated_at` columns update on ORM writes; hand-written SQL sets them itself. Sessions run in UTC. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
