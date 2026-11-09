@@ -1,6 +1,7 @@
 """The real Celery app plus a test handler, for worker integration tests.
 
-Run with `celery -A tests.support.jobs_app worker`. The handler serves kind "profile_fetch"
+Run with `celery -A tests.support.jobs_app worker`. Only worker processes load this module:
+loading it replaces the real handler for KIND. The handler serves kind "profile_fetch"
 and records each run in test_job_runs, which tests/integration/test_jobs_worker.py creates.
 `ref_id` picks the behaviour:
 
@@ -18,10 +19,7 @@ from app.jobs.celery_app import app  # the app celery -A finds
 from app.jobs.claims import complete, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS
-
-QUICK, HOLD, HANG_FIRST = 0, 1, 2
-HOLD_SECONDS = 0.5
-KIND = "profile_fetch"
+from tests.support.jobs_modes import HANG_FIRST, HOLD, HOLD_SECONDS, KIND
 
 START = text(
     "INSERT INTO test_job_runs (job_id, attempt, started_at) "
