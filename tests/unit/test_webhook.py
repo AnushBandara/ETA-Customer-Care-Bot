@@ -11,6 +11,7 @@ from psycopg.errors import LockNotAvailable
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
+from app.db.settings import get_int_setting
 from app.intake import ingest
 from app.webhook import main
 from tests.support import webhook as wh
@@ -168,4 +169,4 @@ def test_debounce_setting(value, expected):
         def scalar(self, statement):
             return value
 
-    assert ingest._debounce_ms(Session()) == expected
+    assert get_int_setting(Session(), "debounce_ms", ingest.DEFAULT_DEBOUNCE_MS) == expected

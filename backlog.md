@@ -306,20 +306,41 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 20. Stage S8: rules routing
+
+- **Asked (2026-11-09):** "start s8". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s8-rules`, tag `stage-8`):**
+  - `app/routing/triggers.py`: `find_trigger(session, normalized, language, conv, at)` with language-specific triggers, the `after_message_id` and `window_min` rule (counted from the customer's message time), and `AMBIGUOUS` when several messages match.
+  - `app/routing/decide.py`: `handle_decide` (under the conversation lock; a busy lock waits without using an attempt) and `decide`, phase A in design §9.1 order. It writes `decisions`, queued `outbound_messages`, and `send` jobs, or opens a silent handoff. Payloads: `BTN:` (target read from the owning message's current version), `MENU:HUMAN`, `MENU:LANG:<code>`, and `GET_STARTED` (setting `start_message_key`).
+  - `decide` registered in `HANDLERS`, and `app.routing.decide` added to Celery's `include`.
+  - `app/db/settings.py`: `get_setting` and `get_int_setting` (used by ingest too).
+- **Model branch: a turn that would need the model hands off with `NO_MATCH` for now. S12 replaces this branch** (the comment in `decide()` marks the place).
+- **Tests:** 837 in total, 100% coverage of `app/`. Through the webhook: T02 (Sinhala then English, Singlish, "hari" after the offer, first, late, and after another message), T04 (every attachment type, sticker, caption, text 0.5 s after an image), T13 (button send, label language, unknown and disabled payloads, typed label, language menu, Get Started), debounce (three fragments, one decision), stale, every blocker kind, human-owned, before resume, busy lock, and the lock held while deciding.
+- **Found while testing:** a tapped button sent the message that owns the button, not its target, because `button_payloads` maps a payload to its owner. Decide now reads the target from the owner's current version.
+- **Code review:** 9 findings. Fixed: a non-numeric deadline setting crashing every decide job, a language-menu tap opening a handoff during a pause, disabled start and target messages reported as `NO_MATCH` or `NO_VARIANT`, the "button" language reason, reuse of `resolve()` and `LANGUAGES`, and a blocker query limit. Kept by design: a button label sets the reply language when nothing else is known, because Meta shows Get Started in the user's Facebook language. Documented: no decision row for superseded fragments. The last finding (backlog entry) is this entry.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.8):** no decision row when nothing is decided; blockers `NO_CAP`, `BUDGET`, `LEDGER_DRIFT` hand off as `BUDGET_PAUSED`, others as `MANUAL_PAUSE`; unknown payloads and an unset start message hand off as `NO_MATCH`; a tapped label never changes the remembered language.
+- **Notes for later stages:**
+  - S9: the send gates must recheck `messages.status` (`MESSAGE_DISABLED`), revision, ownership, blockers, deadline, 24 h window, and `pending_attachment`; set `last_bot_message_id` and `last_bot_sent_at` on success. Profile names come from S9's `profile_fetch` handler, which must be added to Celery's `include` like decide.
+  - S12: replace the final `NO_MATCH` in `decide()` with phases B and C, and check `decision.status = 'awaiting_model'` in phase C (S4 note).
+  - S14: settings page needs `start_message_key`.
+- **Files:** `app/routing/triggers.py`, `app/routing/decide.py`, `app/db/settings.py`, `app/intake/ingest.py`, `app/jobs/celery_app.py`, `tests/unit/test_decide.py`, `tests/unit/test_webhook.py`, `tests/integration/test_decide.py`, `Docs/technical-design.md` (v1.8), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.7 draft | `Docs/technical-design.md` |
+| Technical design | 1.8 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S7 done (tags `stage-0` to `stage-7`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S8 done (tags `stage-0` to `stage-8`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S8: rules routing.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S9: sending.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S9 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S10 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
