@@ -311,7 +311,15 @@ def test_conversation_lock_uses_two_key_try_lock():
             return SimpleNamespace(scalar=lambda: True)
 
     assert locks.conversation_lock(FakeSession(), 12) is True
-    assert executed == [("SELECT pg_try_advisory_xact_lock(:ns, :cid)", {"ns": 7301, "cid": 12})]
+    assert locks.conversation_lock(FakeSession(), 12, wait=True) is True
+    assert locks.holds_conversation_lock(FakeSession(), 12) is True
+    params = {"ns": 7301, "cid": 12}
+    assert executed[:2] == [
+        ("SELECT pg_try_advisory_xact_lock(:ns, :cid)", params),
+        ("SELECT pg_advisory_xact_lock(:ns, :cid)", params),
+    ]
+    held, held_params = executed[2]
+    assert "pg_locks" in held and "objsubid = 2" in held and held_params == params
 
 
 def test_short_error():

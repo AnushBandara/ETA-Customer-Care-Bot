@@ -220,20 +220,40 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 16. Stage S4: handoff core and label state
+
+- **Asked (2026-11-09):** "start s4". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s4-handoff`, tag `stage-4`):**
+  - `app/handoff/labels.py`: `set_label(session, conv_id, key, desired)`. It records the desired value, raises `desired_seq`, and queues a `label_sync` job (`label:<conv>:<key>:<seq>`, queue `labels`), published after commit. It does nothing for unknown, disabled, or unmapped labels, for an unchanged value, or for removing a label never set.
+  - `app/handoff/handoff.py`: `open_handoff(session, conv, reason)` per design §13.1, and `resolve_handoff(session, handoff_id, user_id, return_to_bot)` per §13.2. Both write `audit_log`. Neither sends anything.
+  - `app/jobs/locks.py`: `conversation_lock(..., wait=True)` for staff actions, and `holds_conversation_lock`.
+- **Tests:** 221 in total, 100% coverage of `app/`. Integration tests cover one handoff with merged reasons, cancelling decisions, outbound rows, and `decide`/`send` jobs (a running send and other job kinds are untouched), the label row and job, unmapped and disabled labels, rollback, resolve with and without return, resolve waiting for the lock, reopening after resolve, and no `outbound_messages` row from any handoff.
+- **Found while testing:** an `ON CONFLICT ... WHERE status = 'open'` upsert failed once psycopg prepared the statement (after 5 runs on one connection), because the predicate was a bound parameter. The code now finds or inserts under the lock instead.
+- **Code review:** 9 findings. Fixed 6: a deadlock between resolve and open (resolve now takes the lock first), return to bot left `pending_attachment` set, removing an unset label queued a Graph call, repeat opens wrote misleading audit rows, the lock precondition was not checked, and test cleanup was too broad. Left for later stages: 3 (see notes below).
+- **Decisions (defaults, not asked), recorded in design §24 (v1.4):** return to bot clears `pending_attachment`; `resolve_handoff` takes a waiting lock; audit rows only for a new handoff or a new reason; label changes only on a real change; decide phase C stops if its decision was cancelled.
+- **Notes for later stages:**
+  - S5: the staff echo calls `open_handoff`, so ingest must hold the conversation lock. Take it before updating the conversation row.
+  - S8: decide phase C must check `decision.status = 'awaiting_model'` (design §9.1, v1.4). Otherwise a takeover followed by a quick return to bot could reply to the backlog.
+  - S10: add the return-to-bot Meta routing check once B3 shows how. After `app.tools.labels sync` maps labels, set `HUMAN_NEEDED` on conversations that already have an open handoff.
+  - Any later `ON CONFLICT` on a partial index must use a literal `text()` predicate.
+- **Files:** `app/handoff/`, `app/jobs/locks.py`, `tests/unit/test_handoff.py`, `tests/unit/test_jobs.py`, `tests/integration/test_handoff.py`, `Docs/technical-design.md` (v1.4), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.3 draft | `Docs/technical-design.md` |
+| Technical design | 1.4 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S3 done (tags `stage-0` to `stage-3`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S4 done (tags `stage-0` to `stage-4`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S4: handoff core and label state.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
+1. **S5: webhook intake.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S5 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S6 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.3 draft · **Date** 9 November 2026  
+**Version** 1.4 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.1](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -875,6 +875,8 @@ The two-integer form keeps lock keys separate from any other advisory locks. Con
 
 If the lock is busy, the handler calls `retry_later(delay=0.5 s, counts=False)`, so the wait does not use up the job's attempts.
 
+Staff actions cannot retry later, so they call `conversation_lock(session, cid, wait=True)` (`pg_advisory_xact_lock`), before touching any row. `holds_conversation_lock(session, cid)` checks `pg_locks`; `open_handoff` uses it to refuse to run without the lock.
+
 ### 8.6 Beat schedule
 
 | Task | Queue | Every |
@@ -924,6 +926,8 @@ handle_decide(job):
     budget.settle(attempt, outcome)            -- may latch BUDGET blocker
     lock conversation (else keep the outcome, retry phase C shortly)
     IF conv.revision != decision.revision OR ownership changed -> decision 'superseded'; done
+    IF decision.status != 'awaiting_model'     -> done  (a handoff cancelled it, even if staff
+                                                          already returned the chat to the bot)
     IF active blockers                         -> handoff(BUDGET_PAUSED|MANUAL_PAUSE); done
     IF outcome invalid / HANDOFF / weak        -> handoff(NO_MATCH|MODEL_ERROR|LANGUAGE_UNCLEAR); done
     create outbound + send job
@@ -1246,15 +1250,17 @@ Authorization: Bearer <PAGE_ACCESS_TOKEN>
 `open_handoff(conv, reason)` runs inside the caller's transaction, which already holds the conversation lock:
 
 ```text
+check the lock is held (else error)
 conv.ownership = 'human'; conv.pending_attachment = false (if the reason is an attachment)
 cancel decisions in awaiting_model/selected and outbound in queued/authorized for conv
 cancel pending decide/send jobs for conv
-INSERT handoffs (status open, primary_reason, reasons=[reason])
-  ON CONFLICT (conversation_id) WHERE status='open'
-  DO UPDATE SET reasons = array_append_distinct(handoffs.reasons, reason)
-set_label(conv, 'HUMAN_NEEDED', true)
-audit
+find the open handoff
+  none            -> INSERT (status open, primary_reason, reasons=[reason]); audit handoff_open
+  reason is new   -> append it to reasons; audit handoff_reason
+set_label(conv, 'HUMAN_NEEDED', true)        -- no-op if already wanted
 ```
+
+The lock makes find-then-write safe; the `one_open_handoff` index is the backstop.
 
 Nothing is sent to the customer [HND-01].
 
@@ -1264,12 +1270,14 @@ Nothing is sent to the customer [HND-01].
 | --- | --- |
 | Claim | `assignee_id`, `claimed_at`. |
 | Resolve, keep bot paused | `status = resolved`, `resolution = resolved_paused`. Ownership stays `human`. Remove `HUMAN_NEEDED`. |
-| Return to bot | Check that no Meta routing state blocks the app (§24). `status = resolved`, `resolution = returned_to_bot`. Ownership becomes `bot` and `bot_resume_after = now()`, so earlier backlog never gets a reply [HND-02]. Remove `HUMAN_NEEDED`. |
+| Return to bot | Check that no Meta routing state blocks the app (§24). `status = resolved`, `resolution = returned_to_bot`. Ownership becomes `bot` and `bot_resume_after = now()`, so earlier backlog never gets a reply [HND-02]. `pending_attachment = false`, because staff handled attachments sent while they owned the chat. Remove `HUMAN_NEEDED`. |
 | Global resume | Resolves blockers only. It never touches handoffs [BUD-06]. |
+
+Resolve takes the conversation lock with `wait=True` first, so it cannot deadlock with `open_handoff`.
 
 ### 13.3 Label sync
 
-`set_label(conv, key, desired)` updates `contact_labels` (`desired`, `desired_seq += 1`, `sync_status = pending`) and inserts a `label_sync` job with idempotency key `label:<conv>:<key>:<desired_seq>`.
+`set_label(conv, key, desired)` updates `contact_labels` (`desired`, `desired_seq += 1`, `sync_status = pending`) and inserts a `label_sync` job with idempotency key `label:<conv>:<key>:<desired_seq>`. It does nothing when the value is unchanged, when the label is unknown, disabled, or unmapped, or when removing a label that has no row.
 
 The sync handler:
 
@@ -1663,6 +1671,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S0 build fixes (v1.1) | Redis starts through the image entrypoint, so it runs as user `redis`, not root. Its password goes in on stdin, not in process arguments. The PostgreSQL health check uses TCP, because the first-start init server listens on the socket only. The image uses `python:3.12-slim-trixie`, so `pg_dump` 17 can dump the PostgreSQL 16 server. |
 | S3 job system changes (v1.3) | `complete`, `retry_later`, and `fail` run in the handler's session and apply only while the worker still holds the claim (the claim's `attempts` is the fencing token). Otherwise they raise `ClaimLost` and the work rolls back. Lock waits use `retry_later(counts=False)`. An unexpected handler error retries with backoff (2, 4, 8 s ... up to 5 min); after 5 counted attempts, or on a 6th claim (a worker killed each time), the job fails. Only the exception type goes into `last_error` and logs, because messages can hold customer text. The sweeper throttles expired claims like pending jobs (§8.4). Heartbeats come from a timer in each worker and from beat's own tick, not from queued tasks, so a backlog cannot make a live worker look dead (§8.6). Each Celery queue has its own exchange and routing key. Database connections time out after 5 s. |
 | S1 schema changes (v1.2) | `message_triggers` gets an `id` key and a unique `(phrase, message, language, after_message)` constraint, so one message can use a phrase for several languages or contexts. The constraint's index serves the phrase lookup, so `message_triggers_phrase` is dropped. `login_attempts` gets a `(key, at)` index for the login rate limit. The `eval` table columns are defined (§6.8). `updated_at` columns update on ORM writes; hand-written SQL sets them itself. Sessions run in UTC. |
+| S4 handoff changes (v1.4) | `open_handoff` checks that the conversation lock is held, then finds or inserts the open handoff instead of an `ON CONFLICT` upsert (§13.1). It audits only a new handoff or a new reason. `set_label` changes only on a real change, and removing a label never set does nothing (§13.3). Resolve takes the lock with `wait=True` (§8.5, §13.2). Return to bot clears `pending_attachment`. Decide phase C stops if its decision was cancelled, so a fast takeover then return to bot cannot reply to the backlog (§9.1). Lesson: an `ON CONFLICT ... WHERE` predicate for a partial index must be literal SQL, because psycopg prepares repeated statements and a bound predicate then fails to match. The return-to-bot Meta routing check is still open (see "Verify in step 1"); S10 adds it. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |
