@@ -1,0 +1,222 @@
+"""The migrated schema enforces the design §6 identity rules and holds the seed rows."""
+
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
+
+import app.db.models  # noqa: F401  registers every table
+from app.db.base import Base
+from app.db.session import get_engine
+from tests.integration.conftest import alembic_config
+
+
+def table_names() -> set[str]:
+    insp = inspect(get_engine())
+    return {*insp.get_table_names(), *(f"eval.{t}" for t in insp.get_table_names("eval"))}
+
+
+def test_migrate_down_and_up_again():
+    config = alembic_config()
+    command.downgrade(config, "base")
+    assert table_names() == {"alembic_version"}
+    assert not inspect(get_engine()).has_schema("eval")
+    command.upgrade(config, "head")
+    assert table_names() == set(Base.metadata.tables) | {"alembic_version"}
+
+
+def test_models_match_migrations():
+    with get_engine().connect() as conn:
+        context = MigrationContext.configure(
+            conn,
+            opts={
+                "include_schemas": True,
+                "include_name": lambda n, t, _: t != "schema" or n in {None, "public", "eval"},
+            },
+        )
+        assert compare_metadata(context, Base.metadata) == []
+
+
+@pytest.fixture
+def db():
+    """A connection whose work is rolled back after the test."""
+    with get_engine().connect() as conn:
+        tx = conn.begin()
+        yield conn
+        tx.rollback()
+
+
+def insert(db, sql: str, **params) -> int:
+    return db.execute(text(sql + " RETURNING id"), params).scalar_one()
+
+
+def violates(db, sql: str, **params) -> bool:
+    try:
+        with db.begin_nested():
+            db.execute(text(sql), params)
+    except IntegrityError:
+        return True
+    return False
+
+
+@pytest.fixture
+def conv(db):
+    return insert(db, "INSERT INTO conversations (page_id, psid) VALUES ('p1', 'u1')")
+
+
+@pytest.fixture
+def event(db, conv):
+    return insert(
+        db,
+        "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts) "
+        "VALUES ('p1', 'm1', :c, 'text', 'in', now())",
+        c=conv,
+    )
+
+
+@pytest.fixture
+def user(db):
+    return insert(
+        db,
+        "INSERT INTO users (email, name, role, password_hash) "
+        "VALUES ('a@example.test', 'A', 'admin', 'x')",
+    )
+
+
+@pytest.fixture
+def decision(db, conv, event):
+    return insert(
+        db,
+        "INSERT INTO decisions (conversation_id, trigger_event_id, revision, path, status) "
+        "VALUES (:c, :e, 1, 'rule', 'selected')",
+        c=conv,
+        e=event,
+    )
+
+
+@pytest.fixture
+def message(db, user):
+    return insert(db, "INSERT INTO messages (key, name, created_by) VALUES ('K', 'K', :u)", u=user)
+
+
+def test_conversation_unique_per_page_and_psid(db, conv):
+    sql = "INSERT INTO conversations (page_id, psid) VALUES (:p, 'u1')"
+    assert violates(db, sql, p="p1")
+    assert not violates(db, sql, p="p2")
+
+
+def test_duplicate_event_source_key_fails(db, conv, event):
+    sql = (
+        "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts) "
+        "VALUES (:p, 'm1', :c, 'text', 'in', now())"
+    )
+    assert violates(db, sql, p="p1", c=conv)
+    assert not violates(db, sql, p="p2", c=conv)
+
+
+def test_one_open_handoff_per_conversation(db, conv):
+    sql = (
+        "INSERT INTO handoffs (conversation_id, status, primary_reason, reasons) "
+        "VALUES (:c, :s, 'NO_MATCH', ARRAY['NO_MATCH'])"
+    )
+    assert not violates(db, sql, c=conv, s="resolved")
+    assert not violates(db, sql, c=conv, s="open")
+    assert violates(db, sql, c=conv, s="open")
+    assert not violates(db, sql, c=conv, s="resolved")
+
+
+def test_one_active_blocker_per_kind(db):
+    # The seed already has an active NO_CAP blocker.
+    sql = "INSERT INTO automation_blockers (kind, resolved_at) VALUES (:k, :r)"
+    assert violates(db, sql, k="NO_CAP", r=None)
+    assert not violates(db, sql, k="NO_CAP", r="2026-11-01T00:00:00Z")
+    assert not violates(db, sql, k="MANUAL_PAUSE", r=None)
+    assert violates(db, sql, k="MANUAL_PAUSE", r=None)
+
+
+def test_one_decision_per_event(db, conv, event, decision):
+    sql = (
+        "INSERT INTO decisions (conversation_id, trigger_event_id, revision, path, status) "
+        "VALUES (:c, :e, 2, 'handoff', 'handed_off')"
+    )
+    assert violates(db, sql, c=conv, e=event)
+
+
+def test_one_outbound_per_decision_and_one_review_per_outbound(db, conv, decision, message):
+    sql = (
+        "INSERT INTO outbound_messages (decision_id, conversation_id, message_id, status) "
+        "VALUES (:d, :c, :m, 'queued')"
+    )
+    assert not violates(db, sql, d=decision, c=conv, m=message)
+    assert violates(db, sql, d=decision, c=conv, m=message)
+
+    outbound = db.execute(text("SELECT id FROM outbound_messages")).scalar_one()
+    review = "INSERT INTO review_items (outbound_id) VALUES (:o)"
+    assert not violates(db, review, o=outbound)
+    assert violates(db, review, o=outbound)
+
+
+def test_job_idempotency_key_unique(db):
+    sql = "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('decide', 'inbound', 'decide:1')"
+    assert not violates(db, sql)
+    assert violates(db, sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO conversations (page_id, psid, language) VALUES ('p', 'x', 'fr')",
+        "INSERT INTO conversations (page_id, psid, ownership) VALUES ('p', 'x', 'robot')",
+        "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('other', 'q', 'k')",
+        "INSERT INTO users (email, name, role, password_hash) VALUES ('b@x', 'B', 'boss', 'x')",
+        "INSERT INTO eval.runs (route) VALUES ('magic')",
+    ],
+)
+def test_check_constraints(db, sql):
+    assert violates(db, sql)
+
+
+def test_defaults(db, conv, event):
+    row = db.execute(
+        text("SELECT ownership, revision, pending_attachment FROM conversations WHERE id = :c"),
+        {"c": conv},
+    ).one()
+    assert tuple(row) == ("bot", 0, False)
+    job = insert(db, "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('send', 's', 'k')")
+    status, attempts = db.execute(
+        text("SELECT status, attempts FROM jobs WHERE id = :j"), {"j": job}
+    ).one()
+    assert (status, attempts) == ("pending", 0)
+
+
+def test_seed_rows(db):
+    settings = dict(db.execute(text("SELECT key, value FROM settings")).all())
+    assert settings["reply_deadline_seconds"] == 300
+    assert settings["review_mode"] == "all"
+    assert settings["retention_days_text"] is None  # stored as JSON null
+    assert len(settings) == 11
+
+    labels = dict(db.execute(text("SELECT key, enabled FROM label_definitions")).all())
+    assert len(labels) == 5
+    assert labels["CONVERTED"] is False
+    assert all(enabled for key, enabled in labels.items() if key != "CONVERTED")
+
+    active = db.execute(
+        text("SELECT kind FROM automation_blockers WHERE resolved_at IS NULL")
+    ).scalars()
+    assert list(active) == ["NO_CAP"]
+
+    period = db.execute(
+        text(
+            "SELECT period_start = date_trunc('month', now() AT TIME ZONE 'UTC') "
+            "AT TIME ZONE 'UTC', period_end - period_start, cap_micro FROM budget_periods"
+        )
+    ).one()
+    assert period[0] is True
+    assert period[1].days in (28, 29, 30, 31)
+    assert period[2] == 0
+
+    topics = set(db.execute(text("SELECT DISTINCT topic FROM sensitive_terms")).scalars())
+    assert {"human", "payment", "withdrawal", "age"} <= topics
