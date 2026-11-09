@@ -40,17 +40,19 @@ def main() -> int:
     counts: Counter[str] = Counter()
     threads: Counter[str] = Counter()  # how many threads use the token
     names: set[str] = set()
+    by_thread: dict[Path, set[str]] = {}  # a long thread is split into several files
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         for person in data.get("participants", []):
             names.update(TOKEN.findall(fix(person.get("name", "")).lower()))
-        seen = set()
+        seen = by_thread.setdefault(path.parent, set())
         for message in data.get("messages", []):
             names.update(TOKEN.findall(fix(message.get("sender_name", "")).lower()))
             text = URL.sub(" ", fix(message.get("content", "")).lower())
             tokens = TOKEN.findall(text)
             counts.update(tokens)
             seen.update(tokens)
+    for seen in by_thread.values():
         threads.update(seen)
     english = set(top_n_list("en", 5000))
     kept = [
@@ -64,7 +66,8 @@ def main() -> int:
         + "".join(f"{t} {n} {k}\n" for t, n, k in kept),
         encoding="utf-8",
     )
-    print(f"{len(files)} files, {len(kept)} candidates -> {OUT.relative_to(ROOT)}")
+    where = OUT.relative_to(ROOT)
+    print(f"{len(files)} files, {len(by_thread)} threads, {len(kept)} candidates -> {where}")
     return 0
 
 

@@ -3,6 +3,8 @@
 Names and numbers here are made up.
 """
 
+import unicodedata
+
 import pytest
 
 from app.routing.redact import redact
@@ -20,7 +22,8 @@ ZWSP = chr(0x200B)
         "+94771234567",
         "+94 77 123 4567",
         "94771234567",
-        "0112345678",  # a landline, caught by the general pattern
+        "0112345678",  # a landline
+        "011 234 5678",
         "+44 20 7946 0958",  # international
     ],
 )
@@ -54,7 +57,20 @@ def test_long_numbers(number):
     assert redact(f"code {number}") in ("code <NUMBER>", "code <PHONE>")
 
 
-@pytest.mark.parametrize("short", ["12345", "rs 500", "2.5", "10 minutes"])
+@pytest.mark.parametrize(
+    "short",
+    [
+        "12345",
+        "rs 500",
+        "2.5",
+        "10 minutes",
+        "2026-11-09",  # a date
+        "rs 500 1000 2000",  # amounts
+        "1000\n2000\n3000",
+        "ok.thanks eka.ewanna",  # a missing space is not a link
+        "Rs.500",
+    ],
+)
 def test_short_numbers_stay(short):
     assert redact(short) == short
 
@@ -72,6 +88,12 @@ def test_short_numbers_stay(short):
         ("J. R. here", "J. R.", None, "J. R. here"),  # initials are too short to match safely
         ("no name", None, None, "no name"),
         ("Mary Ann and Ann", "Mary Ann", None, "<NAME> <NAME> and <NAME>"),
+        # A name typed in decomposed Unicode is the same name.
+        ("මම " + unicodedata.normalize("NFD", "සෝමා"), "සෝමා", None, "මම <NAME>"),
+        ("I am සෝමා", unicodedata.normalize("NFD", "සෝමා"), None, "I am <NAME>"),
+        # A name equal to a placeholder word does not break the placeholders.
+        ("call 0771234567", "Phone", None, "call <PHONE>"),
+        ("see https://x.com and url", "Url", None, "see <URL> and <NAME>"),
     ],
 )
 def test_names(text, first, last, expected):
@@ -84,8 +106,20 @@ def test_everything_together():
         "link https://x.example/a, otp 123456"
     )
     assert redact(text, "Nimal") == (
-        "I am <NAME>, call <PHONE> or mail <EMAIL>, link <URL> otp <NUMBER>"
+        "I am <NAME>, call <PHONE> or mail <EMAIL>, link <URL>, otp <NUMBER>"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("see https://example.com/a, then", "see <URL>, then"),
+        ("(https://example.com)", "(<URL>)"),
+        ("go to example.com.", "go to <URL>."),
+    ],
+)
+def test_punctuation_after_a_link_stays(text, expected):
+    assert redact(text) == expected
 
 
 def test_plain_text_is_unchanged():

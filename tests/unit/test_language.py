@@ -28,6 +28,8 @@ CASES = [
     ("ok මම බලන්නම්", "si"),
     ("game එක ගහන්නෙ කොහොමද", "si"),
     ("සල්ලි දාන්නෙ කොහොමද", "si"),
+    ("whatsapp number එක දෙන්න", "si"),  # product word ignored, vowel signs counted
+    ("registration download එක", "si"),
     # Singlish, full spelling and shorthand
     ("link eka ewanna", "si-Latn"),
     ("app eka download karanne kohomada", "si-Latn"),
@@ -49,6 +51,7 @@ CASES = [
     ("Link Eka Ewanna!!!", "si-Latn"),
     ("link eka ewanna 😀", "si-Latn"),
     ("hi oya", "si-Latn"),
+    ("na", "si-Latn"),  # Singlish "no"
     ("eka hari", "si-Latn"),  # a Singlish word with an affirmation is not a bare affirmation
     ("download karanna link eka dennako", "si-Latn"),
     ("https://example.com eka wada na", "si-Latn"),
@@ -56,7 +59,7 @@ CASES = [
     ("How do I download the app?", "en"),
     ("Can you send me the link please", "en"),
     ("thank you", "en"),
-    ("hello", "en"),
+    ("hello there", "en"),
     ("i want to withdraw my money", "en"),
     ("How can I create an account", "en"),
     ("The video is not working", "en"),
@@ -77,6 +80,10 @@ CASES = [
     ("?!", "unknown"),
     ("xyzzy qwrtp", "unknown"),
     ("hmm", "unknown"),
+    ("hi", "unknown"),  # one English word is too little to switch language (LANG-02)
+    ("hello", "unknown"),
+    ("no", "unknown"),
+    ("ok 123", "unknown"),
     # Affirmations: unknown language, flagged
     ("ok", "unknown"),
     ("hari", "unknown"),
@@ -196,6 +203,7 @@ def conversation(language=None, reason=None):
         ("ok", conversation("si", "menu"), ("si", "menu", False)),
         ("👍", conversation("si-Latn", "detected"), ("si-Latn", "context", False)),
         ("😀", conversation("en", "context"), ("en", "context", False)),
+        ("hi", conversation("si", "menu"), ("si", "menu", False)),
         # Nothing to go on: no language (the caller hands off if a reply depends on it).
         ("hari", conversation(), (None, "unclear", False)),
         ("link", conversation(), (None, "unclear", False)),

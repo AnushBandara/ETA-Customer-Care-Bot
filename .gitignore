@@ -1,5 +1,6 @@
-# Customer data: personal data, never commit
-Data/
+# Customer data: personal data, never commit. Anchored: git ignores case on macOS and
+# Windows, so a bare Data/ also matched app/routing/data/.
+/Data/
 
 # Secrets and local config
 .env
