@@ -15,8 +15,8 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
 from app.db.models.conversations import Conversation, Event
-from app.db.models.system import Setting
 from app.db.session import transaction
+from app.db.settings import get_setting
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
@@ -142,7 +142,7 @@ def _conversation_id(session: Session, page_id: str, psid: str) -> int:
 
 
 def _debounce_ms(session: Session) -> int:
-    value = session.scalar(select(Setting.value).where(Setting.key == "debounce_ms"))
+    value = get_setting(session, "debounce_ms")
     try:
         return max(0, int(value))
     except (TypeError, ValueError):  # missing or not a number

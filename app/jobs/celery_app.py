@@ -22,7 +22,8 @@ HEARTBEAT_SECONDS = 30.0
 app = Celery(
     "eta",
     broker=get_settings().redis_dsn,
-    include=["app.jobs.tasks", "app.jobs.sweeper"],
+    # Every module that registers a handler, so spawned and forked workers all have them.
+    include=["app.jobs.tasks", "app.jobs.sweeper", "app.routing.decide"],
 )
 app.conf.update(
     task_acks_late=True,
