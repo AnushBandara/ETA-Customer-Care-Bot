@@ -144,6 +144,12 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Checked:** after the merge, a direct commit on `main` was rejected by the hook.
 - **Files:** `.githooks/pre-commit`, `tests/unit/test_pre_commit_hook.py`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
 
+### 11. Git identity and remote
+
+- **Asked (2026-11-09):** user answered "just keep it local for now" to the git identity question.
+- **Decided:** no change. The repository stays local with no remote, and commits keep the global git identity. Added to `futurework.md` under "Decide later".
+- **Files:** `futurework.md`, `backlog.md`.
+
 ---
 
 ## Current state
