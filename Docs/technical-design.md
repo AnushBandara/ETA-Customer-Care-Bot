@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.1 draft · **Date** 9 November 2026  
+**Version** 1.2 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.1](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -417,14 +417,16 @@ CREATE TABLE message_versions (
 
 -- Derived lookup rebuilt in the same transaction as a save or status change.
 CREATE TABLE message_triggers (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   normalized_phrase text NOT NULL,
   language          text,               -- null = any
   message_id        bigint NOT NULL REFERENCES messages(id),
   after_message_id  bigint REFERENCES messages(id),
   window_min        int,
-  PRIMARY KEY (normalized_phrase, message_id)
+  -- one message can use a phrase for several languages or contexts; also the phrase lookup
+  CONSTRAINT message_triggers_phrase_key UNIQUE NULLS NOT DISTINCT
+    (normalized_phrase, message_id, language, after_message_id)
 );
-CREATE INDEX message_triggers_phrase ON message_triggers (normalized_phrase);
 
 CREATE TABLE button_payloads (
   payload     text PRIMARY KEY,          -- 'BTN:<button_id>'
@@ -660,6 +662,7 @@ CREATE TABLE sessions (
 CREATE TABLE login_attempts (
   key text NOT NULL, at timestamptz NOT NULL DEFAULT now()   -- key = email or IP
 );
+CREATE INDEX login_attempts_key_at ON login_attempts (key, at);
 CREATE TABLE audit_log (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_id bigint REFERENCES users(id), action text NOT NULL,
@@ -699,6 +702,12 @@ Default settings:
 ### 6.8 Evaluation schema
 
 Evaluation data lives in a separate PostgreSQL schema, `eval`, that the live code never reads or writes [§9]. Tables: `eval.cases`, `eval.runs`, `eval.results`. See §20.
+
+| Table | Columns (S1 minimum; S12 and S17 add more by migration if needed) |
+| --- | --- |
+| `eval.cases` | `thread_id` (random), `turn_index`, `split` (`tune` or `heldout`), `opener`, `text` (anonymized), `context` (jsonb), `expected_language`, `acceptable_keys` (text[]), `handoff_required`, `reason`, `source` (`export` or `review`). Unique `(thread_id, turn_index)`. |
+| `eval.runs` | `route` (`rules`, `rules+model`, or `shadow`), `model`, `price_version`, `note`, `started_at`, `finished_at`. |
+| `eval.results` | `run_id`, `case_id` (null for shadow), `decision_id` (shadow only, no foreign key into live tables), `path`, `language`, `choice` (message key or `HANDOFF`), `suitability`, `reason`, `latency_ms`, `cost_micro`. Unique `(run_id, case_id)`. |
 
 ---
 
@@ -1652,6 +1661,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | New handoff reasons | `STAFF_TAKEOVER` (staff echo) and `SEND_FAILED` (definite non-retryable send error). |
 | Debounce | 1.5 s coalescing window for rapid fragments. |
 | S0 build fixes (v1.1) | Redis starts through the image entrypoint, so it runs as user `redis`, not root. Its password goes in on stdin, not in process arguments. The PostgreSQL health check uses TCP, because the first-start init server listens on the socket only. The image uses `python:3.12-slim-trixie`, so `pg_dump` 17 can dump the PostgreSQL 16 server. |
+| S1 schema changes (v1.2) | `message_triggers` gets an `id` key and a unique `(phrase, message, language, after_message)` constraint, so one message can use a phrase for several languages or contexts. The constraint's index serves the phrase lookup, so `message_triggers_phrase` is dropped. `login_attempts` gets a `(key, at)` index for the login rate limit. The `eval` table columns are defined (§6.8). `updated_at` columns update on ORM writes; hand-written SQL sets them itself. Sessions run in UTC. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |
