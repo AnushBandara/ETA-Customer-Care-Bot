@@ -457,6 +457,11 @@ def test_description_optional_for_rules_only():
     one_error(valid(description="x" * 501, model_available=False), "at most 500")
 
 
+def test_link_message_flag():
+    assert errors(valid(link_message=True)) == []
+    one_error(valid(link_message="yes"), "link_message: true or false")
+
+
 def test_description_and_flag_types():
     one_error(valid(description=5, model_available=False), "description: must be text")
     one_error(valid(model_available="yes"), "model_available")
@@ -499,6 +504,7 @@ def test_clean_keeps_known_fields_in_a_fixed_shape():
     )
     assert stored == {
         "description": "why",
+        "link_message": False,
         "variants": {
             "si-Latn": {"text": "Hi {first_name}", "text_no_name": "Hi"},
             "en": {"text": "Hi"},
@@ -514,11 +520,14 @@ def test_as_data_matches_the_save_shape():
     from app.messages.versions import as_data
 
     message = SimpleNamespace(name="N", model_available=True)
-    version = SimpleNamespace(description="d", variants={"en": {}}, buttons=[1], triggers=[2])
+    version = SimpleNamespace(
+        description="d", link_message=True, variants={"en": {}}, buttons=[1], triggers=[2]
+    )
     assert as_data(message, version) == {
         "name": "N",
         "model_available": True,
         "description": "d",
+        "link_message": True,
         "variants": {"en": {}},
         "buttons": [1],
         "triggers": [2],

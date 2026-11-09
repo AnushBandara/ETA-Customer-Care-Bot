@@ -8,19 +8,25 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models.conversations import Conversation
 from app.db.models.decisions import Decision, OutboundMessage
+from app.db.models.handoffs import Milestone
 from app.db.models.jobs import Job
+from app.db.models.messages import MessageVersion
 from app.db.session import transaction
 from app.db.settings import reply_deadline
 from app.handoff.handoff import open_handoff
+from app.handoff.labels import set_label
 from app.jobs.celery_app import app
 from app.jobs.locks import conversation_lock
+from app.review.review import create_for
 
 log = logging.getLogger(__name__)
 
+LINK_SENT = "LINK_SENT"
 METADATA_PREFIX = "ob:"
 DISPATCH_GRACE = timedelta(seconds=60)  # dispatching longer than this: the worker died
 ECHO_GRACE = timedelta(seconds=120)  # uncertain longer than this: staff take over
@@ -34,7 +40,8 @@ def metadata(outbound_id: int) -> str:
 def mark_sent(session: Session, outbound: OutboundMessage, mid: str | None) -> bool:
     """Record a confirmed send. Returns False if it was already recorded or never sent.
 
-    S10 adds the review item and the LINK_SENT label here.
+    The one place both a Send API response and an echo confirm a send, so the review item
+    (REV-01) and the LINK_SENT label and milestone are added here, in the same transaction.
     """
     if outbound.status not in ("dispatching", "uncertain"):
         return False
@@ -44,6 +51,15 @@ def mark_sent(session: Session, outbound: OutboundMessage, mid: str | None) -> b
     conv = session.get(Conversation, outbound.conversation_id)
     conv.last_bot_message_id, conv.last_bot_sent_at = outbound.message_id, now
     session.get(Decision, outbound.decision_id).status = "sent"
+    create_for(session, outbound)
+    version = session.get(MessageVersion, outbound.message_version_id or 0)
+    if version is not None and version.link_message:
+        set_label(session, conv.id, LINK_SENT, True)
+        session.execute(
+            insert(Milestone)
+            .values(conversation_id=conv.id, kind=LINK_SENT, evidence=f"outbound:{outbound.id}")
+            .on_conflict_do_nothing(index_elements=["conversation_id", "kind"])
+        )  # counted once per contact (LBL-02)
     return True
 
 

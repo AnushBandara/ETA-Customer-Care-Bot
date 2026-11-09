@@ -46,7 +46,19 @@ def cleaned() -> Iterator[None]:
             "AND a.target_id = m.id::text AND m.key LIKE 'T\\_%'"
         )
         convs = "SELECT id FROM conversations WHERE page_id = :p"
+        sql(
+            "DELETE FROM audit_log a USING review_items r, outbound_messages o, conversations c "
+            "WHERE a.target_type = 'review_item' AND a.target_id = r.id::text "
+            "AND o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
+            p=PAGE,
+        )
+        sql(
+            "DELETE FROM review_items r USING outbound_messages o, conversations c "
+            "WHERE o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
+            p=PAGE,
+        )
         for table in (
+            "milestones",
             "jobs",
             "contact_labels",
             "handoffs",

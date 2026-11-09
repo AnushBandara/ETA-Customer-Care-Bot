@@ -58,6 +58,8 @@ def validate_version(data: Any, key: str, catalog: Catalog) -> list[str]:
     _buttons(data.get("buttons", []), languages, key, catalog, errors)
     _triggers(data.get("triggers", []), key, catalog, errors)
     _description(data.get("description", ""), data.get("model_available", False), errors)
+    if not isinstance(data.get("link_message", False), bool):
+        errors.append("link_message: true or false")
     return errors
 
 

@@ -13,6 +13,7 @@ Format:
       name: Send the link    # staff-facing
       model_available: false
       description: ""        # 20-500 characters when model_available is true
+      link_message: true     # sending it sets the LINK_SENT label and milestone
       variants:              # si, si-Latn, en; at least one
         si:
           text: "..."        # {first_name} is the only placeholder
@@ -91,7 +92,8 @@ def import_messages(session: Session, doc: Any, user_id: int) -> dict[str, int]:
     for message, item in found:
         if "variants" not in item:
             continue
-        data = {k: item[k] for k in ("name", "model_available", "description") if k in item}
+        fields = ("name", "model_available", "description", "link_message")
+        data = {k: item[k] for k in fields if k in item}
         data |= {k: item.get(k) or [] for k in ("buttons", "triggers")}
         data["variants"] = item["variants"]
         if _unchanged(session, message, data):
