@@ -133,6 +133,17 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Note:** commits use the global git identity `Anushka Sudheera <anushka.bandara@lk.onsystechnologies.com>`. This is easy to change for this repository if needed.
 - **Files:** `.gitignore`, `.gitattributes`, `.dockerignore`, `.python-version`, `.env.example`, `.githooks/pre-commit`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `docker-compose.yml`, `docker-compose.test.yml`, `Makefile`, `scripts/dev-secrets.sh`, `app/__init__.py`, `app/config.py`, `tests/conftest.py`, `tests/unit/test_config.py`, `tests/unit/test_env_example.py`, `tests/unit/test_dev_secrets.py`, `tests/integration/test_smoke.py`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `futurework.md`, `backlog.md`.
 
+### 10. Branch workflow
+
+- **Asked (2026-11-09):** "From now on, you have to create new branches and merge them back to main."
+- **Changed (on branch `chore/branch-workflow`, merged with `--no-ff`):**
+  - `.githooks/pre-commit` rejects commits on `main`. Merges still work, because they don't run this hook.
+  - New `tests/unit/test_pre_commit_hook.py`: a commit on `main` is rejected, a commit on a branch runs `make check`, and a `--no-ff` merge into `main` works.
+  - Plan v1.2: the §0.3 gate merges the stage branch into `main`, then tags on `main`. The §0.4 Git row gives the branch names (`stage/s<N>-<slug>`, `docs/`, `fix/`, `chore/`).
+  - `CLAUDE.md`: new "Branches" working rule.
+- **Checked:** after the merge, a direct commit on `main` was rejected by the hook.
+- **Files:** `.githooks/pre-commit`, `tests/unit/test_pre_commit_hook.py`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
 ---
 
 ## Current state
