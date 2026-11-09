@@ -7,7 +7,9 @@ from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.errors import LockNotAvailable
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.intake import ingest
 from app.webhook import main
@@ -56,13 +58,14 @@ def test_missing_verify_token_refuses_the_challenge(monkeypatch):
     assert client.get(main.PATH, params=params).status_code == 403
 
 
-def test_oversized_content_length_is_rejected_before_reading(batches):
+def test_oversized_content_length_is_rejected_before_reading(batches, caplog):
     headers = {"Content-Length": str(main.MAX_BODY + 1), "X-Hub-Signature-256": "sha256=x"}
     assert (
         client.post(main.PATH, content=b"x" * (main.MAX_BODY + 1), headers=headers).status_code
         == 413
     )
     assert batches == []
+    assert "over" in caplog.text  # a lost batch is never silent
 
 
 def test_body_at_the_limit_is_read(batches):
@@ -95,7 +98,7 @@ def fake_tx(monkeypatch):
     monkeypatch.setattr(ingest, "transaction", tx)
 
 
-def test_ingest_batch_continues_after_a_failed_event(fake_tx, monkeypatch, caplog):
+def test_permanent_failure_is_logged_and_skipped(fake_tx, monkeypatch, caplog):
     done = []
 
     def ingest_event(session, ev):
@@ -104,9 +107,37 @@ def test_ingest_batch_continues_after_a_failed_event(fake_tx, monkeypatch, caplo
         done.append(ev)
 
     monkeypatch.setattr(ingest, "ingest_event", ingest_event)
-    assert ingest.ingest_batch(["a", "bad", "b"]) is False
+    # True: Meta must not retry an event that fails the same way every time.
+    assert ingest.ingest_batch(["a", "bad", "b"]) is True
     assert done == ["a", "b"]
-    assert "ValueError" in caplog.text and "secret customer text" not in caplog.text
+    [record] = caplog.records
+    assert record.levelname == "ERROR" and "ValueError" in record.getMessage()
+    assert "secret customer text" not in caplog.text
+
+
+def test_busy_conversation_retries_but_the_batch_continues(fake_tx, monkeypatch):
+    done = []
+
+    def ingest_event(session, ev):
+        if ev == "busy":
+            raise OperationalError("SELECT", {}, LockNotAvailable("lock timeout"))
+        done.append(ev)
+
+    monkeypatch.setattr(ingest, "ingest_event", ingest_event)
+    assert ingest.ingest_batch(["a", "busy", "b"]) is False
+    assert done == ["a", "b"]
+
+
+def test_no_free_connection_stops_the_batch(fake_tx, monkeypatch):
+    calls = []
+
+    def ingest_event(session, ev):
+        calls.append(ev)
+        raise PoolTimeout("pool exhausted")
+
+    monkeypatch.setattr(ingest, "ingest_event", ingest_event)
+    assert ingest.ingest_batch(["a", "b"]) is False
+    assert calls == ["a"]
 
 
 def test_ingest_batch_stops_when_the_database_is_down(fake_tx, monkeypatch, caplog):
@@ -128,7 +159,10 @@ def test_ingest_batch_all_ok(fake_tx, monkeypatch):
     assert ingest.ingest_batch([]) is True
 
 
-@pytest.mark.parametrize(("value", "expected"), [(None, 1500), (3000, 3000), ("2000", 2000)])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, 1500), (3000, 3000), ("2000", 2000), ("1.5s", 1500), ({"a": 1}, 1500), (-5, 0)],
+)
 def test_debounce_setting(value, expected):
     class Session:
         def scalar(self, statement):

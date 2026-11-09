@@ -235,6 +235,16 @@ def test_late_event_is_saved_but_does_not_bump_the_revision():
     assert [j.kind for j in jobs()].count("decide") == 1
 
 
+def test_message_crossing_our_reply_is_not_late():
+    ts = wh.now_ms()
+    post(wh.text("u1", "first", ts=ts))
+    post(wh.bot_echo("u1", "our reply", ts=ts + 2000))
+    post(wh.text("u1", "sent before the reply arrived", ts=ts + 1800))
+    crossed = events()[-1]
+    assert (crossed.actionable, crossed.revision) == (True, 2)
+    assert conv().revision == 2
+
+
 def test_late_attachment_does_not_set_pending():
     ts = wh.now_ms()
     post(wh.text("u1", "new", ts=ts))
@@ -329,6 +339,32 @@ def test_database_down_returns_503(monkeypatch):
     assert post(wh.text("u1", "a"), wh.text("u1", "b")).status_code == 503
 
 
+def test_lock_timeout_is_reported_as_a_busy_conversation():
+    # ingest_batch relies on this exact exception shape to retry instead of stopping.
+    from psycopg.errors import LockNotAvailable
+    from sqlalchemy.exc import OperationalError
+
+    from app.jobs.locks import conversation_lock
+
+    with transaction() as holder:
+        assert conversation_lock(holder, 424242)
+        with pytest.raises(OperationalError) as caught, transaction() as session:
+            session.execute(text("SET LOCAL lock_timeout = '100ms'"))
+            conversation_lock(session, 424242, wait=True)
+    assert isinstance(caught.value.orig, LockNotAvailable)
+
+
+def test_busy_conversation_returns_503_and_saves_nothing(monkeypatch):
+    from app.jobs.locks import conversation_lock
+
+    post(wh.text("u1", "first"))
+    monkeypatch.setattr(ingest, "LOCK_TIMEOUT", "100ms")
+    with transaction() as holder:
+        assert conversation_lock(holder, conv().id)
+        assert post(wh.text("u1", "second"), wh.text("u2", "other")).status_code == 503
+    assert len(events()) == 1 and len(events("u2")) == 1
+
+
 def test_one_failing_event_does_not_block_the_others(monkeypatch):
     real = ingest.ingest_event
 
@@ -339,12 +375,10 @@ def test_one_failing_event_does_not_block_the_others(monkeypatch):
 
     monkeypatch.setattr(ingest, "ingest_event", flaky)
     batch = (wh.text("bad", "x", mid="mb"), wh.text("u1", "ok", mid="mo"))
-    assert post(*batch).status_code == 503
-    assert [e.text for e in events()] == ["ok"]
-    # Meta retries the batch: the saved event is a duplicate, the failed one is saved now.
-    monkeypatch.setattr(ingest, "ingest_event", real)
+    # A permanent failure is logged and skipped, so Meta does not retry forever.
     assert post(*batch).status_code == 200
-    assert (len(events()), len(events("bad"))) == (1, 1)
+    assert [e.text for e in events()] == ["ok"]
+    assert events("bad") == []
 
 
 # --- ingest_event directly -----------------------------------------------------------------

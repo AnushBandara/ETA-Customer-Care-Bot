@@ -158,8 +158,11 @@ def _normalize(
         elif message.text:
             kind, extra = "text", {}
         else:
-            return None
-        return NormalizedEvent(page_id, psid, message.mid, kind, "in", ts, True, **common, **extra)
+            kind = None  # nothing to answer; keep any referral below
+        if kind is not None:
+            return NormalizedEvent(
+                page_id, psid, message.mid, kind, "in", ts, True, **common, **extra
+            )
 
     if postback is not None:
         key = postback.mid or _fingerprint(
@@ -170,11 +173,11 @@ def _normalize(
             text=postback.title, payload=postback.payload, mid=postback.mid, referral=referral,
         )  # fmt: skip
 
-    if item.referral is not None:
-        ref = f"{item.referral.ref or ''}/{item.referral.ad_id or ''}"
+    if referral is not None:
+        ref = f"{referral.get('ref', '')}/{referral.get('ad_id', '')}"
         key = _fingerprint(page_id, psid, item.timestamp, "referral", ref)
         return NormalizedEvent(
-            page_id, psid, key, "referral", "in", ts, False, payload=item.referral.ref,
+            page_id, psid, key, "referral", "in", ts, False, payload=referral.get("ref"),
             referral=referral,
         )  # fmt: skip
 

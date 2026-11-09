@@ -5,11 +5,13 @@ commit between a handler's gates and its action (design §12.2).
 """
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
 from app.db.models.conversations import Conversation, Event
@@ -24,12 +26,18 @@ from app.meta.parse import NormalizedEvent
 log = logging.getLogger(__name__)
 
 DEFAULT_DEBOUNCE_MS = 1500
+# How long an event waits for a busy conversation before Meta is asked to retry.
+LOCK_TIMEOUT = "5s"
 
 
 def ingest_batch(events: list[NormalizedEvent]) -> bool:
-    """Ingest each event in its own transaction. False if any failed (Meta then retries).
+    """Ingest each event in its own transaction. False means "retry later" (webhook 503).
 
-    Stops early when the database is unreachable, so a batch does not wait on every event.
+    Only temporary problems ask Meta to retry: a busy conversation, or a database that is down
+    or out of connections (MSG-02). A database outage stops the batch at once. An event that
+    fails for any other reason would fail on every retry, so it is logged and skipped;
+    otherwise Meta would retry the batch until it disabled the webhook. Logs keep only the
+    error type, because messages can contain customer text.
     """
     ok = True
     for ev in events:
@@ -37,26 +45,32 @@ def ingest_batch(events: list[NormalizedEvent]) -> bool:
             with transaction() as session:
                 ingest_event(session, ev)
         except OperationalError as exc:
-            log.warning("ingest stopped, database unavailable: %s", type(exc).__name__)
+            if isinstance(exc.orig, LockNotAvailable):
+                log.warning("ingest: conversation busy, Meta will retry the batch")
+                ok = False
+                continue
+            log.warning("ingest stopped, database unavailable: %s", type(exc.orig).__name__)
+            return False
+        except PoolTimeout:
+            log.warning("ingest stopped, no free database connection")
             return False
         except Exception as exc:
-            # Type only: messages can contain customer text.
-            log.warning("ingest failed for one event: %s", type(exc).__name__)
-            ok = False
+            log.error("ingest skipped an event that cannot be saved: %s", type(exc).__name__)
     return ok
 
 
 def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
     """Save one event. Returns the ids of new jobs, published after commit. [] if duplicate."""
-    conv_id = _conversation_id(session, ev.page_id, ev.psid)
     # Handlers hold the lock only briefly. A long wait means something is stuck: fail the
     # event, so Meta retries it, instead of holding the webhook open.
-    session.execute(text("SET LOCAL lock_timeout = '5s'"))
+    session.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+    conv_id = _conversation_id(session, ev.page_id, ev.psid)
     conversation_lock(session, conv_id, wait=True)
     conv = session.get(Conversation, conv_id, with_for_update=True, populate_existing=True)
 
-    newest = session.scalar(select(func.max(Event.meta_ts)).where(Event.conversation_id == conv_id))
-    late = newest is not None and ev.meta_ts < newest  # recorded, never replied to (MSG-03)
+    # Late: older than the customer's newest turn. Saved, never replied to (MSG-03). Echoes do
+    # not count: a message that crossed with our reply is still the customer's newest turn.
+    late = conv.last_inbound_at is not None and ev.meta_ts < conv.last_inbound_at
     actionable = ev.actionable and not late
 
     event_id = session.scalar(
@@ -86,7 +100,8 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
     if ev.referral is not None:
         if conv.first_referral is None:
             conv.first_referral = ev.referral
-        if not late:
+        last = conv.last_referral
+        if last is None or ev.meta_ts >= datetime.fromisoformat(last["at"]):
             conv.last_referral = ev.referral
 
     if ev.kind == "echo_staff":
@@ -128,4 +143,7 @@ def _conversation_id(session: Session, page_id: str, psid: str) -> int:
 
 def _debounce_ms(session: Session) -> int:
     value = session.scalar(select(Setting.value).where(Setting.key == "debounce_ms"))
-    return DEFAULT_DEBOUNCE_MS if value is None else int(value)
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):  # missing or not a number
+        return DEFAULT_DEBOUNCE_MS

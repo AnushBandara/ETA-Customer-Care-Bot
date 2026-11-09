@@ -18,7 +18,9 @@ from app.meta.signature import verify
 log = logging.getLogger(__name__)
 
 PATH = "/webhooks/meta"
-MAX_BODY = 256 * 1024
+# Design §7.1 said 256 KB. Meta resends a rejected batch unchanged, so a limit that is too
+# low loses events for good; 1 MB still bounds memory (design §24).
+MAX_BODY = 1024 * 1024
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -39,6 +41,7 @@ def challenge(request: Request) -> Response:
 async def receive(request: Request) -> Response:
     raw = await _read_limited(request)
     if raw is None:
+        log.warning("webhook body over %s bytes rejected", MAX_BODY)
         return Response(status_code=413)
     settings = get_settings()
     secret = settings.meta_app_secret.get_secret_value() if settings.meta_app_secret else ""

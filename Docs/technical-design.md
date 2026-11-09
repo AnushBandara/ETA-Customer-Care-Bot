@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.4 draft · **Date** 9 November 2026  
+**Version** 1.5 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.1](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -719,13 +719,13 @@ Evaluation data lives in a separate PostgreSQL schema, `eval`, that the live cod
 
 `POST /webhooks/meta` does the following:
 
-1. Rejects bodies over 256 KB (413), before reading further.
+1. Rejects bodies over 1 MB (413), before reading further, and logs it.
 2. Reads the raw body bytes.
 3. Verifies `X-Hub-Signature-256`, which is `sha256=` followed by the hex of HMAC-SHA256(app secret, raw body). It compares with `hmac.compare_digest`. On a mismatch it returns 401 and saves nothing [MSG-01].
 4. Parses JSON with Pydantic. It requires `object == "page"`.
 5. For each `entry`, ignores entries whose `id` is not `META_PAGE_ID`. Each `messaging[]` item becomes one `NormalizedEvent`.
 6. Calls `ingest_batch(events)` in a thread. Each event commits in its own transaction, so one bad event cannot block the others [MSG-02].
-7. If every event committed or was intentionally ignored, returns 200. If the database is unreachable, returns 503 so Meta retries.
+7. If every event committed or was intentionally ignored, returns 200. If the database is unreachable or out of connections, or a conversation stayed locked for 5 s, returns 503 so Meta retries. An event that fails for any other reason would fail on every retry, so it is logged (error type only) and skipped.
 8. After the commits, publishes Celery tasks for the new jobs. A Redis failure here is logged and ignored, because the sweeper picks up the jobs within about ten seconds (§8.4).
 
 No Graph API or model calls happen on this path [REL-03].
@@ -755,16 +755,18 @@ Subscribe the Page only to `messages`, `messaging_postbacks`, `messaging_referra
 For each event, in one transaction:
 
 ```text
+SET LOCAL lock_timeout = '5s'
+INSERT conversation (page_id, psid) ON CONFLICT DO NOTHING; read its id
+take the conversation lock (waiting, §8.5); SELECT conversation FOR UPDATE
+late = event.meta_ts < conversation.last_inbound_at
 INSERT INTO events ... ON CONFLICT (page_id, source_key) DO NOTHING RETURNING id
   -> no row: duplicate. Stop (still counts as accepted).
-UPSERT conversation (page_id, psid)
-SELECT conversation FOR UPDATE
-IF referral data present: set first_referral if null; set last_referral
+IF referral data present: set first_referral if null; set last_referral if not older
 IF kind = echo_bot:
     match echo_metadata to outbound_messages.id -> reconcile uncertain sends (§12.5)
 IF kind = echo_staff:
     open_handoff(conversation, 'STAFF_TAKEOVER')   -- §13.1, cancels pending automation
-IF actionable:
+IF actionable AND NOT late:
     conversation.revision += 1; event.revision = conversation.revision
     IF kind = attachment: conversation.pending_attachment = true
     IF eligible inbound (customer-originated): conversation.last_inbound_at = meta_ts
@@ -775,7 +777,7 @@ IF actionable:
 COMMIT
 ```
 
-A late event (its `meta_ts` is older than the newest stored event) is saved but does not bump the revision. It cannot trigger a reply [MSG-03].
+A late event (its `meta_ts` is older than the customer's newest actionable turn, `last_inbound_at`) is saved with `actionable = false` and does not bump the revision. It cannot trigger a reply [MSG-03]. Echoes do not count: a message that crossed with the bot's reply is still the customer's newest turn.
 
 ---
 
@@ -1672,6 +1674,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S3 job system changes (v1.3) | `complete`, `retry_later`, and `fail` run in the handler's session and apply only while the worker still holds the claim (the claim's `attempts` is the fencing token). Otherwise they raise `ClaimLost` and the work rolls back. Lock waits use `retry_later(counts=False)`. An unexpected handler error retries with backoff (2, 4, 8 s ... up to 5 min); after 5 counted attempts, or on a 6th claim (a worker killed each time), the job fails. Only the exception type goes into `last_error` and logs, because messages can hold customer text. The sweeper throttles expired claims like pending jobs (§8.4). Heartbeats come from a timer in each worker and from beat's own tick, not from queued tasks, so a backlog cannot make a live worker look dead (§8.6). Each Celery queue has its own exchange and routing key. Database connections time out after 5 s. |
 | S1 schema changes (v1.2) | `message_triggers` gets an `id` key and a unique `(phrase, message, language, after_message)` constraint, so one message can use a phrase for several languages or contexts. The constraint's index serves the phrase lookup, so `message_triggers_phrase` is dropped. `login_attempts` gets a `(key, at)` index for the login rate limit. The `eval` table columns are defined (§6.8). `updated_at` columns update on ORM writes; hand-written SQL sets them itself. Sessions run in UTC. |
 | S4 handoff changes (v1.4) | `open_handoff` checks that the conversation lock is held, then finds or inserts the open handoff instead of an `ON CONFLICT` upsert (§13.1). It audits only a new handoff or a new reason. `set_label` changes only on a real change, and removing a label never set does nothing (§13.3). Resolve takes the lock with `wait=True` (§8.5, §13.2). Return to bot clears `pending_attachment`. Decide phase C stops if its decision was cancelled, so a fast takeover then return to bot cannot reply to the backlog (§9.1). Lesson: an `ON CONFLICT ... WHERE` predicate for a partial index must be literal SQL, because psycopg prepares repeated statements and a bound predicate then fails to match. The return-to-bot Meta routing check is still open (see "Verify in step 1"); S10 adds it. |
+| S5 webhook changes (v1.5) | Each event takes the conversation lock (waiting, 5 s `lock_timeout`), so a new event commits under the same lock as handler invalidations (§12.2). "Late" compares with `last_inbound_at`, not with any stored event, so echoes never make a customer message late. `last_referral` keeps the newest referral by Meta time. The body limit is 1 MB, not 256 KB, because Meta resends a rejected batch unchanged. Only temporary database problems return 503; an event that cannot be saved is logged and skipped, so one bad event cannot make Meta retry the batch until it disables the webhook. A referral on a message with nothing to answer becomes a `referral` event. A non-numeric `debounce_ms` falls back to 1500. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |

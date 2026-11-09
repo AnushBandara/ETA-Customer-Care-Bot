@@ -147,6 +147,19 @@ def test_referral_on_a_message_or_postback():
     assert one(item).referral["ref"] == "ad3"
 
 
+def test_message_with_only_a_referral_keeps_the_referral():
+    item = wh.text("u1", "x", ts=TS)
+    del item["message"]["text"]
+    item["message"]["referral"] = {"ref": "ad9", "ad_id": "9"}
+    ev = one(item)
+    assert (ev.kind, ev.actionable, ev.payload, ev.referral["ad_id"]) == (
+        "referral",
+        False,
+        "ad9",
+        "9",
+    )
+
+
 def test_bot_echo():
     ev = one(wh.bot_echo("u1", "reply", metadata="42", mid="m5"))
     assert (ev.kind, ev.psid, ev.direction, ev.actionable, ev.echo_metadata, ev.app_id) == (

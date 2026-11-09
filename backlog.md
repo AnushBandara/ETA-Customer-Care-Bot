@@ -240,20 +240,43 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 17. Stage S5: webhook intake
+
+- **Asked (2026-11-09):** "continue s5". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s5-webhook`, tag `stage-5`):**
+  - `app/meta/signature.py`: `verify(raw, header, secret)` with `hmac.compare_digest`.
+  - `app/meta/parse.py`: Pydantic models and `to_events(...)` per design §7.2. Each `messaging` item is validated on its own, so one odd item does not lose the batch. Ids stay strings.
+  - `app/intake/ingest.py`: `ingest_event` per design §7.3 (conversation, conversation lock, late check, event, referrals, staff takeover, revision, `pending_attachment`, `last_inbound_at`, debounced `decide` job, one `profile_fetch` job). `ingest_batch` runs one transaction per event.
+  - `app/webhook/main.py`: `GET` and `POST /webhooks/meta` only, docs off, size limit, signature check, threadpool ingest, 503 on temporary database problems.
+  - `docker-compose.yml`: `migrate` and `webhook` services (internal network only for now).
+  - `tests/conftest.py`: the fake Meta app and Page settings (S2's note).
+- **Tests:** 314 in total, 100% coverage of `app/`. T01 covered: a bad signature returns 401 with no rows, a wrong Page is ignored, a duplicate-plus-new batch gives one new row and 200, Redis down still returns 200 and the sweeper publishes later, database down returns 503, a late event does not bump the revision, a referral after the first message, and a staff echo opens a handoff.
+- **Stage check:** a signed sample sent to the running `webhook` container was saved with its `decide` and `profile_fetch` jobs. A bad signature returned 401. The smoke rows were then deleted from the dev database.
+- **Local `.env` created** (gitignored) from `.env.example`, with fake dev Meta values (`META_APP_SECRET=dev-app-secret`, test Page and app ids). B1 replaces them with the real UAT values.
+- **Code review:** 10 findings. Fixed 8: one bad event made Meta retry forever, bot echoes made crossing customer messages "late", a lock timeout stopped the batch, the lock timeout started too late, pool exhaustion was not treated as an outage, the 256 KB limit could lose batches silently, a referral on an empty message was dropped, and a bad `debounce_ms` value raised. Not changed: the compose anchor builds the same image per service (design §3.2 layout; harmless). The 10th finding (backlog entry) is this entry.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.5):** every event takes the conversation lock with a 5 s timeout; "late" means older than the customer's last turn; 1 MB body limit; permanent event failures are logged and skipped instead of returning 503.
+- **Notes for later stages:**
+  - S9: reconcile `echo_bot` events with uncertain sends (design §12.5); add the `profile_fetch` handler. Until then those jobs wait unclaimed.
+  - S15: alert on the "ingest skipped an event" error log and on 413s.
+  - S18: put `webhook` on the `edge` network behind the tunnel.
+- **Files:** `app/meta/`, `app/intake/`, `app/webhook/`, `docker-compose.yml`, `tests/conftest.py`, `tests/unit/test_meta.py`, `tests/unit/test_webhook.py`, `tests/integration/test_webhook.py`, `Docs/technical-design.md` (v1.5), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.4 draft | `Docs/technical-design.md` |
+| Technical design | 1.5 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S4 done (tags `stage-0` to `stage-4`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S5 done (tags `stage-0` to `stage-5`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S5: webhook intake.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
+1. **S6: predefined messages core.** Claude starts with the plan's §0.2 prompt. S7 and S13 are also unblocked.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S6 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S7 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
