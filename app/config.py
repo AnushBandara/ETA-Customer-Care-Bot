@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     meta_page_id: str = ""
     meta_page_access_token: SecretStr | None = None
     graph_api_version: str = ""
+    graph_base_url: str = "https://graph.facebook.com"  # tests point it at the fake Meta
     ignored_echo_app_ids: Annotated[frozenset[str], NoDecode] = frozenset()
 
     ai_gateway_base_url: str = "https://ai-gateway.vercel.sh/v1"

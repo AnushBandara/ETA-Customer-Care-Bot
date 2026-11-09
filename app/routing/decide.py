@@ -14,7 +14,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models.budget import AutomationBlocker
+from app.budget.blockers import active_blocker, pause_reason
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
@@ -36,8 +36,6 @@ log = logging.getLogger(__name__)
 PAYLOAD_KINDS = ("quick_reply", "postback")
 LOCK_WAIT = 0.5  # seconds before retrying a busy conversation
 DEFAULT_DEADLINE = 300  # seconds (MSG-05)
-# Blockers about money hand off as BUDGET_PAUSED; the rest as MANUAL_PAUSE.
-BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
 
 
 def handle_decide(job: Job) -> None:
@@ -77,14 +75,9 @@ def decide(session: Session, event_id: int) -> str:
     turn = Turn(session, conv, event)
     if event.kind == "attachment" or conv.pending_attachment:
         return turn.handoff(attachment_reason(session, conv, event))
-    blocker = session.scalar(
-        select(AutomationBlocker.kind)
-        .where(AutomationBlocker.resolved_at.is_(None))
-        .order_by(AutomationBlocker.started_at)
-        .limit(1)
-    )
+    blocker = active_blocker(session)
     if blocker is not None:
-        return turn.handoff("BUDGET_PAUSED" if blocker in BUDGET_BLOCKERS else "MANUAL_PAUSE")
+        return turn.handoff(pause_reason(blocker))
     deadline = timedelta(
         seconds=get_int_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE)
     )

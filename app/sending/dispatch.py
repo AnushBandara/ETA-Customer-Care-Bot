@@ -1,0 +1,161 @@
+"""The send handler (design §12.2 to §12.4, MSG-05, REL-01).
+
+1. Name lookup if needed, outside any transaction (at most 2 s).
+2. Under the lock: every gate, render, and commit `dispatching`. The job stays claimed.
+3. The Send API call, outside any transaction.
+4. Under the lock: apply the result and finish the job.
+
+A reply that is no longer `queued` is never sent again, so a rerun after a crash between
+steps 3 and 4 cannot send twice; the echo or the sweeper resolves it (design §12.5).
+"""
+
+import logging
+
+import httpx
+from sqlalchemy import select
+
+from app.budget.blockers import open_blocker
+from app.db.models.conversations import Conversation
+from app.db.models.decisions import OutboundMessage
+from app.db.models.jobs import Job
+from app.db.models.messages import Message, MessageVersion
+from app.db.session import transaction
+from app.jobs.claims import complete, retry_later
+from app.jobs.locks import conversation_lock
+from app.jobs.tasks import HANDLERS, backoff
+from app.messages.render import PLACEHOLDER
+from app.meta import errors
+from app.meta import graph as meta_graph
+from app.sending.authorize import Dispatch, authorize
+from app.sending.profile import fetch_first_name
+from app.sending.reconcile import hand_off, mark_sent
+
+log = logging.getLogger(__name__)
+
+LOCK_WAIT = 0.5
+TEMPORARY_ATTEMPTS = 3  # code 1200 or no connection: at most 3 tries (design §12.4)
+RATE_LIMIT_MAX_DELAY = 60.0
+RATE_LIMIT = "rate_limit"
+BLOCKERS = {errors.AUTH: "META_AUTH", errors.PERMISSION: "META_PERMISSION"}
+
+
+def handle_send(job: Job) -> None:
+    lookup_name_if_needed(job.ref_id)
+    with transaction() as session:
+        if not conversation_lock(session, job.conversation_id):
+            retry_later(session, job, LOCK_WAIT, counts=False)
+            return
+        outbound = session.get(OutboundMessage, job.ref_id, populate_existing=True)
+        ready = authorize(session, outbound) if outbound.status == "queued" else None
+        if ready is None:
+            complete(session, job)  # ended by a gate, or already handled: never resend
+            return
+    # `dispatching` is committed: from here the send counts as possibly made (REL-01).
+    outcome, mid = send(ready)
+    log.info("send outbound %s: %s", ready.outbound_id, outcome.reason)
+    with transaction() as session:
+        conversation_lock(session, job.conversation_id, wait=True)
+        apply_result(session, job, ready.outbound_id, outcome, mid)
+
+
+HANDLERS["send"] = handle_send
+
+
+def send(ready: Dispatch) -> tuple[errors.Outcome, str | None]:
+    try:
+        response = meta_graph.graph().send_message(
+            ready.psid, ready.text, ready.quick_replies, ready.metadata
+        )
+    except httpx.HTTPError as exc:
+        return errors.classify(exc), None
+    outcome = errors.classify(response)
+    if outcome.kind != errors.OK:
+        return outcome, None
+    try:
+        mid = response.json().get("message_id")
+    except (ValueError, AttributeError):
+        mid = None
+    if not mid:  # accepted without an id: we cannot be sure it went out
+        return errors.Outcome(errors.UNCERTAIN, "no_message_id"), None
+    return outcome, mid
+
+
+def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, mid) -> None:
+    outbound = session.get(OutboundMessage, outbound_id, populate_existing=True)
+    if outcome.kind == errors.OK:
+        if not mark_sent(session, outbound, mid) and outbound.status == "sent":
+            outbound.meta_mid = outbound.meta_mid or mid  # the echo got here first
+        complete(session, job)
+        return
+    if outbound.status != "dispatching":  # an echo or the sweeper already resolved it
+        complete(session, job)
+        return
+    outbound.error_code = outcome.reason
+    outbound.error_detail = _detail(outcome)
+    if outcome.kind == errors.RETRYABLE:
+        _retry(session, job, outbound, outcome)
+        return
+    if outcome.kind == errors.UNCERTAIN:
+        outbound.status = "uncertain"  # an echo confirms it, or staff take over (§12.5)
+    else:
+        outbound.status = "failed"
+        if outcome.kind in BLOCKERS:  # a bad token or permission pauses all automation
+            open_blocker(session, BLOCKERS[outcome.kind], f"Send API: {_detail(outcome)}")
+        reason = "STALE_MESSAGE" if outcome.reason == "outside_window" else "SEND_FAILED"
+        hand_off(session, outbound, reason)
+    complete(session, job)
+
+
+def _retry(session, job: Job, outbound: OutboundMessage, outcome: errors.Outcome) -> None:
+    """A definite rejection: back to `queued`. The next try passes every gate again,
+    including the reply deadline, which ends rate-limit retries (design §12.4)."""
+    if outcome.reason == RATE_LIMIT:
+        # Throttling is not a failure, so it uses no attempt. The count lives in last_error.
+        tries = _rate_limit_tries(job.last_error) + 1
+        outbound.status = "queued"
+        delay = min(2.0**tries, RATE_LIMIT_MAX_DELAY)
+        retry_later(session, job, delay, f"{RATE_LIMIT}:{tries}", counts=False)
+    elif job.attempts < TEMPORARY_ATTEMPTS:
+        outbound.status = "queued"
+        retry_later(session, job, backoff(job.attempts), outcome.reason)
+    else:
+        outbound.status = "failed"
+        hand_off(session, outbound, "SEND_FAILED")
+        complete(session, job)
+
+
+def _rate_limit_tries(last_error: str | None) -> int:
+    if last_error and last_error.startswith(f"{RATE_LIMIT}:"):
+        try:
+            return int(last_error.split(":", 1)[1])
+        except ValueError:
+            return 0
+    return 0
+
+
+def _detail(outcome: errors.Outcome) -> str:
+    return f"{outcome.reason} code={outcome.code} subcode={outcome.subcode}"
+
+
+def lookup_name_if_needed(outbound_id: int) -> None:
+    """If the reply uses {first_name} and the name was never looked up, try once now."""
+    with transaction() as session:
+        row = session.execute(
+            select(
+                Conversation.id,
+                Conversation.psid,
+                Conversation.first_name_at,
+                OutboundMessage.status,
+                OutboundMessage.language,
+                MessageVersion.variants,
+            )
+            .join(Conversation, Conversation.id == OutboundMessage.conversation_id)
+            .join(Message, Message.id == OutboundMessage.message_id)
+            .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+            .where(OutboundMessage.id == outbound_id)
+        ).one_or_none()
+    if row is None or row.status != "queued" or row.first_name_at is not None:
+        return
+    text = ((row.variants or {}).get(row.language) or {}).get("text") or ""
+    if PLACEHOLDER in text:
+        fetch_first_name(row.id, row.psid)

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.budget.blockers import pause_reason
 from app.db.settings import get_int_setting, get_setting
 from app.jobs.celery_app import app as celery
 from app.jobs.tasks import HANDLERS
@@ -67,8 +68,19 @@ def test_tapped_label_without_a_known_language_is_used_once():
     assert conv.language is None
 
 
-def test_blocker_reasons():
-    assert {"NO_CAP", "BUDGET", "LEDGER_DRIFT"} == decide.BUDGET_BLOCKERS
+@pytest.mark.parametrize(
+    ("kind", "reason"),
+    [
+        ("NO_CAP", "BUDGET_PAUSED"),
+        ("BUDGET", "BUDGET_PAUSED"),
+        ("LEDGER_DRIFT", "BUDGET_PAUSED"),
+        ("MANUAL_PAUSE", "MANUAL_PAUSE"),
+        ("META_AUTH", "MANUAL_PAUSE"),
+        ("RESTORED", "MANUAL_PAUSE"),
+    ],
+)
+def test_blocker_reasons(kind, reason):
+    assert pause_reason(kind) == reason
 
 
 class FakeSession:

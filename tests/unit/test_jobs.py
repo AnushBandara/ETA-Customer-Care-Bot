@@ -48,7 +48,13 @@ def test_beat_schedule():
     assert schedule["sweep_jobs"]["task"] == "app.jobs.sweeper.sweep_jobs"
     assert schedule["sweep_jobs"]["schedule"] == 10.0
     assert schedule["sweep_jobs"]["options"]["queue"] == "maintenance"
-    assert set(schedule) == {"sweep_jobs"}  # heartbeats come from the processes themselves
+    # Heartbeats come from the processes themselves, not from the schedule.
+    assert set(schedule) == {"sweep_jobs", "resolve_dispatching_sends", "refresh_profiles"}
+    resolve = schedule["resolve_dispatching_sends"]
+    assert (resolve["schedule"], resolve["options"]["queue"]) == (30.0, "maintenance")
+    refresh = schedule["refresh_profiles"]
+    assert refresh["options"]["queue"] == "profile"
+    assert (refresh["schedule"].hour, refresh["schedule"].minute) == ({21}, {30})
 
 
 def test_tasks_registered():

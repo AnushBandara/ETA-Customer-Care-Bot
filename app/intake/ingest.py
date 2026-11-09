@@ -22,6 +22,7 @@ from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import publish_after_commit
 from app.meta.parse import NormalizedEvent
+from app.sending.reconcile import reconcile_echo
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +107,8 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
 
     if ev.kind == "echo_staff":
         open_handoff(session, conv, "STAFF_TAKEOVER")
-    # echo_bot is stored only. Reconciling uncertain sends is S9 (design §12.5).
+    if ev.kind == "echo_bot" and ev.echo_metadata:
+        reconcile_echo(session, conv, ev.echo_metadata, ev.mid)  # confirms our send (§12.5)
 
     if not actionable:
         return []
