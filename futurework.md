@@ -8,6 +8,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 
 | Item | Default until decided | Source | Added |
 | --- | --- | --- | --- |
+| Git identity and a remote for the repository | Local only, no remote. Commits use the global git identity (`anushka.bandara@lk.onsystechnologies.com`). Option: set `anushka.b@olee.ai` for this repository, and add a remote with hosted CI. | User, after S0 | 2026-11-09 |
 | Remote staff access to the dashboard (from home or outside the office) | Office network only. Option: Cloudflare Access on a second tunnel hostname. | Design §25 | 2026-11-09 |
 | External “dead-man” alert for when the machine or internet is down | None. Option: a free heartbeat service, which would be one more external service. | Design §17.4, §25 | 2026-11-09 |
 | How long to keep chat text, names, and backups | Keep everything. The purge job is built but off. | Requirements §12, design §25 | 2026-11-09 |
