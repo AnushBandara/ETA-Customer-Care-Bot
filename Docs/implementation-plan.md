@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.1 · **Date** 9 November 2026  
+**Version** 1.2 · **Date** 9 November 2026  
+**Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
 **Changes in 1.1:** every module needs unit tests, integration tests wherever it touches a real service, and a local CI/CD pipeline (`make ci`, pre-commit hook, `make release`).  
 **Builds** [technical-design.md](technical-design.md) v1.1, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.1  
 **Builder** Claude (Claude Code), stage by stage. Human tasks are marked **[HUMAN]**.
@@ -100,7 +101,7 @@ A stage is done only when all of these are true:
 4. `/code-review` has been run on the stage's changes, and real findings are fixed.
 5. `backlog.md` has an entry for the stage. Any deviation is recorded in design §24.
 6. The progress table above is updated.
-7. Final commit, then `git tag stage-<N>`.
+7. Final commit on the stage branch. Merge it into `main` with `git merge --no-ff`, run `make check` on `main`, then `git tag stage-<N>` on `main` and delete the branch.
 
 Commit messages: `S<N>.<task>: <what changed>`, ending with:
 
@@ -112,7 +113,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 | Topic | Convention |
 | --- | --- |
-| Git | Local repository in this folder, branch `main`, no remote. A tag per stage. |
+| Git | Local repository in this folder, no remote. Never commit to `main`; the pre-commit hook rejects it. Each stage starts with `git switch -c stage/s<N>-<slug>` from `main`. Other work uses `docs/`, `fix/`, or `chore/<slug>`. Finished branches merge with `git merge --no-ff` and are deleted. A tag per stage, on `main`. |
 | Python | 3.12. Dependencies managed with `uv` (`pyproject.toml` and `uv.lock`). |
 | Style | `ruff format` and `ruff check`. Type hints on public functions. No mypy in V1. |
 | Database | SQLAlchemy 2.0 sync. All schema changes go through Alembic. Raw SQL is fine where the design shows it. |
