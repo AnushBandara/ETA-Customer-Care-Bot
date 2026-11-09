@@ -105,6 +105,34 @@ A log of all work on this project, oldest first. Add a new entry after every tas
   - `CLAUDE.md`: test rule under working rules, design version 1.1.
 - **Files:** `Docs/implementation-plan.md`, `Docs/technical-design.md`, `CLAUDE.md`, `backlog.md`, `futurework.md`.
 
+### 9. Stage S0: repository bootstrap
+
+- **Asked (2026-11-09):** "Start S0. If you have any questions please ask me."
+- **Built (tasks 0.1 to 0.10, one commit each):**
+  - Local git on `main`. `.gitignore` keeps `Data/`, `.env`, `secrets/`, backups and eval data out. Checked: no `Data/` file is visible to git.
+  - `.gitattributes` (LF), uv project for Python 3.12 with the planned dependencies.
+  - `app/config.py`: one `Settings` class. It reads env vars and Docker secret files. In prod it stops at startup and lists every missing value. Secret values are hidden in logs and reprs.
+  - `Dockerfile` (python 3.12 slim trixie, `pg_dump` 17, `age`, non-root user `app`) and an allow-list `.dockerignore`, so customer data can never enter the image.
+  - `docker-compose.yml` (PostgreSQL 16 and Redis 7 on the internal network, no host ports) and `scripts/dev-secrets.sh`.
+  - `docker-compose.test.yml` (project `eta-test`, ports 55432 and 56379 on 127.0.0.1, tmpfs).
+  - `Makefile`: `up`, `down`, `test-up`, `test-down`, `lint`, `fmt`, `test-unit`, `test-int`, `test`, `check`, `image`, `ci`.
+  - `.env.example`, `tests/conftest.py`, and the tests listed below.
+  - `.githooks/pre-commit` runs `make check`. Checked: a commit with a failing test is rejected.
+- **Tests:** 27, with 100% coverage of `app/`.
+  - Unit: settings, secret files, password injection, `.env.example` in step with settings, dev-secrets script.
+  - Integration: PostgreSQL 16 and Redis reachable, and Redis refuses clients without a password.
+- **CI:** `make ci` passes from a clean stack. Checked that it fails (exit 2) when a test fails, and that it always tears down the test stack.
+- **Code review:** 10 findings. Fixed 8: Redis no longer runs as root and no longer shows its password in process args; the script stops if `openssl` fails; empty-password URLs handled; `ci` teardown; `redis` declared; `PYTHONPATH`; stronger env test. Documented 1 (hook checks the working tree). Deferred 1 (secret file permissions on the Windows host, in `futurework.md`).
+- **Decisions (defaults, not asked):**
+  - In prod, model settings are required only when `MODE` is not `rules_only`, so the rules-only pilot needs no AI key.
+  - Settings never read `.env` directly. Compose passes it. Tests set their own values.
+  - `wordfreq` is deferred to S7, where it is used.
+  - `make ci` also builds the image and checks its tools.
+  - The dev data services have no host ports, as the design says. Host-side tests use the test stack.
+- **Deviations recorded in design §24:** Redis start command, PostgreSQL TCP health check, trixie base image.
+- **Note:** commits use the global git identity `Anushka Sudheera <anushka.bandara@lk.onsystechnologies.com>`. This is easy to change for this repository if needed.
+- **Files:** `.gitignore`, `.gitattributes`, `.dockerignore`, `.python-version`, `.env.example`, `.githooks/pre-commit`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `docker-compose.yml`, `docker-compose.test.yml`, `Makefile`, `scripts/dev-secrets.sh`, `app/__init__.py`, `app/config.py`, `tests/conftest.py`, `tests/unit/test_config.py`, `tests/unit/test_env_example.py`, `tests/unit/test_dev_secrets.py`, `tests/integration/test_smoke.py`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `futurework.md`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -115,12 +143,12 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Technical design | 1.1 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.1 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | none yet | |
+| Application code | S0 done (tag `stage-0`) | `app/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S0: repository bootstrap.** Claude starts with the plan's §0.2 prompt.
-2. **B1 [HUMAN]: accounts and host setup.** Start now. Meta App Review (B1.4) can take weeks.
-3. Then S1 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+1. **S1: database schema.** Claude starts with the plan's §0.2 prompt.
+2. **B1 [HUMAN]: accounts and host setup.** Start now if not started. Meta App Review (B1.4) can take weeks.
+3. Then S2 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

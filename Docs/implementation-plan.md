@@ -15,7 +15,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 
 | Stage | Name | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| S0 | Repository bootstrap | S | none | todo |
+| S0 | Repository bootstrap | S | none | done |
 | S1 | Database schema | M | S0 | todo |
 | S2 | Test fakes and harness | M | S1 | todo |
 | S3 | Job system | M | S1 | todo |

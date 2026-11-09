@@ -30,6 +30,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | More placeholders beyond `{first_name}` | Not in V1. | NAME-01 | 2026-11-09 |
 | Name transliteration (for example, a Sinhala-script name in a Singlish reply) | Not in V1. Names are inserted as written. | NAME-02 | 2026-11-09 |
 | Fluent-speaker review of the Singlish and English word lists | Before the rules-only pilot (step 3). | Design §9.4, §25 | 2026-11-09 |
+| Check that PostgreSQL and Redis can read the mode-600 secret files on the production host (Windows and WSL2). Loosen only if they cannot. | S20 install | S0 code review | 2026-11-09 |
 | Hosted CI (for example GitHub Actions running `make ci`) | If the repository gets a remote. V1 uses local `make ci` and a pre-commit hook. | User testing rule, plan §0.4 | 2026-11-09 |
 
 ## Outside V1 scope (possible later versions)
