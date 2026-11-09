@@ -400,3 +400,81 @@ def test_all_errors_are_reported_together():
         description="",
     )
     assert len(errors(data)) >= 5
+
+
+# --- versions and the import tool, without a database ------------------------------------
+
+
+def test_clean_keeps_known_fields_in_a_fixed_shape():
+    from app.messages.versions import clean
+
+    stored = clean(
+        {
+            "description": "  why  ",
+            "variants": {
+                "en": {"text": "Hi", "junk": 1},
+                "si": {"text": " "},
+                "si-Latn": {"text": "Hi {first_name}", "text_no_name": "Hi"},
+            },
+            "buttons": [
+                {
+                    "button_id": "A",
+                    "labels": {"en": " Go ", "si-Latn": "Yamu", "fr": "x"},
+                    "target_key": "K",
+                }
+            ],
+            "triggers": [{"phrase": "hari", "extra": 1}],
+            "unknown": True,
+        }
+    )
+    assert stored == {
+        "description": "why",
+        "variants": {
+            "si-Latn": {"text": "Hi {first_name}", "text_no_name": "Hi"},
+            "en": {"text": "Hi"},
+        },
+        "buttons": [
+            {"button_id": "A", "labels": {"si-Latn": "Yamu", "en": "Go"}, "target_key": "K"}
+        ],
+        "triggers": [{"phrase": "hari", "language": None, "after_key": None, "window_min": None}],
+    }
+
+
+def test_as_data_matches_the_save_shape():
+    from app.messages.versions import as_data
+
+    message = SimpleNamespace(name="N", model_available=True)
+    version = SimpleNamespace(description="d", variants={"en": {}}, buttons=[1], triggers=[2])
+    assert as_data(message, version) == {
+        "name": "N",
+        "model_available": True,
+        "description": "d",
+        "variants": {"en": {}},
+        "buttons": [1],
+        "triggers": [2],
+    }
+
+
+def test_invalid_message_lists_every_error():
+    from app.messages.versions import InvalidMessage
+
+    exc = InvalidMessage(["a", "b"])
+    assert (exc.errors, str(exc)) == (["a", "b"], "a; b")
+
+
+@pytest.mark.parametrize(
+    ("domain", "ok"),
+    [("example.com", True), ("a.b.example.lk", True), ("example", False), ("https://x.com", False)],
+)
+def test_import_domain_format(domain, ok):
+    from app.tools.messages import DOMAIN_RE
+
+    assert bool(DOMAIN_RE.fullmatch(domain)) is ok
+
+
+def test_cli_needs_a_command():
+    from app.tools.messages import main
+
+    with pytest.raises(SystemExit) as caught:
+        main([])
+    assert caught.value.code == 2
