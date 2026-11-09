@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.1 draft · **Date** 9 November 2026  
+**Version** 2.2 draft · **Date** 9 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -142,7 +142,7 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 **NAME-01 · Placeholder.** Message authors place `{first_name}` where the name belongs, as staff do today with “Hi <name>!” or “හරි <name>, …”. The author decides when the name is appropriate. Use it in greetings and first replies, and avoid it in every message of a conversation. `{first_name}` is the only placeholder in V1.
 
-**NAME-02 · Render safely at send time.** Fill the placeholder from the stored profile first name (MSG-07) when the send task renders the message. Insert the name exactly as it appears in the profile, in Sinhala or Latin script. Do not transliterate it. Use the name only when it is 1–30 characters after trimming and contains only Unicode letters, combining marks, spaces, hyphens, apostrophes, or periods. Otherwise send the no-name version. Never put the name in model requests, Gateway tags, or logs.
+**NAME-02 · Render safely at send time.** Fill the placeholder from the stored profile first name (MSG-07) when the send task renders the message. Insert the name exactly as it appears in the profile, in Sinhala or Latin script. Do not transliterate it. Use the name only when it is 1–30 characters after trimming, contains at least one letter, and contains only Unicode letters, combining marks, the zero-width joiners that Sinhala script uses inside letters, spaces, hyphens, apostrophes, or periods. Otherwise send the no-name version. Never put the name in model requests, Gateway tags, or logs.
 
 ### 4.5 Guided buttons
 
@@ -334,6 +334,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on the connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply at the threshold; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.2
+
+- Names may contain the zero-width joiners that Sinhala script uses inside letters, and must contain at least one letter (NAME-02).
 
 ### 2.1
 

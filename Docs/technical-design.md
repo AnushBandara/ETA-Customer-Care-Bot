@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.5 draft · **Date** 9 November 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.1](messenger-support-v1-requirements.md)  
+**Version** 1.6 draft · **Date** 9 November 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -1105,12 +1105,12 @@ On save, `messages/validate.py` rejects a version with any of these problems [MS
 
 | Check | Rule |
 | --- | --- |
-| Variants | At least one of `si`, `si-Latn`, `en` has text. Each text is 1–2,000 characters. |
+| Variants | At least one of `si`, `si-Latn`, `en` has text. Each text is 1–2,000 characters, counting a 30-letter name in place of each `{first_name}`. |
 | Placeholders | Only `{first_name}`. Any other `{...}` is rejected. |
 | No-name versions | Every variant whose text contains `{first_name}` has a non-empty `text_no_name` without placeholders. |
-| Links | Every URL is `https://`, and its host equals or is a subdomain of an `allowed_link_domains` entry. |
-| Buttons | At most 13. Each label is 1–20 characters in every language the message has. Target keys exist. Button IDs are unique. |
-| Triggers | Normalized phrase is not empty. No other enabled message has the same phrase, language, and context. `after_key` exists. |
+| Links | Every URL is `https://`, and its host equals or is a subdomain of an `allowed_link_domains` entry. Sentence punctuation after a link is not part of it. A host written without a scheme (`bit.ly/x`, `www.example.com`) is rejected, because Messenger links it too. |
+| Buttons | At most 13. Each label is 1–20 characters in every language the message has. Target keys exist. Button IDs are unique, also across enabled messages (`button_payloads` is keyed by `BTN:<id>`). |
+| Triggers | Normalized phrase is not empty. No other enabled message has the same phrase with an overlapping language and context, where an empty language or context means any. `after_key` exists. `window_min` needs an `after_key`. One message does not list the same phrase, language, and context twice. |
 | Description | Required if `model_available`, 20–500 characters. |
 
 ### 11.2 Versioning
@@ -1123,23 +1123,28 @@ Each save inserts a `message_versions` row with `version = max + 1` and points `
 
 Archive is allowed only for disabled messages. Rows are never deleted.
 
+Catalog changes take one transaction-level advisory lock, so two admins cannot enable clashing triggers together. Enable validates the version again, because other messages may have taken its triggers or button IDs meanwhile. Disable takes each affected conversation's lock (waiting, in ID order) and calls `open_handoff`; it takes no row lock on the message, so handlers' foreign-key checks never wait on it.
+
 ### 11.3 Names
 
 `names.py`:
 
 ```python
 ALLOWED_PUNCT = {" ", "-", "'", "."}
+JOINERS = {"\u200c", "\u200d"}   # Sinhala conjuncts use ZWJ
 
 def usable_first_name(raw: str | None) -> str | None:
     if not raw:
         return None
-    name = " ".join(raw.split())
+    name = " ".join(raw.translate(INVISIBLE).split())   # drop U+200B, U+FEFF
     if not (1 <= len(name) <= 30):
         return None
     for ch in name:
         cat = unicodedata.category(ch)
-        if not (cat.startswith("L") or cat in ("Mn", "Mc") or ch in ALLOWED_PUNCT):
+        if not (cat.startswith("L") or cat in ("Mn", "Mc") or ch in ALLOWED_PUNCT | JOINERS):
             return None
+    if no letter in name:
+        return None
     return name
 ```
 
@@ -1675,6 +1680,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S1 schema changes (v1.2) | `message_triggers` gets an `id` key and a unique `(phrase, message, language, after_message)` constraint, so one message can use a phrase for several languages or contexts. The constraint's index serves the phrase lookup, so `message_triggers_phrase` is dropped. `login_attempts` gets a `(key, at)` index for the login rate limit. The `eval` table columns are defined (§6.8). `updated_at` columns update on ORM writes; hand-written SQL sets them itself. Sessions run in UTC. |
 | S4 handoff changes (v1.4) | `open_handoff` checks that the conversation lock is held, then finds or inserts the open handoff instead of an `ON CONFLICT` upsert (§13.1). It audits only a new handoff or a new reason. `set_label` changes only on a real change, and removing a label never set does nothing (§13.3). Resolve takes the lock with `wait=True` (§8.5, §13.2). Return to bot clears `pending_attachment`. Decide phase C stops if its decision was cancelled, so a fast takeover then return to bot cannot reply to the backlog (§9.1). Lesson: an `ON CONFLICT ... WHERE` predicate for a partial index must be literal SQL, because psycopg prepares repeated statements and a bound predicate then fails to match. The return-to-bot Meta routing check is still open (see "Verify in step 1"); S10 adds it. |
 | S5 webhook changes (v1.5) | Each event takes the conversation lock (waiting, 5 s `lock_timeout`), so a new event commits under the same lock as handler invalidations (§12.2). "Late" compares with `last_inbound_at`, not with any stored event, so echoes never make a customer message late. `last_referral` keeps the newest referral by Meta time. The body limit is 1 MB, not 256 KB, because Meta resends a rejected batch unchanged. Only temporary database problems return 503; an event that cannot be saved is logged and skipped, so one bad event cannot make Meta retry the batch until it disables the webhook. A referral on a message with nothing to answer becomes a `referral` event. A non-numeric `debounce_ms` falls back to 1500. |
+| S6 message changes (v1.6) | `normalize()` (plan S7.1) was built in S6, because trigger phrases are stored normalized. Validation runs against a `Catalog` (keys, enabled triggers and button IDs, link domains) instead of the plan's `enabled_messages` argument, and covers the extra rules in §11.1. Names keep Sinhala zero-width joiners and need a letter (§11.3, NAME-02 v2.2). `render` raises `NoVariant` for a missing language and returns Meta quick replies. The YAML import takes `--user <email>` (the version author), adds `link_domains`, creates new messages disabled, saves a version only when content changed, and never changes status. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |

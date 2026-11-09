@@ -263,20 +263,43 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 18. Stage S6: predefined messages core
+
+- **Asked (2026-11-09):** "start s6". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s6-messages`, tag `stage-6`):**
+  - `app/routing/normalize.py`: `normalize()` per design §9.2 (plan S7.1, built early because trigger phrases are stored normalized).
+  - `app/messages/validate.py`: `validate_version(data, key, catalog)` with every rule in design §11.1, plus link, button ID, and duplicate-trigger checks found in review. It returns a list of errors and never raises.
+  - `app/messages/versions.py`: `create_message`, `save_version`, `enable`, `disable`, `archive`, `load_catalog`. Each rebuilds `message_triggers` and `button_payloads` and writes `audit_log`. Disable hands off conversations with unsent replies (`MESSAGE_DISABLED`).
+  - `app/messages/names.py` and `app/messages/render.py`: `usable_first_name` and `render(version, language, first_name)`.
+  - `app/tools/messages.py`: `python -m app.tools.messages import <file> --user <email>` and `export`. The YAML format is documented at the top of the file.
+  - PyYAML declared as a direct dependency (it was already installed through uvicorn).
+- **Tests:** 503 in total, 100% coverage of `app/`. Every validation rule passes and fails, version numbering, triggers only while enabled, disable cancelling a queued reply and opening a handoff, rendering with Sinhala, Latin, emoji, digits, 31-character, and missing names, quick-reply labels per language, and the YAML round trip.
+- **Code review:** 10 findings. Fixed 9: a deadlock between disable and a busy handler (proved by a test that deadlocks on the old code), crashes on wrong YAML types, sentence punctuation stuck to links, links without `https://` passing, duplicate triggers merged silently, Sinhala names with ZWJ rejected, punctuation-only names accepted, duplicate keys in one import file, and a confusing constant name. Not changed: the import reloads the catalog per message (fine for a handful of messages).
+- **Decisions (defaults, not asked):**
+  - Requirements v2.2 (NAME-02): names may contain the zero-width joiners Sinhala uses inside letters, and must contain a letter. This keeps Sinhala-script names usable, as NAME-02 intends.
+  - Design v1.6 §24: validation uses a `Catalog`; trigger overlap treats an empty language or context as "any"; the length limit counts a 30-letter name; YAML import needs `--user`, adds link domains, and never changes status.
+- **Notes for later stages:**
+  - S9: render with `app.messages.render.render`; catch `NoVariant` and hand off with `NO_VARIANT`. Read `messages.status` without a row lock.
+  - S13: the import needs an existing admin (`create-admin`), so B2's files can be loaded once S13 is done.
+  - S7: `normalize()` is done. The seed sensitive terms should equal `normalize(term)` (S1 note).
+- **Files:** `app/routing/`, `app/messages/`, `app/tools/`, `pyproject.toml`, `uv.lock`, `tests/unit/test_normalize.py`, `tests/unit/test_messages.py`, `tests/integration/test_messages.py`, `Docs/messenger-support-v1-requirements.md` (v2.2), `Docs/technical-design.md` (v1.6), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.5 draft | `Docs/technical-design.md` |
+| Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.6 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S5 done (tags `stage-0` to `stage-5`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S6 done (tags `stage-0` to `stage-6`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S6: predefined messages core.** Claude starts with the plan's §0.2 prompt. S7 and S13 are also unblocked.
+1. **S7: text and language tools** (7.1 already done). Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S7 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S8 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
