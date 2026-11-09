@@ -46,6 +46,9 @@ def handle(job) -> None:
         complete(session, job)
 
 
+# Load the real handler modules first, so this test handler replaces the real one for KIND
+# and stays: a module is executed only once per process.
+app.loader.import_default_modules()
 HANDLERS[KIND] = handle
 # Pool children import `include` modules. With the spawn start method (macOS) they would not
 # import this module otherwise, and the handler would be missing.

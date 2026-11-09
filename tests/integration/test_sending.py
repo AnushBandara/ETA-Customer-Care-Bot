@@ -501,3 +501,51 @@ def test_refresh_profiles(meta, catalog):
     assert any(k.startswith(f"profile:{conv('u1').id}:") for k in keys)
     assert profile.refresh_profiles() == 1  # the same day: no second job
     assert sql("SELECT count(*) FROM jobs WHERE kind = 'profile_fetch'").scalar() == len(keys)
+
+
+# --- races -----------------------------------------------------------------------------------
+
+
+def test_echo_arriving_before_the_response_is_recorded(meta, catalog, monkeypatch):
+    o = decided("plain please")
+    real = dispatch.send
+
+    def send_then_echo(ready):
+        result = real(ready)
+        post(wh.bot_echo("u1", "Here", metadata=ready.metadata, mid="m_echo_first"))
+        return result
+
+    monkeypatch.setattr(dispatch, "send", send_then_echo)
+    run_jobs("send")
+    row = outbound()
+    assert (row.id, row.status, row.meta_mid) == (o.id, "sent", "m_echo_first")
+    assert sql("SELECT status FROM jobs WHERE kind = 'send'").scalar() == "done"
+
+
+def test_sweeper_moved_the_reply_on_during_the_call(meta, catalog, monkeypatch):
+    decided("plain please")
+    meta.script({"path": "/me/messages", "status": 500})
+    real = dispatch.send
+
+    def slow_send(ready):
+        result = real(ready)
+        sql("UPDATE outbound_messages SET status = 'uncertain', error_code = 'worker_lost'")
+        return result
+
+    monkeypatch.setattr(dispatch, "send", slow_send)
+    run_jobs("send")
+    assert (outbound().status, outbound().error_code) == ("uncertain", "worker_lost")
+
+
+def test_hand_off_skips_a_reply_that_was_resolved_meanwhile(meta, catalog):
+    o = decided("plain please")
+    reconcile._hand_off_once(o.id, conv().id, "uncertain", "SEND_UNCERTAIN")
+    assert outbound().status == "queued"
+    assert open_handoff_reasons() == []
+
+
+def test_malformed_profile_response(meta, catalog):
+    meta.script({"path": "/u1", "body": "not an object"})
+    say("link eka ewanna")
+    assert sends(meta)[0]["body"]["message"]["text"] == "Hari, link eka"
+    assert (conv().first_name, conv().first_name_at is not None) == (None, True)
