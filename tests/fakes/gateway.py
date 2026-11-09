@@ -5,7 +5,8 @@ Script shortcuts:
 - `content`: the raw message content instead, for malformed output
 - `tokens_in`, `tokens_out`: usage counts
 - `cost`: USD added as `usage.cost`
-- `status` 402 without a body: a budget (insufficient credits) error
+- `status` 402 without a body: a budget (insufficient credits) error; other 4xx/5xx: a
+  generic error
 
 Request bodies are recorded, so tests can assert no customer names were sent.
 """
@@ -15,10 +16,12 @@ import json
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from tests.fakes.common import Fake, create_fake_app, raw_response
+from tests.fakes.common import Fake, create_fake_app, error_status, is_object, raw_response
 
 DEFAULT_OUTPUT = {"language": "en", "choice": "HANDOFF", "suitability": "low"}
 BUDGET_ERROR = {"error": {"message": "Insufficient credits", "type": "insufficient_funds"}}
+SERVER_ERROR = {"error": {"message": "Scripted error", "type": "server_error"}}
+INVALID_BODY = {"error": {"message": "Body must be a JSON object", "type": "invalid_request_error"}}
 
 
 def create_app() -> FastAPI:
@@ -28,10 +31,13 @@ def create_app() -> FastAPI:
     @app.post("/v1/chat/completions")
     async def completions(request: Request):
         call, step = await fake.take_step(request)
-        if step.get("status") == 402 and "body" not in step:
-            return JSONResponse(BUDGET_ERROR, status_code=402)
+        if status := error_status(step):
+            body = BUDGET_ERROR if status == 402 else SERVER_ERROR
+            return JSONResponse(body, status_code=status)
         if response := raw_response(step):
             return response
+        if not is_object(call):
+            return JSONResponse(INVALID_BODY, status_code=400)
         if "content" in step:
             content = step["content"]
         else:
@@ -49,7 +55,7 @@ def create_app() -> FastAPI:
             "id": f"chatcmpl-fake-{len(fake.calls)}",
             "object": "chat.completion",
             "created": 0,
-            "model": (call["body"] or {}).get("model", "fake-model"),
+            "model": call["body"].get("model", "fake-model"),
             "choices": [
                 {
                     "index": 0,

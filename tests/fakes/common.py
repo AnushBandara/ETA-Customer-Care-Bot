@@ -5,7 +5,8 @@ A script step is a dict. Every fake understands these keys:
 - `path`: apply only to requests whose path contains this text (default: any request)
 - `delay`: seconds to wait before answering
 - `timeout`: true holds the request for HANG_SECONDS, so the client times out
-- `status` and `body`: answer with exactly this
+- `body` (with optional `status`, default 200): answer with exactly this
+- `status` of 400 or more without a body: the fake's usual error body for that status
 
 Each fake adds its own shortcuts (Meta error codes, model output, Telegram errors).
 Steps are used once, in order.
@@ -62,27 +63,40 @@ class Fake:
 
 
 def raw_response(step: dict) -> JSONResponse | None:
-    """The step's exact status and body, if it has a status."""
-    if "status" not in step:
+    """The step's exact body, if it has one. Status defaults to 200."""
+    if "body" not in step:
         return None
-    return JSONResponse(step.get("body", {}), status_code=step["status"])
+    return JSONResponse(step["body"], status_code=step.get("status", 200))
+
+
+def error_status(step: dict) -> int | None:
+    """A status of 400 or more without a body. The fake builds its own error body for it."""
+    status = step.get("status")
+    if status is None or status < 400 or "body" in step:
+        return None
+    return status
+
+
+def is_object(call: dict) -> bool:
+    return isinstance(call["body"], dict)
 
 
 def create_fake_app(title: str, fake: Fake) -> FastAPI:
     app = FastAPI(title=title, openapi_url=None)
     app.state.fake = fake
 
+    # Async, like the fake endpoints, so every change to the shared lists runs on one loop.
     @app.post("/_script")
-    def add_script(steps: list[dict] | dict = Body(...)):  # noqa: B008
+    async def add_script(steps: list[dict] | dict = Body(...)):  # noqa: B008
         fake.script.extend(steps if isinstance(steps, list) else [steps])
         return {"queued": len(fake.script)}
 
     @app.get("/_calls")
-    def calls():
+    async def calls():
         return fake.calls
 
     @app.post("/_reset")
-    def reset():
+    async def reset():
         fake.reset()
         return {"ok": True}
 

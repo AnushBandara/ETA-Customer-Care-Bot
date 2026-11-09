@@ -2,14 +2,15 @@
 
 Script shortcut: `code` (with optional `subcode`, `status`, `message`) answers with a Graph
 error body, for example {"path": "/me/messages", "code": 10, "subcode": 2018278}. A bare
-`status` (for example 500) answers with a generic Graph error.
+`status` of 400 or more (for example 500) answers with a generic Graph error.
 
 Extra control routes:
 - POST /_config {"echo_url": ..., "profiles": {psid: first_name}, "labels": [names]}
 - GET /_state: labels, assignments, and the last Messenger profile
 
-With an echo_url, each accepted send is followed by a signed `message_echoes` event that
-carries the request's `metadata`, as Meta does (design §12.3).
+With an echo_url, each accepted text send is followed by a signed `message_echoes` event
+that carries the request's `metadata`, as Meta does (design §12.3). Requests without a
+`message` (sender actions) get no message_id and no echo. Bodies must be JSON objects.
 """
 
 import itertools
@@ -18,7 +19,7 @@ import httpx
 from fastapi import BackgroundTasks, Body, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from tests.fakes.common import Fake, create_fake_app, raw_response
+from tests.fakes.common import Fake, create_fake_app, error_status, is_object, raw_response
 from tests.support import webhook
 
 
@@ -33,15 +34,20 @@ def graph_error(step: dict) -> JSONResponse | None:
         if "subcode" in step:
             error["error_subcode"] = step["subcode"]
         return JSONResponse({"error": error}, status_code=step.get("status", 400))
-    if "status" in step and "body" not in step:
+    if status := error_status(step):
         error = {"message": "Scripted server error", "type": "OAuthException", "code": 2}
-        return JSONResponse({"error": error}, status_code=step["status"])
+        return JSONResponse({"error": error}, status_code=status)
     return raw_response(step)
+
+
+INVALID_BODY = {"code": 100, "message": "Invalid parameter: body must be a JSON object"}
 
 
 class MetaFake(Fake):
     def __init__(self, app_secret: str, app_id: str, page_id: str) -> None:
         self.app_secret, self.app_id, self.page_id = app_secret, app_id, page_id
+        # Kept across resets, so mids and label ids never repeat within a test session.
+        self.ids = itertools.count(1)
         super().__init__()
 
     def reset(self) -> None:
@@ -51,7 +57,6 @@ class MetaFake(Fake):
         self.labels: dict[str, str] = {}  # label id -> name
         self.assigned: set[tuple[str, str]] = set()  # (label id, psid)
         self.messenger_profile: dict = {}
-        self.ids = itertools.count(1)
 
     def add_label(self, name: str) -> str:
         label_id = f"label_{next(self.ids)}"
@@ -74,7 +79,7 @@ def create_app(
     app = create_fake_app("Fake Meta Graph API", fake)
 
     @app.post("/_config")
-    def config(cfg: dict = Body(...)):  # noqa: B008
+    async def config(cfg: dict = Body(...)):  # noqa: B008
         if "echo_url" in cfg:
             fake.echo_url = cfg["echo_url"]
         fake.profiles.update(cfg.get("profiles", {}))
@@ -83,26 +88,35 @@ def create_app(
         return {"ok": True}
 
     @app.get("/_state")
-    def state():
+    async def state():
         return {
             "labels": fake.labels,
             "assigned": sorted([label, psid] for label, psid in fake.assigned),
             "messenger_profile": fake.messenger_profile,
         }
 
+    async def scripted(request: Request, needs_body: bool = False):
+        """Record and script a call. Returns (call, error response or None)."""
+        call, step = await fake.take_step(request)
+        error = graph_error(step)
+        if error is None and needs_body and not is_object(call):
+            error = graph_error(INVALID_BODY)
+        return call, error
+
     @app.post("/{v}/me/messages")
     async def send(request: Request, background: BackgroundTasks):
-        call, step = await fake.take_step(request)
-        if error := graph_error(step):
+        call, error = await scripted(request, needs_body=True)
+        if error:
             return error
-        body = call["body"] or {}
-        psid = body.get("recipient", {}).get("id")
-        message = body.get("message", {})
+        psid = call["body"].get("recipient", {}).get("id")
+        message = call["body"].get("message")
+        if message is None:  # sender_action: typing_on, mark_seen
+            return {"recipient_id": psid}
         mid = f"m_sent_{next(fake.ids)}"
-        if fake.echo_url:
+        if fake.echo_url and "text" in message:
             echo = webhook.bot_echo(
                 psid,
-                message.get("text", ""),
+                message["text"],
                 message.get("metadata"),
                 app_id=fake.app_id,
                 mid=mid,
@@ -114,46 +128,46 @@ def create_app(
 
     @app.post("/{v}/me/messenger_profile")
     async def messenger_profile(request: Request):
-        call, step = await fake.take_step(request)
-        if error := graph_error(step):
+        call, error = await scripted(request, needs_body=True)
+        if error:
             return error
-        fake.messenger_profile.update(call["body"] or {})
+        fake.messenger_profile.update(call["body"])
         return {"result": "success"}
 
     @app.get("/{v}/{node}/custom_labels")
     async def list_labels(request: Request):
-        _, step = await fake.take_step(request)
-        if error := graph_error(step):
+        _, error = await scripted(request)
+        if error:
             return error
         return {"data": [{"id": i, "page_label_name": n} for i, n in fake.labels.items()]}
 
     @app.post("/{v}/{node}/custom_labels")
     async def create_label(request: Request):
-        call, step = await fake.take_step(request)
-        if error := graph_error(step):
+        call, error = await scripted(request, needs_body=True)
+        if error:
             return error
-        return {"id": fake.add_label((call["body"] or {}).get("page_label_name", ""))}
+        return {"id": fake.add_label(call["body"].get("page_label_name", ""))}
 
     @app.post("/{v}/{label_id}/label")
     async def assign_label(label_id: str, request: Request):
-        call, step = await fake.take_step(request)
-        if error := graph_error(step) or unknown_label(label_id):
+        call, error = await scripted(request, needs_body=True)
+        if error := error or unknown_label(label_id):
             return error
-        fake.assigned.add((label_id, (call["body"] or {}).get("user")))
+        fake.assigned.add((label_id, call["body"].get("user")))
         return {"success": True}
 
     @app.delete("/{v}/{label_id}/label")
     async def remove_label(label_id: str, request: Request):
-        call, step = await fake.take_step(request)
-        if error := graph_error(step) or unknown_label(label_id):
+        call, error = await scripted(request)
+        if error := error or unknown_label(label_id):
             return error
         fake.assigned.discard((label_id, call["query"].get("user")))
         return {"success": True}
 
     @app.get("/{v}/{psid}")
     async def profile(psid: str, request: Request):
-        _, step = await fake.take_step(request)
-        if error := graph_error(step):
+        _, error = await scripted(request)
+        if error:
             return error
         name = fake.profiles.get(psid)
         return {"id": psid, "first_name": name} if name else {"id": psid}

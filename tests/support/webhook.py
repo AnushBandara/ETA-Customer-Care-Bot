@@ -32,7 +32,7 @@ def _item(psid: str, page_id: str, ts: int | None, *, echo: bool = False, **fiel
     return {
         "sender": {"id": sender},
         "recipient": {"id": recipient},
-        "timestamp": ts or now_ms(),
+        "timestamp": now_ms() if ts is None else ts,
         **fields,
     }
 

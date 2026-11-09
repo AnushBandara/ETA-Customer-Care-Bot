@@ -155,6 +155,51 @@ def test_meta_echo_is_signed_and_carries_metadata(fake_meta):
     }
 
 
+def test_meta_sender_action_gets_no_message_id_and_no_echo(fake_meta):
+    received = threading.Event()
+    receiver = FastAPI()
+
+    @receiver.post("/hook")
+    async def hook():
+        received.set()
+        return {}
+
+    with serve(receiver) as url:
+        fake_meta.configure(echo_url=f"{url}/hook")
+        body = {"recipient": {"id": "u1"}, "sender_action": "typing_on"}
+        response = httpx.post(f"{fake_meta.url}{V}/me/messages", json=body)
+        assert response.json() == {"recipient_id": "u1"}
+        assert not received.wait(0.3)
+
+
+def test_meta_mids_stay_unique_across_resets(fake_meta):
+    first = send(fake_meta).json()["message_id"]
+    fake_meta.reset()
+    assert send(fake_meta).json()["message_id"] != first
+
+
+def test_script_success_status_only_delays_and_body_defaults_to_200(fake_meta):
+    fake_meta.script({"status": 200, "delay": 0.05}, {"body": {"exact": 1}})
+    assert "message_id" in send(fake_meta).json()
+    response = send(fake_meta)
+    assert (response.status_code, response.json()) == (200, {"exact": 1})
+
+
+@pytest.mark.parametrize(
+    ("fake_name", "path"),
+    [
+        ("fake_meta", f"{V}/me/messages"),
+        ("fake_meta", f"{V}/me/custom_labels"),
+        ("fake_gateway", "/v1/chat/completions"),
+        ("fake_telegram", "/botT/sendMessage"),
+    ],
+)
+def test_non_object_body_is_rejected_with_400(request, fake_name, path):
+    fake = request.getfixturevalue(fake_name)
+    assert httpx.post(f"{fake.url}{path}", content=b"[1, 2]").status_code == 400
+    assert httpx.post(f"{fake.url}{path}", content=b"not json").status_code == 400
+
+
 # --- AI Gateway ---------------------------------------------------------------------------
 
 
@@ -251,6 +296,7 @@ def test_signed_returns_body_and_headers():
 
 
 def test_inbound_builders():
+    assert webhook.text("u1", "old", ts=0)["timestamp"] == 0
     text = webhook.text("u1", "hi", ts=123)
     assert text["sender"] == {"id": "u1"}
     assert text["recipient"] == {"id": webhook.TEST_PAGE_ID}
