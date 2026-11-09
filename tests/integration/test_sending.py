@@ -601,3 +601,18 @@ def test_malformed_profile_response(meta, catalog):
     say("link eka ewanna")
     assert sends(meta)[0]["body"]["message"]["text"] == "Hari, link eka"
     assert (conv().first_name, conv().first_name_at is not None) == (None, True)
+
+
+def test_echo_wins_over_an_error_reply(meta, catalog, monkeypatch):
+    decided("plain please")
+    meta.script({"path": "/me/messages", "status": 502})
+    real = dispatch.send
+
+    def echo_then_error(ready):
+        result = real(ready)  # Meta answered 502 ...
+        post(wh.bot_echo("u1", "Here", metadata=ready.metadata, mid="m_echo"))  # ... but sent it
+        return result
+
+    monkeypatch.setattr(dispatch, "send", echo_then_error)
+    run_jobs("send")
+    assert (outbound().status, outbound().meta_mid) == ("sent", "m_echo")
