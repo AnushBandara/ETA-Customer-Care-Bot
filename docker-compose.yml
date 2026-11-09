@@ -1,5 +1,20 @@
-# Design §3.2. S0 has only the data services. App services, tunnel and Caddy arrive in S18.
+# Design §3.2. S5 adds migrate and webhook (internal only for now). The dashboard, workers,
+# beat, tunnel, and Caddy arrive in later stages (S13, S18).
 name: eta-support
+
+x-app: &app
+  image: eta-support:${APP_VERSION:-dev}
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+  # Read by app/config.py from /run/secrets and inserted into the database and Redis URLs.
+  secrets: [pg_password, redis_password]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
 
 services:
   postgres:
@@ -37,6 +52,20 @@ services:
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep PONG"]
       interval: 5s
       retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+
+  webhook:
+    <<: *app
+    command: ["uvicorn", "app.webhook.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2", "--no-server-header"]
+    # Internal for now. S18 adds the edge network and the tunnel (design §3.3).
+    networks: [backend]
 
 networks:
   backend: { internal: true }
