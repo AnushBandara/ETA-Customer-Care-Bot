@@ -1,10 +1,10 @@
 """Silent handoff to staff and its resolution (design §13.1, §13.2, HND-01, HND-02).
 
-Nothing here sends anything to the customer.
+Nothing here sends anything to the customer. Both functions run under the conversation lock,
+so they never race each other or a decide or send handler (design §12.2).
 """
 
-from sqlalchemy import any_, case, func, literal, text, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models.conversations import Conversation
@@ -13,6 +13,7 @@ from app.db.models.handoffs import Handoff
 from app.db.models.system import AuditLog
 from app.handoff.labels import set_label
 from app.jobs.claims import cancel_jobs
+from app.jobs.locks import conversation_lock, holds_conversation_lock
 
 HUMAN_NEEDED = "HUMAN_NEEDED"
 ATTACHMENT_REASONS = frozenset({"IMAGE", "VOICE", "UNSUPPORTED_ATTACHMENT"})
@@ -21,9 +22,11 @@ ATTACHMENT_REASONS = frozenset({"IMAGE", "VOICE", "UNSUPPORTED_ATTACHMENT"})
 def open_handoff(session: Session, conv: Conversation, reason: str) -> int:
     """Hand the conversation to staff and return the open handoff's id.
 
-    Call inside the transaction that holds the conversation lock (app.jobs.locks). A second
-    call while a handoff is open adds the reason to that handoff.
+    The caller's transaction must hold the conversation lock (app.jobs.locks). A second call
+    while a handoff is open adds the reason to that handoff.
     """
+    if not holds_conversation_lock(session, conv.id):
+        raise RuntimeError("open_handoff needs the conversation lock")
     conv.ownership = "human"
     if reason in ATTACHMENT_REASONS:
         conv.pending_attachment = False
@@ -47,25 +50,23 @@ def open_handoff(session: Session, conv: Conversation, reason: str) -> int:
     )
     cancel_jobs(session, conv.id, ("decide", "send"))
 
-    statement = insert(Handoff).values(
-        conversation_id=conv.id, status="open", primary_reason=reason, reasons=[reason]
-    )
-    statement = statement.on_conflict_do_update(
-        index_elements=[Handoff.conversation_id],
-        # A literal, not a parameter: a prepared statement could not match the partial index.
-        index_where=text("status = 'open'"),
-        set_={
-            "reasons": case(
-                (literal(reason) == any_(Handoff.reasons), Handoff.reasons),
-                else_=func.array_append(Handoff.reasons, reason),
-            )
-        },
-    ).returning(Handoff.id)
-    handoff_id = session.scalar(statement)
-
+    # The lock makes select-then-write safe. The one_open_handoff index is the backstop.
+    handoff = session.scalars(
+        select(Handoff).where(Handoff.conversation_id == conv.id, Handoff.status == "open")
+    ).one_or_none()
+    if handoff is None:
+        handoff = Handoff(
+            conversation_id=conv.id, status="open", primary_reason=reason, reasons=[reason]
+        )
+        session.add(handoff)
+        session.flush()
+        _audit(session, None, "handoff_open", handoff.id, {"reason": reason})
+    elif reason not in handoff.reasons:
+        handoff.reasons = [*handoff.reasons, reason]
+        _audit(session, None, "handoff_reason", handoff.id, {"reason": reason})
+    # A no-op when already wanted. Also catches up a label that was mapped after opening.
     set_label(session, conv.id, HUMAN_NEEDED, True)
-    _audit(session, None, "handoff_open", handoff_id, {"reason": reason})
-    return handoff_id
+    return handoff.id
 
 
 def resolve_handoff(session: Session, handoff_id: int, user_id: int, return_to_bot: bool) -> bool:
@@ -74,22 +75,29 @@ def resolve_handoff(session: Session, handoff_id: int, user_id: int, return_to_b
     return_to_bot gives the conversation back to the bot for messages after now only, so the
     backlog never gets a reply (HND-02). Otherwise automation stays paused for this contact.
     """
-    resolution = "returned_to_bot" if return_to_bot else "resolved_paused"
     conversation_id = session.scalar(
+        select(Handoff.conversation_id).where(Handoff.id == handoff_id)
+    )
+    if conversation_id is None:
+        return False
+    conversation_lock(session, conversation_id, wait=True)
+    resolution = "returned_to_bot" if return_to_bot else "resolved_paused"
+    resolved = session.scalar(
         update(Handoff)
         .where(Handoff.id == handoff_id, Handoff.status == "open")
         .values(
             status="resolved", resolved_at=func.now(), resolved_by=user_id, resolution=resolution
         )
-        .returning(Handoff.conversation_id)
+        .returning(Handoff.id)
     )
-    if conversation_id is None:
+    if resolved is None:
         return False
     if return_to_bot:
+        # Staff have handled the backlog, including attachments sent while they owned it.
         session.execute(
             update(Conversation)
             .where(Conversation.id == conversation_id)
-            .values(ownership="bot", bot_resume_after=func.now())
+            .values(ownership="bot", bot_resume_after=func.now(), pending_attachment=False)
             .execution_options(synchronize_session=False)
         )
     set_label(session, conversation_id, HUMAN_NEEDED, False)

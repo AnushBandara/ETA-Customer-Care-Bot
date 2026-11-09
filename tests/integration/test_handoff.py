@@ -1,5 +1,7 @@
 """Handoff and label state against the real database (design §13.1 to §13.3, plan S4.4)."""
 
+import threading
+
 import pytest
 from sqlalchemy import text
 
@@ -21,8 +23,14 @@ def sql(statement: str, **params):
 
 @pytest.fixture(autouse=True)
 def clean():
+    saved = sql("SELECT key, graph_label_id, enabled FROM label_definitions").all()
     yield
-    sql("DELETE FROM audit_log WHERE target_type = 'handoff'")
+    sql(
+        "DELETE FROM audit_log WHERE target_type = 'handoff' AND target_id IN "
+        "(SELECT h.id::text FROM handoffs h JOIN conversations c ON c.id = h.conversation_id "
+        "WHERE c.page_id = :p)",
+        p=PAGE,
+    )
     for table in ("jobs", "contact_labels", "handoffs", "outbound_messages", "decisions", "events"):
         # Fixed table names, no input.
         sql(
@@ -33,8 +41,13 @@ def clean():
     sql("DELETE FROM conversations WHERE page_id = :p", p=PAGE)
     sql("DELETE FROM messages WHERE key LIKE 'HO-%'")
     sql("DELETE FROM users WHERE email = 'staff@handoff.test'")
-    sql("UPDATE label_definitions SET graph_label_id = NULL")
-    sql("UPDATE label_definitions SET enabled = (key <> 'CONVERTED')")
+    for key, graph_label_id, enabled in saved:
+        sql(
+            "UPDATE label_definitions SET graph_label_id = :g, enabled = :e WHERE key = :k",
+            k=key,
+            g=graph_label_id,
+            e=enabled,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -152,6 +165,29 @@ def test_duplicate_open_calls_merge_reasons_into_one_handoff(conv, mapped):
     assert (h.primary_reason, h.reasons) == ("NO_MATCH", ["NO_MATCH", "IMAGE"])
     assert len(label_jobs(conv)) == 1  # the label was already wanted
     assert label(conv).desired_seq == 1
+    audit = sql(
+        "SELECT action, details FROM audit_log WHERE target_type = 'handoff' "
+        "AND target_id = :h ORDER BY id",
+        h=str(first),
+    ).all()
+    assert [tuple(a) for a in audit] == [
+        ("handoff_open", {"reason": "NO_MATCH"}),
+        ("handoff_reason", {"reason": "IMAGE"}),
+    ]
+
+
+def test_open_handoff_needs_the_conversation_lock(conv):
+    with pytest.raises(RuntimeError, match="conversation lock"), transaction() as session:
+        open_handoff(session, session.get(Conversation, conv), "NO_MATCH")
+    assert handoffs(conv) == []
+
+
+def test_label_mapped_after_opening_is_set_on_the_next_open(conv):
+    open_(conv, "NO_MATCH")
+    assert label(conv) is None
+    sql("UPDATE label_definitions SET graph_label_id = 'g-1' WHERE key = 'HUMAN_NEEDED'")
+    open_(conv, "IMAGE")
+    assert (label(conv).desired, label(conv).desired_seq) == (True, 1)
 
 
 def test_open_handoff_cancels_unsent_work(conv):
@@ -228,10 +264,10 @@ def test_open_handoff_cancels_unsent_work(conv):
     assert outbound_count() == before
 
 
-def test_open_handoff_works_as_a_prepared_statement(conv):
-    # psycopg prepares a statement after 5 runs on one connection. A bound partial-index
-    # predicate then fails with "no unique or exclusion constraint matching".
+def test_many_opens_in_one_transaction(conv):
+    # More runs than psycopg's prepare threshold (5) on one connection.
     with transaction() as session:
+        assert conversation_lock(session, conv)
         c = session.get(Conversation, conv)
         ids = {open_handoff(session, c, reason) for reason in ["NO_MATCH", "IMAGE"] * 10}
     assert len(ids) == 1
@@ -264,9 +300,10 @@ def test_disabled_label_is_not_set(conv, mapped):
 
 
 def test_failed_open_rolls_back_everything(conv, mapped, published):
-    with pytest.raises(RuntimeError), transaction() as session:
+    with pytest.raises(ZeroDivisionError), transaction() as session:
+        assert conversation_lock(session, conv)
         open_handoff(session, session.get(Conversation, conv), "NO_MATCH")
-        raise RuntimeError
+        raise ZeroDivisionError
     assert conversation(conv).ownership == "bot"
     assert handoffs(conv) == []
     assert label(conv) is None
@@ -309,7 +346,23 @@ def test_return_to_bot_resumes_for_new_messages_only(conv, mapped, staff):
     assert c.ownership == "bot"
     now = sql("SELECT now()").scalar()
     assert c.bot_resume_after is not None and c.bot_resume_after <= now
+    # An attachment sent while staff owned the chat must not hand the next message back.
+    assert c.pending_attachment is False
     assert label(conv).desired is False
+
+
+def test_resolve_waits_for_the_conversation_lock(conv, staff):
+    handoff_id = open_(conv, "NO_MATCH")
+    done = threading.Event()
+    worker = threading.Thread(target=lambda: resolve(handoff_id, staff, True) and done.set())
+    with transaction() as session:
+        assert conversation_lock(session, conv)  # a decide or send handler holds it
+        worker.start()
+        assert not done.wait(0.5)
+        assert handoffs(conv)[0].status == "open"
+    worker.join(5)
+    assert done.is_set()
+    assert conversation(conv).ownership == "bot"
 
 
 def test_resolve_twice_or_unknown_does_nothing(conv, mapped, staff):
@@ -346,6 +399,13 @@ def test_set_label_counts_changes_only(conv, mapped):
     assert first is not None and again is None and removed is not None
     row = label(conv, "LINK_SENT")
     assert (row.desired, row.desired_seq) == (False, 2)
+
+
+def test_removing_a_label_never_set_does_nothing(conv, mapped):
+    with transaction() as session:
+        assert set_label(session, conv, "LINK_SENT", False) is None
+    assert label(conv, "LINK_SENT") is None
+    assert label_jobs(conv) == []
 
 
 def test_set_label_ignores_unknown_label(conv, mapped):
