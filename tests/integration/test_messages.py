@@ -246,6 +246,12 @@ def test_triggers_and_payloads_exist_only_while_enabled(user):
     assert message(message_id).status == "disabled"
 
 
+def test_enabled_message_with_buttons_and_no_triggers(user):
+    button = {"button_id": "T_ONLY_BTN", "labels": {"si": "a", "en": "b"}, "target_key": "T_SEND"}
+    message_id = make(user, enable=True, triggers=[], buttons=[button])
+    assert (triggers(message_id), payloads(message_id)) == ([], ["BTN:T_ONLY_BTN"])
+
+
 def test_context_trigger_points_at_the_after_message(user):
     offer = make(user, "T_OFFER")
     message_id = make(

@@ -283,6 +283,14 @@ def test_label_length(label):
     one_error(valid(buttons=[button(labels={"si": "ස", "en": label})]), "labels.en")
 
 
+def test_labels_must_be_a_mapping():
+    found = errors(valid(buttons=[button(labels="Steps")]))
+    assert found == [
+        "buttons[1].labels.si: 1-20 characters",
+        "buttons[1].labels.en: 1-20 characters",
+    ]
+
+
 def test_label_needed_for_every_variant_language():
     one_error(valid(buttons=[button(labels={"en": "S"})]), "labels.si")
 
