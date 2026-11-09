@@ -286,20 +286,40 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 19. Stage S7: text and language tools
+
+- **Asked (2026-11-09):** "start s7". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s7-text`, tag `stage-7`):**
+  - `scripts/mine_singlish.py` (local, `python -I`): ranks Latin-script tokens from the export. It drops every token that appears in a participant or sender name, common English, and tokens used in fewer than 5 threads. It writes only token counts to the git-ignored `eval/data/singlish_candidates.txt`. Result: 603 candidates from 2,857 threads.
+  - `app/routing/data/singlish.txt` (521 tokens): I reviewed the candidates and removed brands, product words, English, place names, and unclear tokens. The file is marked `needs fluent review` (futurework).
+  - `scripts/make_english_list.py` and `app/routing/data/english.txt` (4,908 words): wordfreq's top 5,000 minus Singlish.
+  - `app/routing/language.py`: `detect` and `resolve` (design §9.4). `app/routing/sensitive.py`: `load_terms` and `match`. `app/routing/redact.py`: `redact` (design §10.3).
+  - Dev dependencies: `wordfreq`. `regex` (its dependency) is pinned below 2026.10.26 so only releases at least two weeks old are used.
+- **Tests:** 759 in total (616 unit), 100% coverage of `app/`. 70 language cases (Sinhala, Singlish, English, mixed with product words, affirmations, emoji-only), resolution, Sri Lankan phone formats, emails, URLs, long numbers, names in both scripts. The S1 note is checked: every seeded sensitive term equals `normalize(term)`.
+- **Code review:** 10 findings, all fixed. The serious one: `.gitignore`'s `Data/` rule also matched `app/routing/data/` (git ignores case on macOS), so the word lists were not committed. The rule is now `/Data/`. Others: Sinhala sentences with English words detected as English, one word ("hi") switching the language, decomposed Sinhala names not redacted, "ok.thanks" and dates or amounts redacted as links and phones, a name like "Phone" breaking placeholders, thread counting per file, shared URL pattern, and the reason for the regex pin.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.7):** English needs two English words; the Sinhala share ignores product words; the general phone pattern is narrowed to numbers starting with `+`; sensitive topics beat `human` when both match.
+- **Notes for later stages:**
+  - S8: call `detect` on the raw text, `resolve` with the conversation, and store `remember` results. Use `is_affirmation` for rule step 4. Load sensitive terms once per job with `load_terms`.
+  - S12: `redact(text, conv.first_name)`; conversations have no last name column.
+  - S17: tune the thresholds in `language.py` on the evaluation set.
+- **Files:** `.gitignore`, `scripts/mine_singlish.py`, `scripts/make_english_list.py`, `app/routing/`, `pyproject.toml`, `uv.lock`, `tests/unit/test_language.py`, `tests/unit/test_redact.py`, `tests/unit/test_sensitive.py`, `tests/integration/test_sensitive.py`, `Docs/technical-design.md` (v1.7), `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.6 draft | `Docs/technical-design.md` |
+| Technical design | 1.7 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S6 done (tags `stage-0` to `stage-6`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S7 done (tags `stage-0` to `stage-7`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S7: text and language tools** (7.1 already done). Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S8: rules routing.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S8 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S9 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
