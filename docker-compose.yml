@@ -1,0 +1,39 @@
+# Design §3.2. S0 has only the data services. App services, tunnel and Caddy arrive in S18.
+name: eta-support
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eta
+      POSTGRES_USER: eta
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eta -d eta"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["sh", "-c", "redis-server --appendonly yes --appendfsync everysec --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    secrets: [redis_password]
+    volumes: [redisdata:/data]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis_password)\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      retries: 20
+
+networks:
+  backend: { internal: true }
+
+volumes: { pgdata: {}, redisdata: {} }
+
+secrets:
+  pg_password: { file: ./secrets/pg_password.txt }
+  redis_password: { file: ./secrets/redis_password.txt }
