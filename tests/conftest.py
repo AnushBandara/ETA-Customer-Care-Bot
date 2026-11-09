@@ -14,3 +14,6 @@ TEST_ENV = {
 }
 
 os.environ.update(TEST_ENV)
+
+# Fixtures for the fake Meta, AI Gateway, and Telegram servers, started on first use.
+pytest_plugins = ["tests.support.servers"]
