@@ -37,19 +37,23 @@ def classify(result: httpx.Response | Exception) -> Outcome:
         return _exception(result)
     if result.is_success:
         return Outcome(OK, "ok")
-    if result.status_code >= 500:
-        return Outcome(UNCERTAIN, f"http_{result.status_code}")
     code, subcode = _error_codes(result)
+    # A throttle or temporary failure is a definite rejection, even with a 5xx status.
     if code in RATE_LIMIT_CODES:
         return Outcome(RETRYABLE, "rate_limit", code, subcode)
     if code == TEMPORARY_CODE:
         return Outcome(RETRYABLE, "temporary", code, subcode)
+    if result.status_code >= 500:
+        return Outcome(UNCERTAIN, f"http_{result.status_code}", code, subcode)
     if (code, subcode) == OUTSIDE_WINDOW:
         return Outcome(PERMANENT, "outside_window", code, subcode)
     if code == UNAVAILABLE_CODE:
         return Outcome(PERMANENT, "recipient_unavailable", code, subcode)
     if code == TOKEN_CODE:
         return Outcome(AUTH, "token_invalid", code, subcode)
+    if code == 10 and subcode is not None:
+        # A policy subcode concerns this recipient, not the Page: no global pause.
+        return Outcome(PERMANENT, f"policy_{subcode}", code, subcode)
     if code == 10 or (code is not None and 200 <= code <= 299):
         return Outcome(PERMISSION, "permission", code, subcode)
     return Outcome(PERMANENT, f"http_{result.status_code}", code, subcode)

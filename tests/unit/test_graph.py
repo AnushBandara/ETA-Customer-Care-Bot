@@ -93,7 +93,10 @@ def error(code, subcode=None, status=400):
         (httpx.Response(200, json={"message_id": "m"}), errors.OK, "ok"),
         (httpx.Response(204), errors.OK, "ok"),
         (httpx.Response(500), errors.UNCERTAIN, "http_500"),
-        (httpx.Response(503, json={"error": {"code": 4}}), errors.UNCERTAIN, "http_503"),
+        (httpx.Response(503, json={"error": {"code": 2}}), errors.UNCERTAIN, "http_503"),
+        # A throttle or temporary failure is a definite rejection, even with a 5xx status.
+        (error(4, status=503), errors.RETRYABLE, "rate_limit"),
+        (error(1200, status=500), errors.RETRYABLE, "temporary"),
         (error(4), errors.RETRYABLE, "rate_limit"),
         (error(17), errors.RETRYABLE, "rate_limit"),
         (error(32), errors.RETRYABLE, "rate_limit"),
@@ -105,7 +108,7 @@ def error(code, subcode=None, status=400):
         (error(190), errors.AUTH, "token_invalid"),
         (error(190, 463, status=401), errors.AUTH, "token_invalid"),
         (error(10), errors.PERMISSION, "permission"),
-        (error(10, 1234), errors.PERMISSION, "permission"),
+        (error(10, 1234), errors.PERMANENT, "policy_1234"),  # one recipient: no pause
         (error(200), errors.PERMISSION, "permission"),
         (error(299), errors.PERMISSION, "permission"),
         (error(300), errors.PERMANENT, "http_400"),

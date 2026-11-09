@@ -331,7 +331,7 @@ def test_rate_limit_retries_through_every_gate(meta, catalog):
     meta.script({"path": "/me/messages", "code": 4}, {"path": "/me/messages", "code": 613})
     run_jobs("send")
     job = sql("SELECT status, attempts, last_error FROM jobs WHERE kind = 'send'").one()
-    assert tuple(job) == ("done", 1, "rate_limit:2")  # throttling used no attempt
+    assert tuple(job) == ("done", 1, "rate_limit")  # throttling used no attempt
     assert len(sends(meta)) == 3
     assert outbound().status == "sent"
 
@@ -406,7 +406,8 @@ def test_orphaned_reply_goes_to_staff(meta, catalog):
     assert reconcile.resolve_dispatching_sends()["orphans"] == 0  # not past the deadline yet
     sql("UPDATE decisions SET created_at = now() - interval '7 minutes'")
     assert reconcile.resolve_dispatching_sends()["orphans"] == 1
-    handed_off("SEND_FAILED", status="cancelled")
+    handed_off("SEND_FAILED", status="failed")
+    assert outbound().error_code == "send_job_lost"
 
 
 # --- T14: names ----------------------------------------------------------------------------
@@ -534,7 +535,49 @@ def test_sweeper_moved_the_reply_on_during_the_call(meta, catalog, monkeypatch):
 
     monkeypatch.setattr(dispatch, "send", slow_send)
     run_jobs("send")
-    assert (outbound().status, outbound().error_code) == ("uncertain", "worker_lost")
+    # Still uncertain; Meta's own answer is recorded over the sweeper's note.
+    assert (outbound().status, outbound().error_code) == ("uncertain", "http_500")
+
+
+def test_definite_answer_after_the_sweeper_marked_it_uncertain(meta, catalog, monkeypatch):
+    decided("plain please")
+    meta.script({"path": "/me/messages", "code": 190})
+    real = dispatch.send
+
+    def slow_send(ready):
+        result = real(ready)
+        sql("UPDATE outbound_messages SET status = 'uncertain', error_code = 'worker_lost'")
+        return result
+
+    monkeypatch.setattr(dispatch, "send", slow_send)
+    run_jobs("send")
+    handed_off("SEND_FAILED", status="failed")
+    assert sql("SELECT kind FROM automation_blockers WHERE resolved_at IS NULL").scalar() == (
+        "META_AUTH"
+    )
+
+
+def test_result_is_kept_when_the_claim_was_lost(meta, catalog, monkeypatch):
+    decided("plain please")
+    real = dispatch.send
+
+    def send_while_another_worker_claims(ready):
+        result = real(ready)
+        sql("UPDATE jobs SET attempts = attempts + 1 WHERE kind = 'send'")  # a newer claim
+        return result
+
+    monkeypatch.setattr(dispatch, "send", send_while_another_worker_claims)
+    run_jobs("send", now=False)
+    assert outbound().status == "sent"  # recorded although this worker lost the job
+    assert sql("SELECT status FROM jobs WHERE kind = 'send'").scalar() == "claimed"
+
+
+def test_policy_subcode_fails_one_reply_without_a_pause(meta, catalog):
+    decided("plain please")
+    meta.script({"path": "/me/messages", "code": 10, "subcode": 2018065})
+    run_jobs("send")
+    handed_off("SEND_FAILED", status="failed")
+    assert sql("SELECT count(*) FROM automation_blockers WHERE resolved_at IS NULL").scalar() == 0
 
 
 def test_hand_off_skips_a_reply_that_was_resolved_meanwhile(meta, catalog):
@@ -542,6 +585,15 @@ def test_hand_off_skips_a_reply_that_was_resolved_meanwhile(meta, catalog):
     reconcile._hand_off_once(o.id, conv().id, "uncertain", "SEND_UNCERTAIN")
     assert outbound().status == "queued"
     assert open_handoff_reasons() == []
+
+
+def test_refresh_without_a_name_keeps_the_stored_name(meta, catalog):
+    post(wh.text("u1", "nothing matches this"))
+    sql("UPDATE conversations SET first_name = 'Nimal', first_name_at = now() - interval '31 days'")
+    run_jobs("profile_fetch")  # the profile now hides the first name
+    c = conv()
+    assert c.first_name == "Nimal"
+    assert c.first_name_at is not None
 
 
 def test_malformed_profile_response(meta, catalog):

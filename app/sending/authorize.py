@@ -15,12 +15,11 @@ from app.budget.blockers import active_blocker, pause_reason
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.messages import Message, MessageVersion
-from app.db.settings import get_int_setting
+from app.db.settings import reply_deadline
 from app.messages.render import NoVariant, render
 from app.routing.decide import attachment_reason
 from app.sending.reconcile import hand_off, metadata
 
-DEFAULT_DEADLINE = 300  # seconds (MSG-05)
 MESSAGING_WINDOW = timedelta(hours=24)
 
 
@@ -46,9 +45,9 @@ def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
     if conv.ownership != "bot":
         outbound.status, decision.status = "cancelled", "cancelled"  # staff took over
         return None
-    reason = _gate(session, conv, event, outbound)
+    message = session.get(Message, outbound.message_id, populate_existing=True)
+    reason = _gate(session, conv, event, message)
     if reason is None:
-        message = session.get(Message, outbound.message_id)
         version = session.get(MessageVersion, message.current_version_id)
         try:
             rendered = render(version, outbound.language, conv.first_name)
@@ -67,18 +66,14 @@ def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
     )
 
 
-def _gate(
-    session: Session, conv: Conversation, event: Event, outbound: OutboundMessage
-) -> str | None:
+def _gate(session: Session, conv: Conversation, event: Event, message: Message) -> str | None:
     """The handoff reason of the first gate that fails, or None."""
     if (blocker := active_blocker(session)) is not None:
         return pause_reason(blocker)
-    status = session.scalar(select(Message.status).where(Message.id == outbound.message_id))
-    if status != "enabled":
+    if message.status != "enabled":
         return "MESSAGE_DISABLED"
     now = session.scalar(select(func.now()))
-    deadline = get_int_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE)
-    if now - event.meta_ts > timedelta(seconds=deadline):
+    if now - event.meta_ts > reply_deadline(session):
         return "STALE_MESSAGE"
     if conv.last_inbound_at is None or now - conv.last_inbound_at >= MESSAGING_WINDOW:
         return "STALE_MESSAGE"

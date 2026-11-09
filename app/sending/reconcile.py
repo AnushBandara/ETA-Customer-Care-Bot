@@ -14,7 +14,7 @@ from app.db.models.conversations import Conversation
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.session import transaction
-from app.db.settings import get_int_setting
+from app.db.settings import reply_deadline
 from app.handoff.handoff import open_handoff
 from app.jobs.celery_app import app
 from app.jobs.locks import conversation_lock
@@ -25,7 +25,6 @@ METADATA_PREFIX = "ob:"
 DISPATCH_GRACE = timedelta(seconds=60)  # dispatching longer than this: the worker died
 ECHO_GRACE = timedelta(seconds=120)  # uncertain longer than this: staff take over
 ORPHAN_MARGIN = timedelta(seconds=60)  # past the reply deadline with no live send job
-DEFAULT_DEADLINE = 300
 
 
 def metadata(outbound_id: int) -> str:
@@ -94,9 +93,7 @@ def resolve_dispatching_sends() -> dict[str, int]:
                 Decision.status != "handed_off",
             )
         ).all()
-        deadline = timedelta(
-            seconds=get_int_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE)
-        )
+        deadline = reply_deadline(session)
         live_job = exists().where(
             Job.kind == "send",
             Job.ref_id == OutboundMessage.id,
@@ -126,4 +123,6 @@ def _hand_off_once(outbound_id: int, conversation_id: int, status: str, reason: 
         conversation_lock(session, conversation_id, wait=True)
         outbound = session.get(OutboundMessage, outbound_id, populate_existing=True)
         if outbound.status == status:  # an echo or a send may have resolved it meanwhile
+            if status == "queued":
+                outbound.status, outbound.error_code = "failed", "send_job_lost"
             hand_off(session, outbound, reason)

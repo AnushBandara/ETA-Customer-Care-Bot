@@ -9,7 +9,6 @@ handed to staff with NO_MATCH.
 """
 
 import logging
-from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,7 +19,7 @@ from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import ButtonPayload, Message, MessageVersion
 from app.db.session import transaction
-from app.db.settings import get_int_setting, get_setting
+from app.db.settings import get_setting, reply_deadline
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
@@ -35,7 +34,6 @@ log = logging.getLogger(__name__)
 
 PAYLOAD_KINDS = ("quick_reply", "postback")
 LOCK_WAIT = 0.5  # seconds before retrying a busy conversation
-DEFAULT_DEADLINE = 300  # seconds (MSG-05)
 
 
 def handle_decide(job: Job) -> None:
@@ -78,10 +76,7 @@ def decide(session: Session, event_id: int) -> str:
     blocker = active_blocker(session)
     if blocker is not None:
         return turn.handoff(pause_reason(blocker))
-    deadline = timedelta(
-        seconds=get_int_setting(session, "reply_deadline_seconds", DEFAULT_DEADLINE)
-    )
-    if session.scalar(select(func.now())) - event.meta_ts > deadline:
+    if session.scalar(select(func.now())) - event.meta_ts > reply_deadline(session):
         return turn.handoff("STALE_MESSAGE")
 
     if event.kind in PAYLOAD_KINDS:

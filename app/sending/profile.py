@@ -6,6 +6,7 @@ in the database: never log it, and never send it to the model.
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import httpx
@@ -25,15 +26,15 @@ log = logging.getLogger(__name__)
 REFRESH_AFTER = timedelta(days=30)
 ACTIVE_WITHIN = timedelta(days=30)  # refresh only customers who wrote recently
 REFRESH_BATCH = 1000
+# Lookups run here so the caller can stop waiting; a late one finishes in the background.
+LOOKUPS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="profile")
 
 
 def fetch_first_name(conversation_id: int, psid: str) -> bool:
     """One profile call, outside any transaction, then store the result. True if a name
-    came back. On failure only the time is stored, so the name is not asked for again."""
-    try:
-        response = meta_graph.graph().get_first_name(psid)
-    except httpx.HTTPError as exc:
-        response = exc
+    came back. Otherwise only the time is stored, so the name is not asked for again for
+    30 days, and a name stored earlier is kept."""
+    response = lookup(psid)
     outcome = errors.classify(response)
     values = {"first_name_at": func.now()}
     if outcome.kind == errors.OK:
@@ -41,7 +42,8 @@ def fetch_first_name(conversation_id: int, psid: str) -> bool:
             name = response.json().get("first_name")
         except (ValueError, AttributeError):
             name = None
-        values["first_name"] = name if isinstance(name, str) and name else None
+        if isinstance(name, str) and name:
+            values["first_name"] = name
     else:
         log.info("profile %s: lookup failed (%s)", conversation_id, outcome.reason)
     with transaction() as session:
@@ -49,6 +51,18 @@ def fetch_first_name(conversation_id: int, psid: str) -> bool:
             update(Conversation).where(Conversation.id == conversation_id).values(**values)
         )
     return values.get("first_name") is not None
+
+
+def lookup(psid: str) -> httpx.Response | Exception:
+    """The profile call, given at most PROFILE_TIMEOUT in total. httpx applies its timeout
+    to each phase (connect, write, each read), so a slow server could take longer."""
+    future = LOOKUPS.submit(meta_graph.graph().get_first_name, psid)
+    try:
+        return future.result(timeout=meta_graph.PROFILE_TIMEOUT)
+    except TimeoutError:
+        return httpx.ReadTimeout("no profile within the limit")
+    except Exception as exc:  # any failure only means: no name this time
+        return exc
 
 
 def due_for_lookup(first_name_at, now) -> bool:

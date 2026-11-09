@@ -2,12 +2,15 @@
 tests/integration/test_sending.py.
 """
 
+import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from app.jobs.celery_app import app as celery
+from app.jobs.claims import ClaimLost
 from app.jobs.tasks import HANDLERS
 from app.meta import errors
 from app.meta import graph as meta_graph
@@ -45,12 +48,49 @@ def test_send(monkeypatch, result, kind, mid):
     assert (outcome.kind, got) == (kind, mid)
 
 
-@pytest.mark.parametrize(
-    ("last_error", "tries"),
-    [(None, 0), ("connect", 0), ("rate_limit:3", 3), ("rate_limit:x", 0), ("rate_limit:", 0)],
-)
-def test_rate_limit_tries(last_error, tries):
-    assert dispatch._rate_limit_tries(last_error) == tries
+class SlowGraph:
+    def get_first_name(self, psid):
+        time.sleep(1)
+        return httpx.Response(200, json={"first_name": "Late"})
+
+
+class BrokenGraph:
+    def get_first_name(self, psid):
+        raise RuntimeError("unexpected")
+
+
+def test_lookup_has_one_overall_time_limit(monkeypatch):
+    monkeypatch.setattr(meta_graph, "graph", lambda: SlowGraph())
+    monkeypatch.setattr(meta_graph, "PROFILE_TIMEOUT", 0.1)
+    start = time.monotonic()
+    result = profile.lookup("p1")
+    assert time.monotonic() - start < 0.5
+    assert errors.classify(result).kind == errors.UNCERTAIN
+
+
+def test_lookup_turns_any_failure_into_no_name(monkeypatch):
+    monkeypatch.setattr(meta_graph, "graph", lambda: BrokenGraph())
+    assert errors.classify(profile.lookup("p1")).kind == errors.UNCERTAIN
+
+
+class LostClaimJob:
+    id, attempts, queue = 1, 1, "send"
+
+
+def test_finish_job_survives_a_lost_claim(monkeypatch, caplog):
+    def lost(*args, **kwargs):
+        raise ClaimLost(1)
+
+    @contextmanager
+    def tx():
+        yield None
+
+    monkeypatch.setattr(dispatch, "transaction", tx)
+    monkeypatch.setattr(dispatch, "complete", lost)
+    monkeypatch.setattr(dispatch, "retry_later", lost)
+    dispatch.finish_job(LostClaimJob(), dispatch.DONE)
+    dispatch.finish_job(LostClaimJob(), dispatch.Next("retry", 2.0, "temporary"))
+    assert caplog.text.count("claim lost") == 2
 
 
 def test_detail_has_codes_only():
