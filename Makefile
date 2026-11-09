@@ -43,7 +43,7 @@ check: lint test-unit
 # The image builds and has the tools the app needs.
 image:
 	docker build -q -t eta-support:dev .
-	docker run --rm eta-support:dev sh -c 'pg_dump --version && age --version && python -c "import app.config"'
+	docker run --rm eta-support:dev sh -c 'pg_dump --version && age --version && python -c "import app.config" && alembic heads'
 
 # Local CI: clean test stack, lint, image, all tests with coverage. Always tears down.
 ci:
