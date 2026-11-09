@@ -3,7 +3,7 @@
 **Version** 1.2 · **Date** 9 November 2026  
 **Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
 **Changes in 1.1:** every module needs unit tests, integration tests wherever it touches a real service, and a local CI/CD pipeline (`make ci`, pre-commit hook, `make release`).  
-**Builds** [technical-design.md](technical-design.md) v1.5, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.1  
+**Builds** [technical-design.md](technical-design.md) v1.6, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.2  
 **Builder** Claude (Claude Code), stage by stage. Human tasks are marked **[HUMAN]**.
 
 ---
@@ -22,7 +22,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S3 | Job system | M | S1 | done |
 | S4 | Handoff core and label state | S | S1, S3 | done |
 | S5 | Webhook intake | M | S2, S3, S4 | done |
-| S6 | Predefined messages core | M | S1 | todo |
+| S6 | Predefined messages core | M | S1 | done |
 | S7 | Text and language tools | M | S0 | todo |
 | S8 | Rules routing | M | S5, S6, S7 | todo |
 | S9 | Sending | L | S8 | todo |
@@ -271,7 +271,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 | # | Task | Output |
 | --- | --- | --- |
-| 7.1 | `app/routing/normalize.py`: `normalize()` as design §9.2. Tests include U+200B inside Sinhala, punctuation, emoji, and case. | |
+| 7.1 | `app/routing/normalize.py`: `normalize()` as design §9.2. Tests include U+200B inside Sinhala, punctuation, emoji, and case. | Done in S6 (`tests/unit/test_normalize.py`). |
 | 7.2 | `scripts/mine_singlish.py` (local only, `python -I`, reads `Data/`, never commits raw text): fixes the encoding, collects Latin-script tokens from customer and Page messages, ranks by frequency, removes tokens that are common English, and writes candidate lists to `eval/data/singlish_candidates.txt` (git-ignored). Claude reviews the top 600 and writes the curated `app/routing/data/singlish.txt` (about 400 tokens, no names). Mark the file `needs fluent review` in its header (futurework item). | `app/routing/data/singlish.txt` |
 | 7.3 | `scripts/make_english_list.py`: uses `wordfreq` (dev dependency) to write the top 5,000 English words, minus Singlish tokens, to `app/routing/data/english.txt`. Run once and commit the output. | `app/routing/data/english.txt` |
 | 7.4 | `app/routing/language.py`: `detect(text) -> Detection(language, confident, affirmation, reason)` per design §9.4, and `resolve(detection, conversation, menu_choice)` per the resolution table. Thresholds are module constants. | |

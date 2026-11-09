@@ -23,7 +23,12 @@ KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{1,49}")
 BUTTON_ID_RE = re.compile(r"[A-Za-z0-9_]{1,50}")
 PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 URL_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s<>\"']+", re.IGNORECASE)
-BARE_WWW_RE = re.compile(r"(?<![/\w.])www\.\S+", re.IGNORECASE)
+URL_END = ".,;:!?)]}'\""  # sentence punctuation after a link is not part of it
+# A host without a scheme, such as bit.ly/x or www.example.com. Messenger turns these into
+# links too, so they must be written in full. Emails are not matched.
+BARE_HOST_RE = re.compile(
+    r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,}\b(?![@\w-]|\.\w)\S*", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -72,7 +77,11 @@ def texts(data: Mapping) -> list[str]:
 
 def links(data: Mapping) -> list[str]:
     """The URLs in the version's texts, in order, without duplicates."""
-    return list(dict.fromkeys(url for t in texts(data) for url in URL_RE.findall(t)))
+    return list(dict.fromkeys(url for t in texts(data) for url in _urls(t)))
+
+
+def _urls(text: str) -> list[str]:
+    return [url.rstrip(URL_END) for url in URL_RE.findall(text)]
 
 
 def _variants(variants: Any, errors: list[str]) -> list[str]:
@@ -125,15 +134,17 @@ def _text(text: str, where: str, errors: list[str], allow_name: bool) -> None:
 
 def _links(all_texts: list[str], domains: frozenset[str], errors: list[str]) -> None:
     for text in all_texts:
-        for url in URL_RE.findall(text):
+        for url in _urls(text):
             parts = urlsplit(url)
             host = (parts.hostname or "").lower()
             if parts.scheme.lower() != "https":
                 errors.append(f"link {url}: must start with https://")
             elif not any(host == d or host.endswith("." + d) for d in domains):
                 errors.append(f"link {url}: domain {host or '?'} is not in the allowed list")
-        for bare in BARE_WWW_RE.findall(text):
-            errors.append(f"link {bare}: write links in full, starting with https://")
+        for bare in BARE_HOST_RE.findall(URL_RE.sub(" ", text)):
+            errors.append(
+                f"link {bare.rstrip(URL_END)}: write links in full, starting with https://"
+            )
 
 
 def _buttons(buttons: Any, languages: list[str], key: str, catalog: Catalog, errors: list[str]):
@@ -156,7 +167,8 @@ def _buttons(buttons: Any, languages: list[str], key: str, catalog: Catalog, err
         elif catalog.button_ids.get(button_id, key) != key:
             owner = catalog.button_ids[button_id]
             errors.append(f"{where}.button_id: {button_id} is used by enabled message {owner}")
-        seen.add(button_id)
+        if isinstance(button_id, str):
+            seen.add(button_id)
         labels = button.get("labels")
         if not isinstance(labels, Mapping):
             labels = {}
@@ -164,14 +176,16 @@ def _buttons(buttons: Any, languages: list[str], key: str, catalog: Catalog, err
             label = labels.get(lang)
             if not isinstance(label, str) or not 1 <= len(label.strip()) <= MAX_LABEL:
                 errors.append(f"{where}.labels.{lang}: 1-{MAX_LABEL} characters")
-        if button.get("target_key") not in catalog.keys:
-            errors.append(f"{where}.target_key: no message {button.get('target_key')}")
+        target = button.get("target_key")
+        if not isinstance(target, str) or target not in catalog.keys:
+            errors.append(f"{where}.target_key: no message {target}")
 
 
 def _triggers(triggers: Any, key: str, catalog: Catalog, errors: list[str]) -> None:
     if not isinstance(triggers, list):
         errors.append("triggers: must be a list")
         return
+    seen: dict[tuple, int] = {}
     for n, trigger in enumerate(triggers, 1):
         where = f"triggers[{n}]"
         if not isinstance(trigger, Mapping):
@@ -185,7 +199,7 @@ def _triggers(triggers: Any, key: str, catalog: Catalog, errors: list[str]) -> N
         if language is not None and language not in LANGUAGES:
             errors.append(f"{where}.language: use si, si-Latn, en, or leave empty for any")
         after = trigger.get("after_key")
-        if after is not None and after not in catalog.keys:
+        if after is not None and (not isinstance(after, str) or after not in catalog.keys):
             errors.append(f"{where}.after_key: no message {after}")
         window = trigger.get("window_min")
         if window is not None:
@@ -195,6 +209,14 @@ def _triggers(triggers: Any, key: str, catalog: Catalog, errors: list[str]) -> N
                 errors.append(f"{where}.window_min: needs an after_key")
         if not normalized:
             continue
+        # Stored as one lookup row: a second one with another window would be lost silently.
+        same = (normalized, language, after)
+        if isinstance(after, str | None) and same in seen:
+            errors.append(
+                f"{where}: the same phrase, language, and context as triggers[{seen[same]}]"
+            )
+        elif isinstance(after, str | None):
+            seen[same] = n
         for other in catalog.triggers:
             if other.owner != key and _overlaps(other, normalized, language, after):
                 errors.append(

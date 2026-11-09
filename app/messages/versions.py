@@ -31,7 +31,7 @@ CATALOG_LOCK = {
     "a": 7302,
     "b": 0,
 }  # ponytail: one lock for all catalog edits; fine for a few admins
-MAX_NAME = 100
+MAX_MESSAGE_NAME = 100  # staff-facing name
 UNSENT = ("queued", "authorized")
 
 
@@ -260,15 +260,17 @@ def _lock_catalog(session: Session) -> None:
 
 
 def _message(session: Session, message_id: int) -> Message:
-    message = session.get(Message, message_id, with_for_update=True, populate_existing=True)
+    # No row lock: the catalog lock already serializes edits, and a FOR UPDATE here would
+    # block handlers' foreign-key checks on this row while disable() waits for their lock.
+    message = session.get(Message, message_id, populate_existing=True)
     if message is None:
         raise InvalidMessage([f"no message {message_id}"])
     return message
 
 
 def _name_errors(name: Any) -> list[str]:
-    if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
-        return [f"name: 1-{MAX_NAME} characters"]
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_MESSAGE_NAME:
+        return [f"name: 1-{MAX_MESSAGE_NAME} characters"]
     return []
 
 

@@ -3,12 +3,16 @@
 Against the real database. Pure validation and rendering are in tests/unit/test_messages.py.
 """
 
+import threading
+import time
+
 import pytest
 import yaml
 from sqlalchemy import text
 
 from app.db.session import get_engine, transaction
 from app.jobs import tasks
+from app.jobs.locks import conversation_lock
 from app.messages import versions
 from app.messages.versions import InvalidMessage
 from app.tools import messages as tool
@@ -258,11 +262,11 @@ def test_context_trigger_points_at_the_after_message(user):
         user,
         enable=True,
         triggers=[
-            {"phrase": "hari", "after_key": "T_OFFER", "window_min": 30},
-            {"phrase": "HARI!", "after_key": "T_OFFER", "window_min": 30},  # the same row
+            {"phrase": "HARI!", "after_key": "T_OFFER", "window_min": 30},
+            {"phrase": "hari", "language": "en"},
         ],
     )
-    assert triggers(message_id) == [("hari", None, offer, 30)]
+    assert triggers(message_id) == [("hari", None, offer, 30), ("hari", "en", None, None)]
 
 
 def test_enable_checks_again_against_other_enabled_messages(user):
@@ -334,6 +338,45 @@ def outbound(conv: int, message_id: int, status: str, n: int) -> int:
         m=message_id,
         s=status,
     ).scalar()
+
+
+def test_disable_waits_for_a_busy_handler_without_deadlock(user):
+    # A handler holds the conversation lock and inserts rows that reference the message. The
+    # foreign-key check must not wait on disable(), which is waiting for the handler's lock.
+    message_id = make(user, enable=True)
+    conv = sql(
+        "INSERT INTO conversations (page_id, psid) VALUES (:p, 'busy') RETURNING id", p=PAGE
+    ).scalar()
+    outbound(conv, message_id, "queued", 1)
+    result = {}
+
+    def admin():
+        try:
+            result["handed_off"] = run(versions.disable, message_id, user)
+        except Exception as exc:  # noqa: BLE001
+            result["error"] = exc
+
+    with transaction() as handler:
+        assert conversation_lock(handler, conv)
+        worker = threading.Thread(target=admin)
+        worker.start()
+        time.sleep(0.5)  # disable() is now waiting for the conversation lock
+        event = handler.execute(
+            text(
+                "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, "
+                "meta_ts) VALUES (:p, 'busy-2', :c, 'text', 'in', now()) RETURNING id"
+            ),
+            {"p": PAGE, "c": conv},
+        ).scalar()
+        handler.execute(
+            text(
+                "INSERT INTO decisions (conversation_id, trigger_event_id, revision, path, "
+                "status, message_id) VALUES (:c, :e, 2, 'rule', 'selected', :m)"
+            ),
+            {"c": conv, "e": event, "m": message_id},
+        )
+    worker.join(10)
+    assert result == {"handed_off": 1}
 
 
 def test_disable_cancels_unsent_replies_and_hands_off(user):
@@ -481,6 +524,13 @@ def test_import_errors_roll_back_the_whole_file(user):
 def test_import_rejects_bad_files(user, doc, error):
     with pytest.raises(InvalidMessage, match=error):
         run(tool.import_messages, doc, user)
+
+
+def test_import_rejects_a_key_listed_twice(user):
+    doubled = copy(DOC)
+    doubled["messages"].append(copy(DOC["messages"][1]))
+    with pytest.raises(InvalidMessage, match="T_SEND: listed twice in the file"):
+        run(tool.import_messages, doubled, user)
 
 
 def test_cli_import_and_export(user, tmp_path, capsys):

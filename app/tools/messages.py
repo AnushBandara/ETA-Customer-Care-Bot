@@ -76,6 +76,9 @@ def import_messages(session: Session, doc: Any, user_id: int) -> dict[str, int]:
             errors.append(f"messages[{n}]: needs a key")
             continue
         key = item["key"]
+        if any(m.key == key for m, _ in found):
+            errors.append(f"{key}: listed twice in the file")
+            continue
         message = session.scalar(select(Message).where(Message.key == key))
         if message is None:
             try:

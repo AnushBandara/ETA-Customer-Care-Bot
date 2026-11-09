@@ -3,6 +3,7 @@
 The database side (versions, lookups, import) is in tests/integration/test_messages.py.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -33,6 +34,12 @@ from app.messages.validate import Catalog, Trigger, links, validate_version
         ("Nimal!", None),
         ("www.x.com", "www.x.com"),  # letters and periods only: allowed by NAME-02
         ("x/y", None),
+        ("-", None),  # punctuation only
+        (". '", None),
+        ("ශ්" + chr(0x200D) + "රීමාලි", "ශ්" + chr(0x200D) + "රීමාලි"),  # ZWJ conjunct kept
+        ("නි" + chr(0x200B) + "මල්", "නිමල්"),  # zero-width space dropped
+        (chr(0xFEFF) + "Nimal", "Nimal"),
+        ("Nimal" + chr(0x200E), None),  # other format characters are not allowed
         ("", None),
         ("   ", None),
         (None, None),
@@ -245,10 +252,34 @@ def test_allowed_links(url):
         ("https://badexample.com", "not in the allowed list"),
         ("https://evil.net/?r=example.com", "not in the allowed list"),
         ("www.example.com", "write links in full"),
+        ("bit.ly/abc", "write links in full"),
+        ("evil.com/login", "write links in full"),
+        ("Example.COM.", "write links in full"),
     ],
 )
 def test_bad_links(url, message):
     one_error(valid(variants={"en": {"text": f"go {url}"}}, buttons=[]), message)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Register at https://example.com.",
+        "(see https://example.com/a)",
+        "Is it https://example.com/a?",
+        "mail us at help@example.com",
+        "e.g. Rs.500 or 2.5 hours",
+    ],
+)
+def test_text_around_links_is_not_part_of_them(text):
+    assert errors(valid(variants={"en": {"text": text}}, buttons=[])) == []
+
+
+def test_stored_links_drop_sentence_punctuation():
+    data = valid(
+        variants={"en": {"text": "Go to https://example.com/a. Or (https://example.com/b)"}}
+    )
+    assert links(data) == ["https://example.com/a", "https://example.com/b"]
 
 
 def test_links_in_no_name_text_are_checked():
@@ -317,6 +348,18 @@ def test_button_id_of_another_enabled_message():
     assert errors(valid(buttons=[button("MINE")])) == []  # this message's own id
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [{"button_id": ["a"]}, {"target_key": ["STEPS"]}, {"target_key": {"a": 1}}, {"button_id": {}}],
+)
+def test_wrong_types_are_errors_not_crashes(bad):
+    assert errors(valid(buttons=[button() | bad]))
+
+
+def test_wrong_after_key_type_is_an_error():
+    assert errors(valid(triggers=[{"phrase": "x", "after_key": {"a": 1}}]))
+
+
 @pytest.mark.parametrize("buttons", ["x", [1]])
 def test_buttons_shape(buttons):
     assert errors(valid(buttons=buttons))
@@ -374,6 +417,25 @@ def test_trigger_clashes_with_another_enabled_message(trigger):
 )
 def test_trigger_without_clash(trigger):
     assert errors(valid(triggers=[trigger])) == []
+
+
+def test_duplicate_trigger_in_one_message():
+    found = one_error(
+        valid(
+            triggers=[
+                {"phrase": "hari", "after_key": "OFFER_LINK", "window_min": 30},
+                {"phrase": "HARI!", "after_key": "OFFER_LINK", "window_min": 5},
+            ]
+        ),
+        "the same phrase, language, and context as triggers[1]",
+        catalog=replace(CATALOG, triggers=()),
+    )
+    assert found.startswith("triggers[2]")
+
+
+def test_same_phrase_for_other_languages_in_one_message():
+    triggers = [{"phrase": "link", "language": "si"}, {"phrase": "link", "language": "en"}]
+    assert errors(valid(triggers=triggers)) == []
 
 
 @pytest.mark.parametrize("triggers", ["x", [1]])
