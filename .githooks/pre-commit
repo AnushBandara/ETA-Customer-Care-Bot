@@ -1,0 +1,4 @@
+#!/bin/sh
+# Lint and unit tests before every commit. Enable once per clone:
+#   git config core.hooksPath .githooks
+exec make check
