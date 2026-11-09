@@ -6,7 +6,6 @@ from sqlalchemy import (
     ARRAY,
     CheckConstraint,
     ForeignKey,
-    Index,
     Integer,
     Text,
     UniqueConstraint,
@@ -59,11 +58,23 @@ class MessageTrigger(Base):
     """
 
     __tablename__ = "message_triggers"
-    __table_args__ = (Index("message_triggers_phrase", "normalized_phrase"),)
+    # One message may use a phrase for several languages or contexts (design §24). The
+    # unique index starts with the phrase, so it also serves the lookup.
+    __table_args__ = (
+        UniqueConstraint(
+            "normalized_phrase",
+            "message_id",
+            "language",
+            "after_message_id",
+            name="message_triggers_phrase_key",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
 
-    normalized_phrase: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[IdPk]
+    normalized_phrase: Mapped[str]
     language: Mapped[str | None]  # null = any
-    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"), primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
     after_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
     window_min: Mapped[int | None] = mapped_column(Integer)
 

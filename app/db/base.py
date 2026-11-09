@@ -31,3 +31,12 @@ class Base(DeclarativeBase):
 
 IdPk = Annotated[int, mapped_column(Identity(always=True), primary_key=True)]
 CreatedAt = Annotated[datetime, mapped_column(server_default=func.now())]
+# onupdate covers ORM updates. Hand-written UPDATE statements set updated_at themselves.
+UpdatedAt = Annotated[datetime, mapped_column(server_default=func.now(), onupdate=func.now())]
+
+# Schemas that migrations own. Used by migrations/env.py and the drift test.
+SCHEMAS = {None, "public", "eval"}
+
+
+def include_name(name: str | None, type_: str, parent_names: object) -> bool:
+    return type_ != "schema" or name in SCHEMAS

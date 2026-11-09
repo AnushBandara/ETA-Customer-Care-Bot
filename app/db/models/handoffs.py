@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import ARRAY, CheckConstraint, ForeignKey, Index, Integer, Text, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, CreatedAt, IdPk
+from app.db.base import Base, CreatedAt, IdPk, UpdatedAt
 
 
 class Handoff(Base):
@@ -57,7 +57,7 @@ class ContactLabel(Base):
     sync_status: Mapped[str]  # pending, synced, failed_retrying, failed_permission
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     last_error: Mapped[str | None]
-    updated_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
 
 class Milestone(Base):

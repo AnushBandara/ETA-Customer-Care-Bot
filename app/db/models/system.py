@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, CreatedAt, IdPk
+from app.db.base import Base, CreatedAt, IdPk, UpdatedAt
 
 
 class AuditLog(Base):
@@ -27,7 +27,7 @@ class Setting(Base):
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[Any]  # JSON; a JSON null is a value, not a missing row
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    updated_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
 
 class Heartbeat(Base):

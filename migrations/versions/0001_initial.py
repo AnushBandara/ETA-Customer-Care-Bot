@@ -166,6 +166,7 @@ def upgrade() -> None:
             "at", sa.TIMESTAMP(timezone=True), server_default=sa.text("now()"), nullable=False
         ),
     )
+    op.create_index("login_attempts_key_at", "login_attempts", ["key", "at"], unique=False)
     op.create_table(
         "model_prices",
         sa.Column("price_version", sa.Text(), nullable=False),
@@ -576,6 +577,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "message_triggers",
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=True), nullable=False),
         sa.Column("normalized_phrase", sa.Text(), nullable=False),
         sa.Column("language", sa.Text(), nullable=True),
         sa.Column("message_id", sa.BigInteger(), nullable=False),
@@ -589,12 +591,15 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["message_id"], ["messages.id"], name=op.f("message_triggers_message_id_fkey")
         ),
-        sa.PrimaryKeyConstraint(
-            "normalized_phrase", "message_id", name=op.f("message_triggers_pkey")
+        sa.PrimaryKeyConstraint("id", name=op.f("message_triggers_pkey")),
+        sa.UniqueConstraint(
+            "normalized_phrase",
+            "message_id",
+            "language",
+            "after_message_id",
+            name="message_triggers_phrase_key",
+            postgresql_nulls_not_distinct=True,
         ),
-    )
-    op.create_index(
-        "message_triggers_phrase", "message_triggers", ["normalized_phrase"], unique=False
     )
     op.create_table(
         "message_versions",
@@ -768,7 +773,6 @@ def downgrade() -> None:
     op.drop_table("outbound_messages")
     op.drop_table("model_attempts")
     op.drop_table("message_versions")
-    op.drop_index("message_triggers_phrase", table_name="message_triggers")
     op.drop_table("message_triggers")
     op.drop_table("decisions")
     op.drop_table("button_payloads")

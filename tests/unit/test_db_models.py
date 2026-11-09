@@ -56,8 +56,8 @@ def test_every_design_table_and_nothing_else():
          "outbound_messages (status) WHERE status IN ('dispatching','uncertain')"),
         ("events", "events_conv_ts", "CREATE INDEX events_conv_ts ON events "
          "(conversation_id, meta_ts)"),
-        ("message_triggers", "message_triggers_phrase", "CREATE INDEX message_triggers_phrase "
-         "ON message_triggers (normalized_phrase)"),
+        ("login_attempts", "login_attempts_key_at", "CREATE INDEX login_attempts_key_at "
+         "ON login_attempts (key, at)"),
     ],
 )  # fmt: skip
 def test_indexes(table, index, sql):
@@ -79,7 +79,11 @@ def test_indexes(table, index, sql):
         ("message_versions", "CONSTRAINT message_versions_message_id_version_key UNIQUE"),
         ("message_versions", "buttons JSONB DEFAULT '[]' NOT NULL"),
         ("message_versions", "links TEXT[] DEFAULT '{}' NOT NULL"),
-        ("message_triggers", "PRIMARY KEY (normalized_phrase, message_id)"),
+        (
+            "message_triggers",
+            "CONSTRAINT message_triggers_phrase_key UNIQUE NULLS NOT DISTINCT "
+            "(normalized_phrase, message_id, language, after_message_id)",
+        ),  # fmt: skip
         ("contact_labels", "PRIMARY KEY (conversation_id, label_key)"),
         ("milestones", "PRIMARY KEY (conversation_id, kind)"),
         ("model_attempts", "request_id UUID NOT NULL"),
@@ -117,6 +121,21 @@ def test_money_is_bigint_micro_usd():
     money = [c for t in TABLES.values() for c in t.c if c.name.endswith("_micro")]
     assert len(money) >= 10
     assert all(isinstance(c.type, BigInteger) for c in money)
+
+
+def test_updated_at_changes_on_orm_update():
+    for table in ["conversations", "jobs", "contact_labels", "settings"]:
+        assert TABLES[table].c.updated_at.onupdate is not None, table
+    assert TABLES["conversations"].c.created_at.onupdate is None
+
+
+def test_include_name_limits_autogenerate_to_our_schemas():
+    from app.db.base import include_name
+
+    assert include_name(None, "schema", {})
+    assert include_name("eval", "schema", {})
+    assert not include_name("other", "schema", {})
+    assert include_name("anything", "table", {})
 
 
 def test_no_foreign_key_from_eval_into_live_tables():

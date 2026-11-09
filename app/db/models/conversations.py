@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import ARRAY, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, CreatedAt, IdPk
+from app.db.base import Base, CreatedAt, IdPk, UpdatedAt
 
 
 class Conversation(Base):
@@ -34,7 +34,7 @@ class Conversation(Base):
     first_referral: Mapped[Any | None]
     last_referral: Mapped[Any | None]
     created_at: Mapped[CreatedAt]
-    updated_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
 
 class Event(Base):

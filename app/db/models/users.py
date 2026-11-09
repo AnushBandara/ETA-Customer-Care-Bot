@@ -2,7 +2,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import TIMESTAMP, CheckConstraint, Column, ForeignKey, Table, Text, func, true
+from sqlalchemy import (
+    TIMESTAMP,
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    Index,
+    Table,
+    Text,
+    func,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, IdPk
@@ -38,4 +48,6 @@ login_attempts = Table(
     Base.metadata,
     Column("key", Text, nullable=False),
     Column("at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    # The login rate limit counts recent rows per key (design §16.1, §24).
+    Index("login_attempts_key_at", "key", "at"),
 )

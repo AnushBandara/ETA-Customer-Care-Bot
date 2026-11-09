@@ -8,7 +8,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 import app.db.models  # noqa: F401  registers every table
-from app.db.base import Base
+from app.db.base import Base, include_name
 from app.db.session import get_engine
 from tests.integration.conftest import alembic_config
 
@@ -27,13 +27,34 @@ def test_migrate_down_and_up_again():
     assert table_names() == set(Base.metadata.tables) | {"alembic_version"}
 
 
+def test_seed_downgrade_keeps_later_no_cap_rows():
+    config = alembic_config()
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO automation_blockers (kind, details, resolved_at) "
+                "VALUES ('NO_CAP', 'cap set to 0', now())"
+            )
+        )
+    command.downgrade(config, "0001")
+    try:
+        with get_engine().connect() as conn:
+            rows = conn.execute(text("SELECT kind, details FROM automation_blockers")).all()
+        assert [tuple(r) for r in rows] == [("NO_CAP", "cap set to 0")]
+    finally:
+        with get_engine().begin() as conn:
+            conn.execute(text("DELETE FROM automation_blockers"))
+        command.upgrade(config, "head")
+
+
 def test_models_match_migrations():
     with get_engine().connect() as conn:
         context = MigrationContext.configure(
             conn,
             opts={
                 "include_schemas": True,
-                "include_name": lambda n, t, _: t != "schema" or n in {None, "public", "eval"},
+                "include_name": include_name,
+                "compare_server_default": True,
             },
         )
         assert compare_metadata(context, Base.metadata) == []
@@ -156,6 +177,19 @@ def test_one_outbound_per_decision_and_one_review_per_outbound(db, conv, decisio
     review = "INSERT INTO review_items (outbound_id) VALUES (:o)"
     assert not violates(db, review, o=outbound)
     assert violates(db, review, o=outbound)
+
+
+def test_trigger_phrase_unique_per_message_language_and_context(db, user, message):
+    other = insert(db, "INSERT INTO messages (key, name) VALUES ('K2', 'K2')")
+    sql = (
+        "INSERT INTO message_triggers (normalized_phrase, language, message_id, after_message_id) "
+        "VALUES ('ow', :lang, :m, :after)"
+    )
+    assert not violates(db, sql, lang=None, m=message, after=None)
+    assert violates(db, sql, lang=None, m=message, after=None)  # nulls count as equal
+    assert not violates(db, sql, lang="si-Latn", m=message, after=None)
+    assert not violates(db, sql, lang="si-Latn", m=message, after=other)
+    assert violates(db, sql, lang="si-Latn", m=message, after=other)
 
 
 def test_job_idempotency_key_unique(db):

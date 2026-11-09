@@ -167,8 +167,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Removes the seed rows and any budget period never used. If later data points to a
-    # seed row, a foreign key error stops the downgrade instead of losing records.
+    # Removes the seed rows and any budget period never used. NO_CAP rows the app opened
+    # later have other details and stay. If later data points to a seed row, a foreign key
+    # error stops the downgrade instead of losing records.
     bind = op.get_bind()
     bind.execute(
         sa.text("DELETE FROM sensitive_terms WHERE (normalized_term, topic) IN "
@@ -184,7 +185,10 @@ def downgrade() -> None:
             "AND reserved_micro = 0 AND gateway_micro IS NULL"
         )
     )
-    bind.execute(sa.text("DELETE FROM automation_blockers WHERE kind = 'NO_CAP'"))
+    bind.execute(
+        sa.text("DELETE FROM automation_blockers WHERE kind = 'NO_CAP' AND details = :d"),
+        {"d": NO_CAP_DETAILS},
+    )
     bind.execute(
         sa.text("DELETE FROM label_definitions WHERE key = ANY(:keys)"),
         {"keys": [k for k, *_ in LABELS]},
