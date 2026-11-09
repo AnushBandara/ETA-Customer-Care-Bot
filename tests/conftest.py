@@ -6,11 +6,21 @@ that exports real URLs cannot leak into a test run.
 
 import os
 
+from tests.support.webhook import TEST_APP_ID, TEST_APP_SECRET, TEST_PAGE_ID
+
+TEST_VERIFY_TOKEN = "test-verify-token"
+
 TEST_ENV = {
     "APP_ENV": "test",
     "MODE": "rules_only",
     "DATABASE_URL": "postgresql+psycopg://eta:test@127.0.0.1:55432/eta",
     "REDIS_URL": "redis://:test@127.0.0.1:56379/0",
+    # The fake Meta app and Page (tests/support/webhook.py), never real credentials.
+    "META_APP_ID": TEST_APP_ID,
+    "META_APP_SECRET": TEST_APP_SECRET,
+    "META_PAGE_ID": TEST_PAGE_ID,
+    "META_VERIFY_TOKEN": TEST_VERIFY_TOKEN,
+    "IGNORED_ECHO_APP_IDS": "",
 }
 
 os.environ.update(TEST_ENV)
