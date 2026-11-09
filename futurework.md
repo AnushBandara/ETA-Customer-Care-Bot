@@ -1,0 +1,45 @@
+# Future work
+
+Things to do or decide later. Add an item whenever the user says something can wait. When an item is done or decided, remove it here and log it in `backlog.md` (see `CLAUDE.md`).
+
+Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the technical design (v1.0).
+
+## Decide later
+
+| Item | Default until decided | Source | Added |
+| --- | --- | --- | --- |
+| Remote staff access to the dashboard (from home or outside the office) | Office network only. Option: Cloudflare Access on a second tunnel hostname. | Design §25 | 2026-11-09 |
+| External “dead-man” alert for when the machine or internet is down | None. Option: a free heartbeat service, which would be one more external service. | Design §17.4, §25 | 2026-11-09 |
+| How long to keep chat text, names, and backups | Keep everything. The purge job is built but off. | Requirements §12, design §25 | 2026-11-09 |
+| When to switch review from all replies to a sample | Review all replies. | REV-02, requirements §12 | 2026-11-09 |
+| Confirm the success target numbers | Proposed targets in requirements §1. | Requirements §1 | 2026-11-09 |
+| Turn-automation target | Set after the rules-only pilot gives a baseline. | Requirements §1 | 2026-11-09 |
+| Definitions of “App Downloaded” and “Converted” | “Converted” label disabled. | LBL-01, requirements §12 | 2026-11-09 |
+| Live USD cap, evaluation cap, and the admin who monitors and resumes | The system stays blocked (`NO_CAP`) until a cap is set. | BUD-01, requirements §12 | 2026-11-09 |
+| Pilot model choice (Jev or a cheaper challenger) and final quality thresholds | Decided after evaluation in step 4. | RPL-04, EVAL-03 | 2026-11-09 |
+| Staff coverage hours and the outage procedure | Not set. | Requirements §12 | 2026-11-09 |
+
+## Do later
+
+| Item | When | Source | Added |
+| --- | --- | --- | --- |
+| Replace the ad's pre-filled opener with ice-breaker buttons | If step 1 confirms the opener comes from an ad template. | Requirements §1 evidence, BTN-02 | 2026-11-09 |
+| Automatic Gateway spend reconciliation via API | If Vercel offers a usable usage API. V1 uses a manual weekly entry. | BUD-07, design §15.4 | 2026-11-09 |
+| Evaluations screen in the dashboard | If staff start reviewing evaluations regularly. V1 uses an offline report. | Requirements §7 | 2026-11-09 |
+| Self-hosted Langfuse (LLM tracing) | Deferred since v1.0. | Requirements v1.0 decisions | 2026-11-09 |
+| More placeholders beyond `{first_name}` | Not in V1. | NAME-01 | 2026-11-09 |
+| Name transliteration (for example, a Sinhala-script name in a Singlish reply) | Not in V1. Names are inserted as written. | NAME-02 | 2026-11-09 |
+| Fluent-speaker review of the Singlish and English word lists | Before the rules-only pilot (step 3). | Design §9.4, §25 | 2026-11-09 |
+| Hosted CI (for example GitHub Actions running `make ci`) | If the repository gets a remote. V1 uses local `make ci` and a pre-commit hook. | User testing rule, plan §0.4 | 2026-11-09 |
+
+## Outside V1 scope (possible later versions)
+
+From the V1 exclusions in requirements §1:
+
+- AI-generated customer replies
+- Reading images (OCR), image classification, voice transcription, attachment downloads
+- Outbound campaigns and proactive reminders
+- Payments
+- WhatsApp automation
+- A custom agent inbox for replying from the dashboard
+- Support for more than one Facebook Page

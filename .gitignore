@@ -1,0 +1,23 @@
+# Customer data: personal data, never commit
+Data/
+
+# Secrets and local config
+.env
+secrets/
+deploy/cloudflared/*.json
+
+# Backups and evaluation data
+backups/
+*.dump.age
+eval/data/
+
+# Python and tooling
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS
+.DS_Store

@@ -1,0 +1,126 @@
+# Backlog
+
+A log of all work on this project, oldest first. Add a new entry after every task that changes something (see `CLAUDE.md`).
+
+---
+
+## 2026-11-09 · Session 1: from requirements review to technical design
+
+### 1. Reviewed the project
+
+- **Asked:** “What is this project for?”
+- **Found:** no code. The project holds `Docs/messenger-support-v1-requirements.md` (v1.0) and `Data/`, a Facebook Page export from 18–31 October 2026 with 2,857 threads and 25,228 messages.
+- **Answer:** the requirements describe a Messenger bot for one Page that answers with approved replies in Sinhala, Singlish, or English, hands off to staff, and has a budget-capped AI. It runs locally with FastAPI and SQLite (in v1.0).
+
+### 2. Explained the requirements simply
+
+- **Asked:** “Tell me very simply, what is the requirement.”
+- **Answer:** a six-point summary covering approved replies only, three languages, human handoff, AI spend cap, dashboard, and no double or late sends. 86% of chats open with the same question.
+
+### 3. Requirements v1.1: first improvements
+
+- **Asked:** “Is there any improvement or change you would do? Think hard and do it.”
+- **Proposed:** check Meta's built-in tools first, buttons before AI, a simpler budget system, a handoff message, compliance first, a smaller dashboard, success targets.
+- **User answers:**
+  - Scope: “This is the main idea, you can suggest any improvement.”
+  - Product: real-money game, Meta approved, with a gambling licence. *This was later dropped, see step 4.*
+  - Budget cap: **stop everything**, including free rule replies.
+  - Hosting: **must be local**.
+- **Changed (v1.1):** guided buttons and a language menu (§4.4, LANG-03), rules-only pilot, success targets, handoff acknowledgement (HND-03), responsible-gambling routing and RPL-05, dashboard reduced from 7 screens to 4 with evaluations as an offline report, UPS and outage alerts (DEP-02), Sri Lanka PDPA check, single-worker budget admission, weekly reconciliation.
+- **Files:** backup `Docs/messenger-support-v1-requirements.v1.0-original.md`. Edited the requirements.
+- **Follow-up:** the user asked for a simple explanation of the responsible-gambling and “smaller additions” changes. Explained, with no file changes.
+
+### 4. Requirements v2.0: new direction
+
+- **Asked:** “Don't think about the gambling thing. Answer using predefined messages and pass to a human evaluator silently. Use the user's name when appropriate, like in the test data. Add predefined messages via the dashboard and enable or disable them. Use Celery and Redis. Everything local except the AI APIs and the Meta API.”
+- **Data analysis (local, names redacted):** the Page addresses customers by name in 5,470 of 14,341 text messages (2,275 threads), almost always at the start and usually as one name, for example “Hi <name>!”, “Hrii <name> …”, “හරි <name>, …”. The export text needs a Latin-1 to UTF-8 fix.
+- **User answers:**
+  - Silent mode: **silent handoff, plus review of all bot replies**.
+  - Database: **PostgreSQL**.
+  - Message management: **admins, live at once**, with versions.
+  - Name: **`{first_name}` placeholder** with a no-name fallback.
+- **Changed (v2.0, full rewrite):**
+  - Removed all gambling and compliance content, including the handoff acknowledgement, RPL-05, and T15.
+  - Added silent handoff, the review queue (REV-01/02), the name placeholder (§4.4, MSG-07), and dashboard message management (§4.3).
+  - Moved the runtime to Celery, Redis, and PostgreSQL in Docker Compose (QUE-01/02, DEP-01), with concurrent-safe budget admission.
+  - Updated the dashboard screens and tests (T14–T17).
+  - Kept the general rule that payment, withdrawal, dispute, complaint, and age questions go to staff.
+- **Defaults chosen:** a message can be enabled with one language, and a missing language hands off (`NO_VARIANT`). Review sample mode is available as an admin switch.
+- **Files:** backup `Docs/messenger-support-v1-requirements.v1.1.md`. Rewrote the requirements.
+
+### 5. Technical design v1.0 and requirements v2.1
+
+- **Asked:** “Create a full technical document for this system.”
+- **User answers:**
+  - Tunnel: **Cloudflare Tunnel**.
+  - Machines: **develop on this Mac, host on Windows (most likely) or Mac**.
+  - Alerts: **Telegram bot and the dashboard**.
+- **Created:** `Docs/technical-design.md`, covering:
+  - architecture, the Compose file, and network isolation
+  - the full PostgreSQL schema
+  - the job system (claim, sweeper, advisory locks)
+  - the routing engine and language detection
+  - the model contract and redaction
+  - the send state machine and uncertain sends
+  - handoff and label sync
+  - review, the budget ledger, and the dashboard routes and auth
+  - logging, alerts, and the watchdog
+  - security
+  - operations (install, backup and restore, Windows and Mac host notes)
+  - evaluation tooling
+  - the test plan mapped to T01–T17
+  - performance budget, delivery plan, deviations, and open decisions
+- **Design additions:** Caddy for LAN HTTPS, separate webhook and dashboard apps, `cloudflared` as an isolated container, a 1.5 s debounce, and handoff reasons `STAFF_TAKEOVER` and `SEND_FAILED`.
+- **Changed (requirements v2.1):** Telegram allowed for alerts, Windows or Mac hosting, tunnel container, new handoff reasons, link to the design.
+
+### 6. Project setup files
+
+- **Asked:** “Set up the CLAUDE.md file. Create a backlog.md with everything we did. Create a futurework.md for anything I say we can do or decide later.”
+- **Created:** `CLAUDE.md` (project summary, settled decisions, working rules, customer data rules), `backlog.md` (this file), and `futurework.md`.
+
+### 7. Implementation plan
+
+- **Asked:** “Create a highly detailed implementation plan we can follow stage by stage. The whole thing will be built by Claude.”
+- **User answers:**
+  - Repository: **this folder, local git only** (no remote).
+  - Accounts: **none yet**, so the plan includes guided setup (B1).
+  - First messages: **Claude drafts, the user approves** (B2).
+  - Order: **build with fakes now**. Real Meta tests run in parallel when accounts are ready.
+- **Created:** `Docs/implementation-plan.md`, covering:
+  - a progress table and dependency graph
+  - a start prompt for each session, rules for Claude, and a stage gate (`make check`, `/code-review`, backlog, tag)
+  - Track A build stages S0–S18, each with goal, design sections to read, numbered tasks with files, tests, and done criteria
+  - Track B: B1 account and host setup (human), B2 message drafts, B3 Meta feasibility
+  - Track C go-live: S19 test Page, S20 production rules-only pilot, S21 model verification, S22 shadow, S23 model pilot
+  - a risk table
+- **Also:** linked the plan from `CLAUDE.md`, and fixed `docs/` to `Docs/` in the design.
+
+### 8. Testing and CI/CD rule
+
+- **Asked (2026-11-09):** "Every part of this code needs unit tests to make sure everything works, and integration and CI/CD tests too if it can."
+- **Decided (defaults, not asked):** local CI, because the repository has no remote. Coverage gate 90% on `app/`.
+- **Changed:**
+  - Plan v1.1: rule 8 in §0.2 (unit tests for every module, integration tests for anything touching a real service, failing test first for bug fixes). The §0.3 gate now requires `make ci`. §0.4 has CI and CD rows. S0 adds `pytest-cov`, `make test-unit`, `test-int` and `ci`, a `test_config.py`, and task 0.10 (pre-commit hook). S16 adds 16.6 (`make release`, host upgrade scripts with smoke check and rollback).
+  - Design v1.1: CI/CD row and test rule in §21.1, change line in §24.
+  - `CLAUDE.md`: test rule under working rules, design version 1.1.
+- **Files:** `Docs/implementation-plan.md`, `Docs/technical-design.md`, `CLAUDE.md`, `backlog.md`, `futurework.md`.
+
+---
+
+## Current state
+
+| Item | Version | Path |
+| --- | --- | --- |
+| Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.1 draft | `Docs/technical-design.md` |
+| Implementation plan | 1.1 | `Docs/implementation-plan.md` |
+| Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
+| Application code | none yet | |
+
+## Next steps
+
+Follow `Docs/implementation-plan.md`:
+
+1. **S0: repository bootstrap.** Claude starts with the plan's §0.2 prompt.
+2. **B1 [HUMAN]: accounts and host setup.** Start now. Meta App Review (B1.4) can take weeks.
+3. Then S1 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

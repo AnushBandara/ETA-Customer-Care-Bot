@@ -1,0 +1,56 @@
+# ETA Customer Care V1: Messenger Support Agent
+
+A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, Singlish, or English using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap stops all automated replies when reached.
+
+**Stage:** design and implementation plan are done. No application code exists yet. Next: plan stage **S0** (repository bootstrap), with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
+
+## Read first
+
+| File | What it is |
+| --- | --- |
+| [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.1. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
+| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.1. Source of truth for *how*: stack, schema, flows, tests. |
+| [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
+| [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
+| [futurework.md](futurework.md) | Ideas and decisions deferred to later. |
+
+`Docs/*.v1.0-original.md` and `Docs/*.v1.1.md` are old versions kept as backups. Never edit them.
+
+## Settled decisions (do not reopen without the user)
+
+- Local only: Docker Compose on one Windows or macOS machine (Docker Desktop). Development is on macOS. Outbound traffic only to the Meta Graph API, Vercel AI Gateway, and Telegram (alerts, no customer data). Webhook comes in through Cloudflare Tunnel.
+- Stack: Python 3.12, FastAPI (separate webhook and dashboard apps), Jinja2 + HTMX, Celery + Redis (broker only), PostgreSQL (system of record, including job state), Caddy for LAN HTTPS.
+- Handoff is silent. No message to the customer.
+- Every sent automated reply goes to the review queue. A sample mode exists for later.
+- Admins add, edit, enable, and disable predefined messages. Changes are live at once, with automatic versions.
+- Name: `{first_name}` placeholder from the Meta profile. A no-name version is required. Never sent to the AI or logs.
+- Budget cap reached means **every** automated reply stops, including button and rule replies.
+- Buttons and exact rules first. The AI only *chooses* a message ID or `HANDOFF` and never writes text. A rules-only pilot comes before any model goes live.
+- Product: the user asked to keep the documents product-neutral, with no gambling or compliance content. Payment, withdrawal, dispute, complaint, and age questions still go to staff.
+
+## Working rules
+
+- **Tests are mandatory:** every module gets unit tests. Anything touching PostgreSQL, Redis, Celery, or HTTP also gets integration tests. `make ci` (local CI) must pass before any stage tag or release. Ponytail never trims tests.
+- **Building:** work one plan stage at a time, following its §0.2 rules and §0.3 gate (`make check`, `/code-review`, backlog entry, progress table, commit, `git tag stage-<N>`). The repository is local git only, with no remote.
+- **After every task that changes something, append an entry to `backlog.md`**: date, what was asked, what changed, decisions with the user's answers, and files touched. Update its "Next steps" section.
+- **When the user says something can be done or decided later, add it to `futurework.md`**, with the date and source. Remove it when it's done or decided, and log that in `backlog.md`.
+- Keep the requirements and the technical design consistent. If a decision changes one, update the other, bump its version, and add a line to its change list (requirements §13, design §24).
+- Before rewriting a document heavily, save a copy as `<name>.v<old-version>.md`. This folder is **not a git repository**, so there is no other undo.
+- Write documents in plain, short sentences. The user prefers simple explanations in chat, with details only when asked.
+- Ask the user before choices that change the design. Use sensible defaults for the rest, and say what was assumed.
+
+## Customer data (`Data/`)
+
+- `Data/` holds a real Facebook Page export (JSON and HTML, 18–31 October 2026): 2,857 threads and 25,228 messages with customer names and photos. **It is personal data.** Never upload it, paste it into external tools, or publish it in artifacts or docs. Show only aggregates, with names replaced by `<name>`.
+- Read it only with local scripts. Run Python with `-I`, and keep scripts out of `Data/`.
+- The JSON text is UTF-8 that was read as Latin-1. Fix it with `s.encode('latin1').decode('utf8')`. Messages are in `Data/this_profile's_activity_across_facebook/messages/*/*/message_*.json`, and the Page's sender name is `ETA Games`.
+- Key facts already found:
+  - One Sinhala opener question starts 2,394 of 2,795 customer threads.
+  - Customer media appears in 422 threads.
+  - The Page uses the customer's name in 5,470 of its 14,341 text messages, usually first and as one name.
+  - Sinhala text contains U+200B zero-width spaces.
+
+## Environment notes
+
+- A GateGuard hook asks for facts before the first Bash command and before the first edit of each file. Give them, then retry.
+- The org restricts help to Olee AI work. This project is client work for Olee AI.
