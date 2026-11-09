@@ -141,7 +141,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | --- | --- | --- |
 | Requirements | 2.1 draft | `Docs/messenger-support-v1-requirements.md` |
 | Technical design | 1.1 draft | `Docs/technical-design.md` |
-| Implementation plan | 1.1 | `Docs/implementation-plan.md` |
+| Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
 | Application code | S0 done (tag `stage-0`) | `app/`, `tests/` |
 

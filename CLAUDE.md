@@ -32,6 +32,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 
 - **Tests are mandatory:** every module gets unit tests. Anything touching PostgreSQL, Redis, Celery, or HTTP also gets integration tests. `make ci` (local CI) must pass before any stage tag or release. Ponytail never trims tests.
 - **Building:** work one plan stage at a time, following its §0.2 rules and §0.3 gate (`make check`, `/code-review`, backlog entry, progress table, commit, `git tag stage-<N>`). The repository is local git only, with no remote.
+- **Branches:** never commit to `main` (the pre-commit hook rejects it). Every piece of work gets its own branch from `main`: `stage/s<N>-<slug>` for a plan stage, `docs/`, `fix/`, or `chore/<slug>` for anything else. When its checks pass, merge it into `main` with `git merge --no-ff`, tag on `main` if it is a stage, and delete the branch.
 - **After every task that changes something, append an entry to `backlog.md`**: date, what was asked, what changed, decisions with the user's answers, and files touched. Update its "Next steps" section.
 - **When the user says something can be done or decided later, add it to `futurework.md`**, with the date and source. Remove it when it's done or decided, and log that in `backlog.md`.
 - Keep the requirements and the technical design consistent. If a decision changes one, update the other, bump its version, and add a line to its change list (requirements §13, design §24).

@@ -3,4 +3,12 @@
 #   git config core.hooksPath .githooks
 # Checks the working tree, not only the staged files. Commit whole tasks, not partial adds.
 # make ci at the stage gate is the full check.
+
+# Work happens on branches and is merged into main. Merges do not run this hook.
+branch="$(git symbolic-ref --short -q HEAD || true)"
+if [ "$branch" = "main" ]; then
+  echo "pre-commit: no direct commits to main. Create a branch, e.g. git switch -c stage/s1-schema" >&2
+  exit 1
+fi
+
 exec make check
