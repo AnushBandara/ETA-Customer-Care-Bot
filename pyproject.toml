@@ -25,8 +25,12 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    # wordfreq dependency. Pinned to a release at least two weeks old (supply-chain caution,
+    # S7); raise it deliberately.
+    "regex<2026.10.26",
     "respx>=0.23.1",
     "ruff>=0.17.4",
+    "wordfreq>=3.1",
 ]
 
 [tool.ruff]

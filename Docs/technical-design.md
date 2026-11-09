@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.6 draft · **Date** 9 November 2026  
+**Version** 1.7 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -974,12 +974,12 @@ The export contains U+200B inside Sinhala words, so removing zero-width characte
 
 1. Strip URLs, emoji, digits, and punctuation.
 2. If no letters remain, return `unknown` (emoji-only).
-3. If Sinhala letters (U+0D80–U+0DFF) are at least 30% of the letters, return `si` with high confidence.
+3. If Sinhala characters (U+0D80–U+0DFF, vowel signs included) are at least 30% of the Sinhala and Latin letters outside product terms, return `si` with high confidence.
 4. Tokenize the Latin letters. Score tokens against:
    - a **Singlish lexicon** (about 400 tokens mined from the export and reviewed by a fluent speaker, such as `eka`, `ekak`, `oya`, `mama`, `mata`, `ewanna`, `danna`, `dnnd`, `kohomada`, `thiyenawa`, `thynwa`, `hari`, `puluwan`, `karanna`, `ganna`, `gahanna`, `salli`, `kiyala`, `nedda`, `wenna`, `nm`, `da`, `ne`)
    - an **English list** (the 5,000 most common English words, minus tokens that also appear in the Singlish lexicon)
    - **product terms** (`app`, `link`, `account`, `video`, `register`, `game`), which count for neither [LANG-01]
-5. If there are at least two Singlish tokens, or the Singlish ratio is at least 0.3, return `si-Latn`. If the English ratio is at least 0.6 and there are no Singlish tokens, return `en`. Otherwise return `unknown` with low confidence.
+5. If there are at least two Singlish tokens, or the Singlish ratio is at least 0.3, return `si-Latn`. If there are at least two English tokens, the English ratio is at least 0.6, and there are no Singlish tokens, return `en`. Otherwise return `unknown` with low confidence. One word such as "hi" is too little evidence to change the remembered language.
 6. **Affirmation set** (`ok`, `okay`, `k`, `hari`, `harii`, `hri`, `ow`, `ou`, `ov`, `yes`, `ha`, `හරි`, `ඔව්`, 👍, and similar) is flagged as `affirmation=True` with language `unknown`.
 
 Resolution:
@@ -1067,9 +1067,9 @@ Before anything is sent, `redact(text, conversation)` replaces:
 | Pattern | Replacement |
 | --- | --- |
 | The customer's stored first and last name tokens (case-insensitive, either script) | `<NAME>` |
-| Sri Lankan and international phone numbers: `(?:\+?94|0)[\s-]?7\d(?:[\s-]?\d){7}`, plus a general `\+?\d[\d\s-]{8,}\d` | `<PHONE>` |
+| Sri Lankan numbers, mobile and landline: `(?:\+94|94|0)[ -]?\d{2}(?:[ -]?\d){7}`, and international numbers starting with `+`: `\+\d{1,3}(?:[ -]?\d){6,12}` | `<PHONE>` |
 | Email addresses | `<EMAIL>` |
-| URLs | `<URL>` |
+| URLs, including hosts without a scheme that have a common top-level domain or a path | `<URL>` |
 | Digit runs of 6 or more (account, card, or OTP numbers) | `<NUMBER>` |
 
 PSIDs and the page ID are never part of the payload.
@@ -1681,6 +1681,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S4 handoff changes (v1.4) | `open_handoff` checks that the conversation lock is held, then finds or inserts the open handoff instead of an `ON CONFLICT` upsert (§13.1). It audits only a new handoff or a new reason. `set_label` changes only on a real change, and removing a label never set does nothing (§13.3). Resolve takes the lock with `wait=True` (§8.5, §13.2). Return to bot clears `pending_attachment`. Decide phase C stops if its decision was cancelled, so a fast takeover then return to bot cannot reply to the backlog (§9.1). Lesson: an `ON CONFLICT ... WHERE` predicate for a partial index must be literal SQL, because psycopg prepares repeated statements and a bound predicate then fails to match. The return-to-bot Meta routing check is still open (see "Verify in step 1"); S10 adds it. |
 | S5 webhook changes (v1.5) | Each event takes the conversation lock (waiting, 5 s `lock_timeout`), so a new event commits under the same lock as handler invalidations (§12.2). "Late" compares with `last_inbound_at`, not with any stored event, so echoes never make a customer message late. `last_referral` keeps the newest referral by Meta time. The body limit is 1 MB, not 256 KB, because Meta resends a rejected batch unchanged. Only temporary database problems return 503; an event that cannot be saved is logged and skipped, so one bad event cannot make Meta retry the batch until it disables the webhook. A referral on a message with nothing to answer becomes a `referral` event. A non-numeric `debounce_ms` falls back to 1500. |
 | S6 message changes (v1.6) | `normalize()` (plan S7.1) was built in S6, because trigger phrases are stored normalized. Validation runs against a `Catalog` (keys, enabled triggers and button IDs, link domains) instead of the plan's `enabled_messages` argument, and covers the extra rules in §11.1. Names keep Sinhala zero-width joiners and need a letter (§11.3, NAME-02 v2.2). `render` raises `NoVariant` for a missing language and returns Meta quick replies. The YAML import takes `--user <email>` (the version author), adds `link_domains`, creates new messages disabled, saves a version only when content changed, and never changes status. |
+| S7 text tools (v1.7) | Word lists: `app/routing/data/singlish.txt` (521 tokens, curated from frequent export tokens with names removed, needs fluent review) and `english.txt` (wordfreq top 5,000 minus Singlish). Language: the Sinhala share ignores product terms and counts vowel signs; English needs two English tokens (§9.4); product terms add `apk`, `download`, `install`, `login`, `password`, `messenger`, `whatsapp`, `facebook`. `resolve(detection, conversation)` reads the menu choice from `conversation.language_reason`. Redaction: NFC first; the general phone pattern was narrowed to `+` numbers, because it replaced dates and amounts the model needs (§10.3); sentence punctuation after a link stays; names never match inside a placeholder. Sensitive terms are checked with non-`human` topics first. `.gitignore` now anchors `/Data/`, because git ignores case on macOS and Windows and `Data/` also matched `app/routing/data/`. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |
