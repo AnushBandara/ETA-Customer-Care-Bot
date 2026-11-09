@@ -12,9 +12,13 @@ from sqlalchemy import text
 
 from app.db.session import get_engine, transaction
 from app.jobs import tasks
+from app.jobs.celery_app import app as celery_app
 from app.messages import versions
 from app.webhook.main import PATH, app
 from tests.support import webhook as wh
+
+# Register every job handler, as a worker does at start-up (its Celery `include` list).
+celery_app.loader.import_default_modules()
 
 PAGE = wh.TEST_PAGE_ID
 EMAIL = "admin@flow.test"
