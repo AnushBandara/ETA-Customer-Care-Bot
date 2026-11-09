@@ -37,7 +37,7 @@ def handle(job) -> None:
         time.sleep(3600)
     with transaction() as session:
         if job.conversation_id and not conversation_lock(session, job.conversation_id):
-            retry_later(session, job, 0.2, "lock busy")
+            retry_later(session, job, 0.2, "lock busy", counts=False)
             return
         run_id = session.execute(START, {"j": job.id, "a": job.attempts}).scalar()
         if job.ref_id == HOLD:

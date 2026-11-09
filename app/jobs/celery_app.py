@@ -6,7 +6,7 @@ Redis carries only job ids. The jobs table in PostgreSQL is the source of truth.
 import logging
 import time
 
-from celery import Celery
+from celery import Celery, bootsteps
 from celery.beat import PersistentScheduler
 from celery.signals import worker_process_init
 from kombu import Exchange, Queue
@@ -47,17 +47,43 @@ app.conf.update(
             "schedule": 10.0,
             "options": {"queue": "maintenance", "expires": 10},
         },
-        # One per queue, so every worker records its own heartbeat whatever queues it serves.
-        **{
-            f"heartbeat_{queue}": {
-                "task": "app.jobs.tasks.heartbeat",
-                "schedule": HEARTBEAT_SECONDS,
-                "options": {"queue": queue, "expires": HEARTBEAT_SECONDS},
-            }
-            for queue in QUEUES
-        },
     },
 )
+
+
+def _heartbeat(component: str, instance: str) -> None:
+    try:
+        record_heartbeat(component, instance)
+    except Exception:
+        # The database may be down. Keep running; the watchdog alerts (design §17.4).
+        log.warning("%s heartbeat failed", component, exc_info=True)
+
+
+class WorkerHeartbeat(bootsteps.StartStopStep):
+    """Each worker records its own heartbeat on a timer in its main process (design §17.2).
+
+    A timer, not a queued task: a queue backlog must not make a live worker look dead.
+    """
+
+    requires = {"celery.worker.components:Timer"}
+
+    def __init__(self, worker, **kwargs):
+        super().__init__(worker, **kwargs)
+        self.tref = None
+
+    def start(self, worker) -> None:
+        _heartbeat("worker", worker.hostname)
+        self.tref = worker.timer.call_repeatedly(
+            HEARTBEAT_SECONDS, _heartbeat, ("worker", worker.hostname), priority=10
+        )
+
+    def stop(self, worker) -> None:
+        if self.tref:
+            self.tref.cancel()
+            self.tref = None
+
+
+app.steps["worker"].add(WorkerHeartbeat)
 
 
 class BeatScheduler(PersistentScheduler):
@@ -73,12 +99,8 @@ class BeatScheduler(PersistentScheduler):
         now = time.monotonic()
         if now - self._last_heartbeat < HEARTBEAT_SECONDS:
             return
-        try:
-            record_heartbeat("beat", "beat")
-            self._last_heartbeat = now
-        except Exception:
-            # The database may be down. Beat keeps scheduling; the watchdog alerts (§17.4).
-            log.warning("beat heartbeat failed", exc_info=True)
+        self._last_heartbeat = now
+        _heartbeat("beat", "beat")
 
 
 @worker_process_init.connect

@@ -158,6 +158,14 @@ def test_retry_later_publishes_after_commit(published):
     assert claim(job.id) is None  # not due yet
 
 
+def test_lock_wait_does_not_count_as_an_attempt(published):
+    job = claim(new_job())
+    with transaction() as session:
+        retry_later(session, job, 0, "lock busy", counts=False)
+    assert row(job.id).attempts == 0
+    assert claim(job.id).attempts == 1
+
+
 def test_retry_later_rolled_back_publishes_nothing(published):
     job = claim(new_job())
     with pytest.raises(RuntimeError), transaction() as session:
@@ -214,7 +222,9 @@ def test_sweeper_republishes_due_and_expired_jobs(published):
     assert row(lost).enqueued_at is not None
     assert row(later).enqueued_at is None
     published.clear()
-    assert sweeper.sweep_jobs() == 1  # expired claims stay due until a worker claims them
+    assert sweeper.sweep_jobs() == 0  # each job at most once per 30 seconds
+    sql("UPDATE jobs SET enqueued_at = now() - interval '31 seconds' WHERE id = :j", j=expired)
+    assert sweeper.sweep_jobs() == 1  # an expired claim stays due until a worker claims it
     assert published == [(expired, "inbound")]
 
 
@@ -247,6 +257,16 @@ def test_run_job_records_unexpected_error_and_retries(monkeypatch, published):
     db = row(job_id)
     assert (db.status, db.attempts, db.last_error) == ("pending", 1, "ValueError")
     assert published == [(job_id, "inbound", tasks.backoff(1))]
+
+
+def test_run_job_fails_job_claimed_too_often(monkeypatch):
+    called = []
+    monkeypatch.setitem(tasks.HANDLERS, "decide", called.append)
+    job_id = new_job()
+    sql("UPDATE jobs SET attempts = :n WHERE id = :j", n=tasks.MAX_ATTEMPTS, j=job_id)
+    tasks.run_job(job_id)  # claim makes it MAX_ATTEMPTS + 1
+    assert called == []
+    assert (row(job_id).status, row(job_id).last_error) == ("failed", "too many attempts")
 
 
 def test_run_job_without_handler_fails(monkeypatch):

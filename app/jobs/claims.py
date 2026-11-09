@@ -91,10 +91,13 @@ def complete(session: Session, job: Job) -> None:
     _finish(session, job, status="done")
 
 
-def retry_later(session: Session, job: Job, delay: float, err: str | None = None) -> None:
+def retry_later(
+    session: Session, job: Job, delay: float, err: str | None = None, *, counts: bool = True
+) -> None:
     """Make the job due again after `delay` seconds, and publish it once the session commits.
 
-    If that publish is lost, the sweeper republishes the job (design §8.2).
+    If that publish is lost, the sweeper republishes the job (design §8.2). counts=False gives
+    the attempt back, for waits that are not failures, such as a busy conversation lock.
     """
     from app.jobs.tasks import publish_after_commit  # tasks imports this module
 
@@ -105,6 +108,7 @@ def retry_later(session: Session, job: Job, delay: float, err: str | None = None
         due_at=func.now() + timedelta(seconds=delay),
         enqueued_at=None,
         last_error=_short(err),
+        **({} if counts else {"attempts": Job.attempts - 1}),
     )
     publish_after_commit(session, job.id, job.queue, delay)
 

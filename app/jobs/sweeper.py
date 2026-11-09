@@ -1,4 +1,7 @@
-"""Republish jobs whose Celery message was lost or whose claim expired (design §8.4)."""
+"""Republish jobs whose Celery message was lost or whose claim expired (design §8.4).
+
+Expired claims get the same 30-second republish throttle as pending jobs (design §24).
+"""
 
 from sqlalchemy import text
 
@@ -10,9 +13,9 @@ SWEEP = text(
     """
     WITH due AS (
       SELECT id FROM jobs
-      WHERE (status = 'pending' AND due_at <= now()
-             AND (enqueued_at IS NULL OR enqueued_at < now() - interval '30 seconds'))
-         OR (status = 'claimed' AND claimed_until < now())
+      WHERE ((status = 'pending' AND due_at <= now())
+             OR (status = 'claimed' AND claimed_until < now()))
+        AND (enqueued_at IS NULL OR enqueued_at < now() - interval '30 seconds')
       ORDER BY due_at
       LIMIT 500
       FOR UPDATE SKIP LOCKED

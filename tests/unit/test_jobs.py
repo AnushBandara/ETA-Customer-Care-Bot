@@ -48,16 +48,12 @@ def test_beat_schedule():
     assert schedule["sweep_jobs"]["task"] == "app.jobs.sweeper.sweep_jobs"
     assert schedule["sweep_jobs"]["schedule"] == 10.0
     assert schedule["sweep_jobs"]["options"]["queue"] == "maintenance"
-    heartbeats = {k: v for k, v in schedule.items() if k.startswith("heartbeat_")}
-    assert {v["options"]["queue"] for v in heartbeats.values()} == set(celery_app.QUEUES)
-    assert all(v["task"] == "app.jobs.tasks.heartbeat" for v in heartbeats.values())
-    assert all(v["schedule"] == 30.0 for v in heartbeats.values())
-    assert set(schedule) == {"sweep_jobs", *heartbeats}
+    assert set(schedule) == {"sweep_jobs"}  # heartbeats come from the processes themselves
 
 
 def test_tasks_registered():
     names = set(celery_app.app.tasks)
-    expected = {"app.jobs.tasks.run_job", "app.jobs.tasks.heartbeat", sweeper.sweep_jobs.name}
+    expected = {"app.jobs.tasks.run_job", sweeper.sweep_jobs.name}
     assert sweeper.sweep_jobs.name == "app.jobs.sweeper.sweep_jobs"
     assert expected <= names
     assert tasks.run_job.acks_late and tasks.run_job.reject_on_worker_lost
@@ -96,7 +92,7 @@ def test_beat_heartbeat_at_most_every_30_seconds(scheduler):
     assert len(beats) == 2
 
 
-def test_beat_heartbeat_failure_is_logged_and_retried(scheduler, monkeypatch, caplog):
+def test_beat_heartbeat_failure_is_logged_and_retried_later(scheduler, monkeypatch, caplog):
     instance, beats, clock = scheduler
 
     def down(*_):
@@ -106,8 +102,50 @@ def test_beat_heartbeat_failure_is_logged_and_retried(scheduler, monkeypatch, ca
     instance.beat_heartbeat()
     assert "beat heartbeat failed" in caplog.text
     monkeypatch.setattr(celery_app, "record_heartbeat", lambda *args: beats.append(args))
-    instance.beat_heartbeat()  # next tick tries again
+    instance.beat_heartbeat()  # not on every tick while the database is down
+    assert beats == []
+    clock.now += 30
+    instance.beat_heartbeat()
     assert beats == [("beat", "beat")]
+
+
+# --- worker heartbeat ---------------------------------------------------------------------
+
+
+class FakeTimer:
+    def __init__(self):
+        self.calls = []
+        self.cancelled = False
+
+    def call_repeatedly(self, seconds, fun, args, priority):
+        self.calls.append((seconds, fun, args, priority))
+        return self
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def test_worker_heartbeat_step(monkeypatch):
+    beats = []
+    monkeypatch.setattr(celery_app, "record_heartbeat", lambda *args: beats.append(args))
+    timer = FakeTimer()
+    worker = SimpleNamespace(hostname="fast@host", timer=timer)
+    step = celery_app.WorkerHeartbeat(worker)
+
+    step.start(worker)
+    assert beats == [("worker", "fast@host")]  # at once, then on the timer
+    ((seconds, fun, args, _),) = timer.calls
+    assert seconds == 30.0
+    fun(*args)
+    assert beats == [("worker", "fast@host")] * 2
+
+    step.stop(worker)
+    assert timer.cancelled and step.tref is None
+    step.stop(worker)  # stopping twice is fine
+
+
+def test_worker_heartbeat_step_is_registered():
+    assert celery_app.WorkerHeartbeat in celery_app.app.steps["worker"]
 
 
 def test_tick_records_heartbeat_then_schedules(scheduler, monkeypatch):
@@ -207,7 +245,7 @@ def test_backoff_doubles_and_caps():
     assert [tasks.backoff(n) for n in (1, 2, 3, 9)] == [2.0, 4.0, 8.0, 300.0]
 
 
-# --- publishing and heartbeat task --------------------------------------------------------
+# --- publishing ---------------------------------------------------------------------------
 
 
 def test_publish_sends_job_id_to_queue(monkeypatch):
@@ -252,12 +290,13 @@ def test_publish_after_commit_publishes_on_commit_and_drops_on_rollback(monkeypa
     assert published == [(2, "send", 0), (3, "labels", 0), (4, "send", 0)]
 
 
-def test_heartbeat_task_records_worker(monkeypatch):
-    recorded = []
-    monkeypatch.setattr(tasks, "record_heartbeat", lambda *args: recorded.append(args))
-    monkeypatch.setattr(tasks.socket, "gethostname", lambda: "host-1")
-    tasks.heartbeat()
-    assert recorded == [("worker", "host-1")]
+def test_job_claimed_too_often_fails_without_running(run, monkeypatch):
+    job, log = run
+    called = []
+    monkeypatch.setitem(tasks.HANDLERS, "decide", called.append)
+    job.attempts = tasks.MAX_ATTEMPTS + 1
+    tasks.run_job(9)
+    assert called == [] and log == [("fail", "too many attempts")]
 
 
 # --- lock and helpers ---------------------------------------------------------------------

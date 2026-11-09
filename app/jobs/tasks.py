@@ -1,11 +1,10 @@
-"""The one job task, the handler registry, publishing, and the worker heartbeat (design §8.1).
+"""The one job task, the handler registry, and publishing (design §8.1).
 
 Later stages register handlers: HANDLERS["decide"] = handle_decide. A handler gets the
 claimed Job and finishes it with complete(), retry_later(), or fail() (app/jobs/claims.py).
 """
 
 import logging
-import socket
 from collections.abc import Callable
 
 from sqlalchemy import event
@@ -15,12 +14,14 @@ from app.db.models.jobs import Job
 from app.db.session import transaction
 from app.jobs.celery_app import app
 from app.jobs.claims import ClaimLost, claim, fail, retry_later
-from app.jobs.heartbeats import record_heartbeat
 
 log = logging.getLogger(__name__)
 
 HANDLERS: dict[str, Callable[[Job], None]] = {}
-MAX_ATTEMPTS = 5  # for unexpected handler errors; handlers manage their own expected errors
+# Counted attempts: claims, minus lock waits (retry_later(counts=False)). After this many, an
+# unexpected error fails the job, and so does one more claim, for example after a worker was
+# killed each time. Handlers manage their own expected errors.
+MAX_ATTEMPTS = 5
 
 
 def backoff(attempts: int) -> float:
@@ -34,9 +35,10 @@ def run_job(self, job_id: int) -> None:
         return  # done, claimed by another worker, or not due yet
     handler = HANDLERS.get(job.kind)
     try:
-        if handler is None:
+        if handler is None or job.attempts > MAX_ATTEMPTS:
+            reason = "too many attempts" if handler else f"no handler for kind {job.kind}"
             with transaction() as session:
-                fail(session, job, f"no handler for kind {job.kind}")
+                fail(session, job, reason)
             return
         handler(job)
     except ClaimLost:
@@ -59,11 +61,6 @@ def _after_error(job: Job, err: str) -> None:
                 retry_later(session, job, backoff(job.attempts), err)
     except ClaimLost:
         log.warning("job %s: claim lost while recording an error", job.id)
-
-
-@app.task(bind=True, ignore_result=True)
-def heartbeat(self) -> None:
-    record_heartbeat("worker", self.request.hostname or socket.gethostname())
 
 
 def publish(job_id: int, queue: str, countdown: float = 0) -> bool:

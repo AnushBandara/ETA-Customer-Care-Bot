@@ -43,7 +43,7 @@ def test_engine_pings_and_uses_utc(fresh_engine_cache, monkeypatch):
     monkeypatch.setattr(db_session, "create_engine", lambda url, **kw: captured.update(kw))
     db_session.get_engine()
     assert captured["pool_pre_ping"] is True
-    assert captured["connect_args"] == {"options": "-c timezone=UTC"}
+    assert captured["connect_args"] == {"options": "-c timezone=UTC", "connect_timeout": 5}
 
 
 def test_transaction_commits(sqlite_engine):

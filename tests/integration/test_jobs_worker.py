@@ -20,7 +20,7 @@ from app.db.session import get_engine, transaction
 from app.jobs.celery_app import QUEUES, app
 from app.jobs.claims import create_job
 from app.jobs.sweeper import sweep_jobs
-from app.jobs.tasks import heartbeat, publish
+from app.jobs.tasks import publish
 from tests.support.jobs_app import HANG_FIRST, HOLD, KIND, QUICK
 
 ROOT = Path(__file__).parents[2]
@@ -146,8 +146,7 @@ def test_one_conversation_never_runs_two_jobs_at_once(worker):
 
 
 def test_worker_records_its_heartbeat(worker):
-    sql("DELETE FROM heartbeats WHERE component = 'worker'")
-    heartbeat.apply_async(queue="labels")
+    # Recorded by the worker's own timer at start, then every 30 s.
     wait_until(lambda: sql("SELECT count(*) FROM heartbeats WHERE component = 'worker'").scalar())
     instance = sql("SELECT instance FROM heartbeats WHERE component = 'worker'").scalar()
     assert instance.startswith("test-") and instance.endswith("@localhost")
