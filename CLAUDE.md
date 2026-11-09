@@ -2,7 +2,7 @@
 
 A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, Singlish, or English using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap stops all automated replies when reached.
 
-**Stage:** S0 (repository bootstrap) and S1 (database schema) are done. Next: plan stage **S2** (test fakes and harness), with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
+**Stage:** S0 (repository bootstrap), S1 (database schema), and S2 (test fakes) are done. Next: plan stage **S3** (job system), with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
 
 ## Read first
 

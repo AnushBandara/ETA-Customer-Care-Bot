@@ -175,6 +175,29 @@ A log of all work on this project, oldest first. Add a new entry after every tas
   - **S7:** add a test that every seeded term equals `normalize(term)`. The seed uses a frozen copy of the NFC, zero-width, and casefold steps.
 - **Files:** `app/db/`, `migrations/`, `alembic.ini`, `tests/unit/test_db_session.py`, `tests/unit/test_db_models.py`, `tests/unit/test_seed_migration.py`, `tests/integration/conftest.py`, `tests/integration/test_db_session.py`, `tests/integration/test_schema.py`, `pyproject.toml`, `Dockerfile`, `.dockerignore`, `Makefile`, `Docs/technical-design.md` (v1.2), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
 
+### 13. B1: temporary Page for UAT
+
+- **Asked (2026-11-09):** "for B1, we will use a temporary facebook page for UAT and finally when it is done we can setup the correct page. do we need to review the app for the UAT?"
+- **Answered:** no App Review for UAT. In development mode the app works on the temporary Page for people with an app role (testers must accept the invite). Others get no reply. Review is per app, needed only before the real Page goes live (S20). Start it during UAT, because it needs business verification and a screen recording, which can use the temporary Page. B3 confirms this on the real platform.
+- **Changed:** nothing. This matches plan B1.2 and B1.4.
+
+### 14. Stage S2: test fakes and harness
+
+- **Asked (2026-11-09):** "lets start S2". No questions were needed.
+- **Built (branch `stage/s2-fakes`, tag `stage-2`):**
+  - `tests/fakes/common.py`: call log, scripted responses (`path` filter, `delay`, `timeout`, `status`, `body`), and control routes `/_script`, `/_calls`, `/_reset`.
+  - `tests/fakes/meta.py`: Send API, profile `first_name`, custom labels (list, create, assign, remove), Messenger profile. Graph error shortcut (`code`, `subcode`). `/_config` (echo URL, profiles, existing labels) and `/_state`. Optional signed echo with the send's `metadata`.
+  - `tests/fakes/gateway.py`: OpenAI-shaped chat completions with scripted `{language, choice, suitability}`, usage, optional `usage.cost`, malformed output, timeout, 402 budget error, 5xx. Default answer is `HANDOFF`.
+  - `tests/fakes/telegram.py`: `sendMessage`, with scripted errors such as 429 with `retry_after`.
+  - `tests/support/webhook.py`: builders for text, quick reply, postback (with or without mid), attachment (with or without text), referral, bot echo, staff echo; `event`, `sign`, `signed`. Test page, app, and secret constants.
+  - `tests/support/servers.py`: `serve(app)` runs any app on a free port in a uvicorn thread. `FakeServer` handle and fixtures `fake_meta`, `fake_gateway`, `fake_telegram` (one server per session, reset per test), loaded with `pytest_plugins`.
+  - `docker-compose.test.yml`: the fakes as optional services (profile `fakes`, ports 55081–55083) for S18. Checked by hand: they start healthy and answer, and `make test-up` still starts only PostgreSQL and Redis.
+- **Tests:** 128 in total (29 for S2), 100% coverage of `app/`. `make ci` passes.
+- **Code review:** 10 findings. Fixed 9: echo only for text sends, unique mids across resets, async control routes, script status rules, 400 for non-object bodies, `ts=0`, `serve()` cleanup, `pytest_plugins`. Not changed: moving the fake tests to `tests/integration`, because the plan puts them in `tests/unit/test_fakes.py` and they need only localhost.
+- **Assumptions to check in B3 and S21 (already listed in design §24):** the Gateway's cost field name (`usage.cost` in the fake), and the staff echo `app_id` (`263902037430900` in the builders).
+- **Notes for later stages:** S5 should put `TEST_PAGE_ID`, `TEST_APP_ID`, and `TEST_APP_SECRET` from `tests/support/webhook.py` into the test settings. The fake Meta accepts JSON bodies only, so S10's label calls should send JSON.
+- **Files:** `tests/fakes/`, `tests/support/`, `tests/conftest.py`, `tests/unit/test_fakes.py`, `docker-compose.test.yml`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -185,12 +208,12 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Technical design | 1.2 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 and S1 done (tags `stage-0`, `stage-1`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0, S1, S2 done (tags `stage-0` to `stage-2`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S2: test fakes and harness.** Claude starts with the plan's §0.2 prompt. S3, S6, S7, and S13 are also unblocked now.
-2. **B1 [HUMAN]: accounts and host setup.** Start now if not started. Meta App Review (B1.4) can take weeks.
-3. Then S3 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+1. **S3: job system.** Claude starts with the plan's §0.2 prompt. S6, S7, and S13 are also unblocked.
+2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
+3. Then S4 onward in order. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

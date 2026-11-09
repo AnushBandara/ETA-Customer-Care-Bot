@@ -18,7 +18,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | --- | --- | --- | --- | --- |
 | S0 | Repository bootstrap | S | none | done |
 | S1 | Database schema | M | S0 | done |
-| S2 | Test fakes and harness | M | S1 | todo |
+| S2 | Test fakes and harness | M | S1 | done |
 | S3 | Job system | M | S1 | todo |
 | S4 | Handoff core and label state | S | S1, S3 | todo |
 | S5 | Webhook intake | M | S2, S3, S4 | todo |
