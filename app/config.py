@@ -38,13 +38,15 @@ def with_password(url: str, password: SecretStr | None) -> str:
     if parts.password:
         return url
     userinfo, _, hostport = parts.netloc.rpartition("@")
+    user = userinfo.partition(":")[0]  # drops an empty password, as in "eta:@db"
     secret = quote(password.get_secret_value(), safe="")
-    return urlunsplit(parts._replace(netloc=f"{userinfo}:{secret}@{hostport}"))
+    return urlunsplit(parts._replace(netloc=f"{user}:{secret}@{hostport}"))
 
 
 class Settings(BaseSettings):
-    # Settings never read a .env file. Compose passes it with env_file. Local runs use
-    # `uv run --env-file .env`. Tests therefore never pick up real tokens by accident.
+    # Settings never read a .env file. Compose passes it to containers with env_file, and the
+    # data services are reachable only inside Docker. Tests set their own values in
+    # tests/conftest.py, so they never pick up real tokens by accident.
     model_config = SettingsConfigDict(
         secrets_dir=SECRETS_DIR if os.path.isdir(SECRETS_DIR) else None,
         extra="ignore",

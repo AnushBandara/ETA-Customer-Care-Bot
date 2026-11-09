@@ -117,19 +117,27 @@ services:
     volumes: [pgdata:/var/lib/postgresql/data]
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U eta -d eta"]
+      # TCP: the first-start init server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eta -d eta"]
       interval: 5s
       retries: 20
 
   redis:
     image: redis:7
     restart: unless-stopped
-    command: ["sh", "-c", "redis-server --appendonly yes --appendfsync everysec --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    # Through the image entrypoint, so Redis drops root. Password on stdin, not in process args.
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - --appendonly yes --appendfsync everysec <<EOF
+        requirepass $$(cat /run/secrets/redis_password)
+        EOF
     secrets: [redis_password]
     volumes: [redisdata:/data]
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis_password)\" ping | grep PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep PONG"]
       interval: 5s
       retries: 20
 
@@ -1643,6 +1651,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Two app processes | The webhook and dashboard are separate FastAPI apps, so the public path cannot reach dashboard routes. |
 | New handoff reasons | `STAFF_TAKEOVER` (staff echo) and `SEND_FAILED` (definite non-retryable send error). |
 | Debounce | 1.5 s coalescing window for rapid fragments. |
+| S0 build fixes (v1.1) | Redis starts through the image entrypoint, so it runs as user `redis`, not root. Its password goes in on stdin, not in process arguments. The PostgreSQL health check uses TCP, because the first-start init server listens on the socket only. The image uses `python:3.12-slim-trixie`, so `pg_dump` 17 can dump the PostgreSQL 16 server. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |

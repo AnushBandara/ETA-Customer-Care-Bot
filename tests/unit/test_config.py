@@ -130,6 +130,8 @@ def test_secrets_never_shown(env):
         ("redis://redis:6379/0", SecretStr("x"), "redis://:x@redis:6379/0"),
         ("postgresql://eta@db/eta", SecretStr("x"), "postgresql://eta:x@db/eta"),
         ("postgresql://eta:old@db/eta", SecretStr("new"), "postgresql://eta:old@db/eta"),
+        ("postgresql://eta:@db/eta", SecretStr("x"), "postgresql://eta:x@db/eta"),
+        ("redis://:@redis/0", SecretStr("x"), "redis://:x@redis/0"),
     ],
 )
 def test_with_password(url, password, expected):

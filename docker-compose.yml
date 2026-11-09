@@ -21,12 +21,20 @@ services:
   redis:
     image: redis:7
     restart: unless-stopped
-    command: ["sh", "-c", "redis-server --appendonly yes --appendfsync everysec --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    # Through the image entrypoint, so Redis drops root and runs as user redis. The password
+    # goes in on stdin (redis-server -), so it never shows in process arguments.
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - --appendonly yes --appendfsync everysec <<EOF
+        requirepass $$(cat /run/secrets/redis_password)
+        EOF
     secrets: [redis_password]
     volumes: [redisdata:/data]
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis_password)\" --no-auth-warning ping | grep PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep PONG"]
       interval: 5s
       retries: 20
 

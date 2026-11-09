@@ -7,8 +7,11 @@ mkdir -p secrets
 for name in pg_password redis_password; do
   file="secrets/$name.txt"
   if [ ! -s "$file" ]; then
+    # A separate assignment, so set -e stops the script if openssl fails.
+    value="$(openssl rand -hex 24)"
+    [ -n "$value" ] || { echo "openssl produced no password" >&2; exit 1; }
     # Hex is safe inside database and Redis URLs. No trailing newline.
-    printf '%s' "$(openssl rand -hex 24)" > "$file"
+    printf '%s' "$value" > "$file"
     echo "created $file"
   fi
 done

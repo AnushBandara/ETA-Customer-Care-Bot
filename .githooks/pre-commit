@@ -1,4 +1,6 @@
 #!/bin/sh
 # Lint and unit tests before every commit. Enable once per clone:
 #   git config core.hooksPath .githooks
+# Checks the working tree, not only the staged files. Commit whole tasks, not partial adds.
+# make ci at the stage gate is the full check.
 exec make check

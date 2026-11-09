@@ -48,8 +48,7 @@ image:
 # Local CI: clean test stack, lint, image, all tests with coverage. Always tears down.
 ci:
 	$(MAKE) test-down
-	$(MAKE) test-up
 	status=0; \
-	$(MAKE) lint image && $(UV) pytest -q --cov --cov-report=term || status=$$?; \
+	$(MAKE) test-up && $(MAKE) lint image && $(UV) pytest -q --cov --cov-report=term || status=$$?; \
 	$(MAKE) test-down; \
 	exit $$status

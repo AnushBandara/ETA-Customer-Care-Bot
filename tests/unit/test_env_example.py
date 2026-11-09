@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 
@@ -29,4 +30,4 @@ def test_env_example_has_no_secret_values():
         if SecretStr in getattr(field.annotation, "__args__", ()) and name.upper() in example:
             assert example[name.upper()] == "", f"{name.upper()} must be empty in .env.example"
     for url in (example["DATABASE_URL"], example["REDIS_URL"]):
-        assert ":@" not in url and url.count(":") == 2, f"no password in {url}"
+        assert urlsplit(url).password is None, f"no password in {url}"

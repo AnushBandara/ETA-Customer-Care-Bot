@@ -3,17 +3,34 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).parents[2] / "scripts" / "dev-secrets.sh"
 NAMES = ("pg_password", "redis_password")
 
 
-def run(root: Path) -> str:
+def run(root: Path, env: dict[str, str] | None = None) -> str:
     return subprocess.run(
         ["bash", str(root / "scripts" / "dev-secrets.sh")],
         check=True,
         capture_output=True,
         text=True,
+        env=env,
     ).stdout
+
+
+def test_openssl_failure_writes_nothing(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(SCRIPT, tmp_path / "scripts")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "openssl").write_text("#!/bin/sh\nexit 1\n")
+    (fake_bin / "openssl").chmod(0o755)
+
+    env = {"PATH": f"{fake_bin}:/usr/bin:/bin"}
+    with pytest.raises(subprocess.CalledProcessError):
+        run(tmp_path, env)
+    assert not (tmp_path / "secrets" / "pg_password.txt").exists()
 
 
 def test_creates_private_hex_passwords_once(tmp_path):
