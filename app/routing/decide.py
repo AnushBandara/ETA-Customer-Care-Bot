@@ -156,9 +156,8 @@ class Turn:
         target = next((b["target_key"] for b in buttons or [] if b["button_id"] == button_id), None)
         if target is None:
             return self.handoff("NO_MATCH")  # unknown or stale (BTN-01)
+        # Targets always exist: the editor checks them and messages are never deleted.
         message_id = self.session.scalar(select(Message.id).where(Message.key == target))
-        if message_id is None:
-            return self.handoff("NO_MATCH")
         return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
 
     def select(self, path: str, message_id: int) -> str:

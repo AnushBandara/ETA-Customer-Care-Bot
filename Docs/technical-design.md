@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.7 draft · **Date** 9 November 2026  
+**Version** 1.8 draft · **Date** 9 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -905,12 +905,14 @@ handle_decide(job):
   BEGIN
     lock conversation (else retry_later)
     event = job.ref; conv = conversation
-    IF event.revision < conv.revision          -> decision 'superseded'; done  (a newer turn has its own job)
+    IF event.revision < conv.revision          -> done, no decision row  (a newer turn has its own job)
+    IF payload is MENU:LANG:<code>             -> store the language (reason menu); done  (no gate: it sends nothing)
     IF conv.ownership = 'human'                -> done (no decision; staff own it)
     IF event.meta_ts <= conv.bot_resume_after  -> done
     IF event.kind = attachment OR conv.pending_attachment
                                                -> handoff(IMAGE|VOICE|UNSUPPORTED_ATTACHMENT); done
-    IF active blockers                         -> handoff(BUDGET_PAUSED|MANUAL_PAUSE); done
+    IF active blockers                         -> handoff(BUDGET_PAUSED for NO_CAP, BUDGET, LEDGER_DRIFT;
+                                                          MANUAL_PAUSE for the others); done
     IF now() - event.meta_ts > reply_deadline  -> handoff(STALE_MESSAGE); done
     result = rules(event, conv)                -- 9.2 to 9.5
     IF result.handoff                          -> handoff(result.reason); done
@@ -959,10 +961,10 @@ The export contains U+200B inside Sinhala words, so removing zero-width characte
 ### 9.3 Rule order
 
 1. **Payload.** For `quick_reply` and `postback` events, look up the payload:
-   - `BTN:<id>` resolves through `button_payloads`, or hands off if unknown or disabled [BTN-01].
+   - `BTN:<id>` finds the owning enabled message through `button_payloads`, then the button's `target_key` in that message's current version. Unknown or stale: `NO_MATCH`. Target disabled: `MESSAGE_DISABLED` [BTN-01].
    - `MENU:HUMAN` hands off with `HUMAN_REQUESTED`.
    - `MENU:LANG:<code>` sets `conversation.language` with reason `menu` and sends nothing [LANG-03].
-   - `GET_STARTED` resolves to the message configured in settings as the start message, if any.
+   - `GET_STARTED` resolves to the message whose key is in the `start_message_key` setting. Not set: `NO_MATCH`. Disabled: `MESSAGE_DISABLED`.
 2. **Sensitive terms.** If the normalized text contains any `sensitive_terms` entry (whole-word match), hand off with `SENSITIVE_TOPIC`. Explicit requests for a person (“manusayek”, “human”, “කෙනෙක්”, and so on) are seeded as terms with topic `human` and map to `HUMAN_REQUESTED` [§4.1 step 4].
 3. **Exact trigger.** Look up `message_triggers` by normalized phrase. If a trigger has `after_message_id`, it matches only when `conv.last_bot_message_id = after_message_id` and the last bot send is within `window_min`. Language-specific triggers match only that language. If more than one message matches, hand off with `NO_MATCH`. The editor prevents this, but the runtime is defensive anyway.
 4. **Affirmation without a context trigger.** If the text is a bare affirmation (§9.4) and no context trigger matched, hand off with `NO_MATCH`. A bare “ok” never goes to the model [LANG-02].
@@ -1682,6 +1684,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S5 webhook changes (v1.5) | Each event takes the conversation lock (waiting, 5 s `lock_timeout`), so a new event commits under the same lock as handler invalidations (§12.2). "Late" compares with `last_inbound_at`, not with any stored event, so echoes never make a customer message late. `last_referral` keeps the newest referral by Meta time. The body limit is 1 MB, not 256 KB, because Meta resends a rejected batch unchanged. Only temporary database problems return 503; an event that cannot be saved is logged and skipped, so one bad event cannot make Meta retry the batch until it disables the webhook. A referral on a message with nothing to answer becomes a `referral` event. A non-numeric `debounce_ms` falls back to 1500. |
 | S6 message changes (v1.6) | `normalize()` (plan S7.1) was built in S6, because trigger phrases are stored normalized. Validation runs against a `Catalog` (keys, enabled triggers and button IDs, link domains) instead of the plan's `enabled_messages` argument, and covers the extra rules in §11.1. Names keep Sinhala zero-width joiners and need a letter (§11.3, NAME-02 v2.2). `render` raises `NoVariant` for a missing language and returns Meta quick replies. The YAML import takes `--user <email>` (the version author), adds `link_domains`, creates new messages disabled, saves a version only when content changed, and never changes status. |
 | S7 text tools (v1.7) | Word lists: `app/routing/data/singlish.txt` (521 tokens, curated from frequent export tokens with names removed, needs fluent review) and `english.txt` (wordfreq top 5,000 minus Singlish). Language: the Sinhala share ignores product terms and counts vowel signs; English needs two English tokens (§9.4); product terms add `apk`, `download`, `install`, `login`, `password`, `messenger`, `whatsapp`, `facebook`. `resolve(detection, conversation)` reads the menu choice from `conversation.language_reason`. Redaction: NFC first; the general phone pattern was narrowed to `+` numbers, because it replaced dates and amounts the model needs (§10.3); sentence punctuation after a link stays; names never match inside a placeholder. Sensitive terms are checked with non-`human` topics first. `.gitignore` now anchors `/Data/`, because git ignores case on macOS and Windows and `Data/` also matched `app/routing/data/`. |
+| S8 rules routing (v1.8) | Phase A writes no decision row for a superseded fragment, a human-owned turn, a turn before resume, or a language menu tap (the schema's `superseded` status is used by phase C only). A language menu tap is stored before the gates, so it never opens a handoff. `button_payloads.message_id` is the message that owns the button; decide reads the target from that message's current version. A tapped label never changes the remembered language; with no known language, its language is used for that reply only (reason `button`), because Meta shows Get Started in the user's Facebook language. Context-trigger windows count from the customer's message time, and a bot message sent after the customer wrote is not context. Numeric settings that are missing or not numbers fall back to their defaults. Until S12, a turn that needs the model hands off with `NO_MATCH`. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |
