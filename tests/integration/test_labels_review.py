@@ -358,3 +358,13 @@ def test_other_messages_set_no_link_label(meta, mapped, catalog):
     say("plain please")
     assert outbound().status == "sent"
     assert label("LINK_SENT") is None
+
+
+def test_reconcile_skips_a_job_that_already_exists(meta, mapped, catalog, monkeypatch):
+    say("nothing matches this")
+    sql("UPDATE jobs SET status = 'failed' WHERE kind = 'label_sync'")
+    from app.handoff import labels as labels_module
+
+    monkeypatch.setattr(labels_module, "create_job", lambda *args: None)  # a same-second rerun
+    assert reconcile_labels() == 1
+    assert sql("SELECT count(*) FROM jobs WHERE kind = 'label_sync'").scalar() == 1

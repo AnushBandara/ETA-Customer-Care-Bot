@@ -52,6 +52,7 @@ def test_profile_and_label_requests(client):
 
     client.get_first_name("p1")
     client.list_labels()
+    client.list_labels("cursor1")
     client.create_label("Human Needed")
     client.add_label("L1", "p1")
     client.remove_label("L1", "p1")
@@ -59,7 +60,9 @@ def test_profile_and_label_requests(client):
 
     assert profile.calls.last.request.url.params["fields"] == "first_name"
     assert profile.calls.last.request.extensions["timeout"]["read"] == PROFILE_TIMEOUT
-    assert labels.calls.last.request.url.params["fields"] == "page_label_name"
+    assert labels.calls[0].request.url.params["fields"] == "page_label_name"
+    assert "after" not in labels.calls[0].request.url.params
+    assert labels.calls[1].request.url.params["after"] == "cursor1"
     assert create.calls.last.request.content == b'{"page_label_name":"Human Needed"}'
     assert add.calls.last.request.content == b'{"user":"p1"}'
     assert remove.calls.last.request.url.params["user"] == "p1"

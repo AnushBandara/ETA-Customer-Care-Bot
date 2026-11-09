@@ -162,3 +162,30 @@ def test_bad_graph_answers_are_sync_errors(response):
 
     with pytest.raises(labels_tool.SyncError):
         labels_tool._call(call)
+
+
+class RaisingGraph:
+    def add_label(self, *args):
+        raise httpx.ConnectError("down")
+
+    remove_label = set_messenger_profile = add_label
+
+
+def test_label_call_errors_become_outcomes(monkeypatch):
+    monkeypatch.setattr(meta_graph, "graph", lambda: RaisingGraph())
+    assert isinstance(labels._apply("L1", "p1", True), httpx.ConnectError)
+    assert isinstance(labels._apply("L1", "p1", False), httpx.ConnectError)
+
+
+def test_profile_push_network_error(monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def tx():
+        yield None
+
+    monkeypatch.setattr(meta_graph, "graph", lambda: RaisingGraph())
+    monkeypatch.setattr(messenger_profile, "transaction", tx)
+    monkeypatch.setattr(messenger_profile, "get_setting", lambda *args: None)
+    with pytest.raises(messenger_profile.ProfileError, match="connect"):
+        messenger_profile.push()
