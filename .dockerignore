@@ -4,4 +4,6 @@
 !uv.lock
 !.python-version
 !app/
+!alembic.ini
+!migrations/
 **/__pycache__
