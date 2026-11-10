@@ -51,7 +51,7 @@ testpaths = ["tests"]
 addopts = "--strict-markers --import-mode=importlib"
 
 [tool.coverage.run]
-source = ["app"]
+source = ["app", "eval"]
 branch = true
 
 [tool.coverage.report]
