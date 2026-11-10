@@ -481,20 +481,41 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 28. Stage S16: ops tooling
+
+- **Asked (2026-11-10):** "starst s16". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s16-ops-tooling`, tag `stage-16`):**
+  - **Backups** (`app/ops/backup.py`): the nightly `backup_database` task (02:00 Colombo) pipes `pg_dump` into `age`, so no plain dump touches the disk. The password never appears in process arguments. A good backup writes the `backup` heartbeat and rotates (14 daily, 8 weekly). `python -m app.ops.backup` makes one by hand (`-manual`); upgrades make `-pre-upgrade` ones; labelled backups are never rotated out.
+  - **Restore** (`app/tools/restore.py`): `load` restores a backup in one transaction (empties the schemas, decrypts, restores; any error leaves the database unchanged). `mark` opens `RESTORED` and turns in-flight sends into uncertain ones, which staff then check.
+  - **Purge and deletion** (`app/ops/purge.py`): the nightly `purge_expired` task (04:00 Colombo) removes expired sessions and old login attempts, and nulls old customer text only once the owner sets `retention_days_text`. **Delete customer data** on the conversation page (admins, with a confirm box, audited) nulls the name, texts, reply texts, referral details, staff evidence, and review notes, and keeps all counts.
+  - **Health and release:** `GET /healthz` on the dashboard; `python -m app.ops.smoke`; `make release`; `scripts/upgrade.sh` and `scripts/upgrade.ps1` (back up, switch tag, rebuild, smoke check, roll back on failure).
+  - **`Docs/runbook.md`** for the operator: daily checks, host settings for Windows and macOS, install, backups and a quarterly test restore, restore, upgrade, after a power cut, every alert, and changing each secret.
+- **Tests:** 1,539 in total, 100% coverage of `app/`. The drill runs the real `pg_dump`, `age`, and `pg_restore` in the app image: back up, decrypt with a test key, restore into a fresh database twice (the second over a leftover table, which disappears), then `mark` blocks automation. Purge and retention, delete customer data (roles, confirm, counts kept, audit), restore `mark`, `/healthz` states, backup pipe and failures with stand-in programs, rotation, smoke, and `upgrade.sh` in six cases with stand-in git and docker.
+- **Checked by hand on this Mac:** the runbook's own commands on the dev stack: create a backup key, back up, test restore into a scratch database, then a full restore (stop, load, migrate, mark, start). A row added after the backup was gone, `RESTORED` blocked automation, and the smoke check passed. `upgrade.sh` refused an unknown tag and stopped at the backup step when no key was set. `upgrade.ps1` was checked in a PowerShell container with stand-ins (failed backup, success, rollback). Afterwards the dev database was back to its earlier state (only `NO_CAP`), and the drill key and backup were deleted.
+- **Found by the drill:** the image's `pg_restore` 17 sends a setting the PostgreSQL 16 server rejects. `restore load` works around it. Moving the server to 17 is in `futurework.md` for you to decide.
+- **Code review:** 10 findings. Fixed 9: PowerShell treated a failed step that printed text as a success; a failed rollback in `upgrade.sh` ended without its message; a rollback could never start after a new migration (now it skips `migrate`, and `/healthz` accepts a newer schema); a deleted name came back through the profile refresh; restoring an older backup left newer tables behind; `/healthz` gave a 500 before the first migration; the nightly backup rotated out the pre-upgrade backup; staff evidence and review notes survived deletion; one slow smoke check starved the next. The tenth (PostgreSQL 17 client against a 16 server) is a decision for you, see above.
+- **Also fixed while testing:** SQLAlchemy's `URL.set(password=None)` keeps the password, so `pg_dump` would have shown it in the process list. A new URL is built instead.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.16):** see the S16 row there.
+- **Notes for later stages:** S18 mounts `./backups` on the worker that runs `backup_database`, and runs the full stack's smoke check. Until then, one-off ops commands run in the `migrate` container.
+- **Files:** `app/ops/` (backup, purge, smoke), `app/tools/restore.py`, `app/dashboard/{main,conversations}.py`, `app/dashboard/templates/conversation.html`, `app/jobs/celery_app.py`, `app/config.py`, `docker-compose.yml`, `.env.example`, `Makefile`, `scripts/upgrade.sh`, `scripts/upgrade.ps1`, `Docs/runbook.md`, `tests/unit/test_ops.py`, `tests/unit/test_upgrade_script.py`, `tests/integration/test_ops.py`, `tests/support/rows.py`, `tests/integration/{test_alerts,test_dashboard,test_screens}.py`, `tests/unit/test_jobs.py`, `Docs/technical-design.md` (v1.16), `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.15 draft | `Docs/technical-design.md` |
+| Technical design | 1.16 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S15 done (tags `stage-0` to `stage-15`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S16 done (tags `stage-0` to `stage-16`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S16: ops tooling** (backups with a `backup` heartbeat, restore, runbook), then S17 onward. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. For Telegram alerts, put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. B2 (message drafts) can start now.
+1. **S17: evaluation tooling**, then S18 (full stack and hardening). Decide on the PostgreSQL version (`futurework.md`) before go-live. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S17 onward in order. B3 (Meta feasibility) can start once B1 is done.
+3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.

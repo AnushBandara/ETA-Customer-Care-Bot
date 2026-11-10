@@ -19,6 +19,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Live USD cap, evaluation cap, and the admin who monitors and resumes | The system stays blocked (`NO_CAP`) until a cap is set. | BUD-01, requirements §12 | 2026-11-09 |
 | Pilot model choice (Jev or a cheaper challenger) and final quality thresholds | Decided after evaluation in step 4. | RPL-04, EVAL-03 | 2026-11-09 |
 | Staff coverage hours and the outage procedure | Not set. | Requirements §12 | 2026-11-09 |
+| PostgreSQL version: move the server to 17, or pin a 16 client in the image | Server 16 with the image's 17 client. Restores work through `restore load`, which drops the one setting 16 rejects. Moving to 17 (before go-live, while there is no data) would allow a plain `pg_restore`. | S16 code review | 2026-11-10 |
 
 ## Do later
 

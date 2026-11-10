@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.15 draft · **Date** 10 November 2026  
+**Version** 1.16 draft · **Date** 10 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1447,7 +1447,7 @@ Decide and the send gate also stop, with `BUDGET_PAUSED`, while settled spend pl
 | Spend and controls | `GET /spend`, `POST /spend/cap`, `POST /spend/reconcile`, `POST /automation/pause`, `POST /automation/resume`, `POST /blockers/{id}/resolve` | view all, change admin |
 | Settings | `GET /settings`, `POST /settings/...` for sensitive terms, link domains, review mode, thresholds, label mapping, and Messenger profile push | admin |
 | Users | `GET /users`, `POST /users`, `POST /users/{id}` | admin |
-| Health | `GET /healthz` (JSON, local only) | none (Caddy blocks it from the LAN) |
+| Health | `GET /healthz` (JSON, local only): database reachable and schema state | none (Caddy blocks it from the LAN) |
 
 The queue and review pages refresh every 10 s with `hx-trigger="every 10s"` on the list partial.
 
@@ -1528,7 +1528,7 @@ The dashboard shows the same alerts as a banner.
 | Model privacy | Redaction (§10.3). Closed-choice output. No customer identifiers in tags. Separate live and eval keys. BYOK off [BUD-07]. |
 | Media | Attachment type only. URLs are never fetched, stored, logged, or sent to a model [§9]. |
 | Logs | Scrubbing processor (§17.1). |
-| Data deletion | Admin action **Delete customer data** on a conversation: nulls `events.text`, `conversations.first_name`, referral details, and `rendered_text`, and keeps counts and IDs. Retention purge applies the same nulling after `retention_days_text`. |
+| Data deletion | Admin action **Delete customer data** on a conversation: nulls `events.text`, `conversations.first_name`, referral details (keeping the ad id and time), `rendered_text`, staff-written milestone evidence, and review notes, and keeps counts and IDs. The name counts as just looked up, so it is not fetched straight back. Retention purge applies the same nulling after `retention_days_text`. |
 | Credential rotation | Runbook (§19.4) for the Page token, app secret, verify token, Gateway keys, Telegram token, database and Redis passwords, and tunnel credentials [DEP-01]. |
 
 ---
@@ -1577,14 +1577,14 @@ Test and production use different Meta apps or Pages, keys, and `.env` files [MS
 pg_dump -Fc "$DATABASE_URL" | age -r "$BACKUP_AGE_RECIPIENT" > /backups/eta-$(date -u +%Y%m%dT%H%MZ).dump.age
 ```
 
-- It keeps 14 daily and 8 weekly backups, and records success for the `backup_failed` alert.
+- It keeps 14 daily and 8 weekly backups, and records success for the `backup_failed` alert. Backups made by hand or before an upgrade carry a label in their name and are never rotated out.
 - The host copies `./backups` to an external drive weekly. The files are encrypted.
 - Redis is not backed up [REL-02].
 
 Restore procedure, which must also be tested in an isolated copy [REL-02]:
 
 1. Stop app services.
-2. Decrypt the backup with the offline private key, then `pg_restore --clean`.
+2. Run `python -m app.tools.restore load <backup> --key <private key>`. In one transaction, it empties the schemas, decrypts the backup, and restores it. Any error leaves the database unchanged.
 3. Run migrations.
 4. Run `python -m app.tools.restore mark`, which inserts the `RESTORED` blocker and marks `dispatching` and `uncertain` outbound messages for review.
 5. Start services.
@@ -1592,7 +1592,7 @@ Restore procedure, which must also be tested in an isolated copy [REL-02]:
 
 ### 19.4 Upgrades and rotation
 
-**Upgrade.** Pull the new version, run `docker compose build`, and run `docker compose up -d`. The `migrate` service runs first. Migrations must stay backward compatible for one release, so that workers on the old code can finish their tasks.
+**Upgrade.** `scripts/upgrade.sh` (macOS) or `scripts/upgrade.ps1` (Windows) takes a labelled backup, checks out the release tag, runs `docker compose up -d --build --wait` (the `migrate` service runs first), and runs the smoke check. If the check fails, it checks out the previous version and starts every service except `migrate`. Migrations must stay backward compatible for one release, so that workers on the old code can finish their tasks and a rollback runs on the newer schema. Operator steps are in `Docs/runbook.md`.
 
 **Rotation.** Update the secret, then run `docker compose up -d` to restart the services that use it.
 
@@ -1713,6 +1713,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S13 dashboard foundation (v1.13) | The login form has no session yet, so instead of a CSRF token it refuses a POST whose `Origin` is another site. The login rate limit takes an advisory lock per email and per IP, so parallel guesses are counted one after another, and it locks the user row, so a password reset running at the same time wins. The session row keeps one expiry: it slides to `min(now + 12 h, created + 7 d)` and is written only when it moves by a minute or more. The cookie has `Max-Age` 7 days. Passwords are 12 to 1,024 characters; an old Argon2 hash is upgraded at sign-in. Account changes are audited, and the last active admin cannot be demoted or deactivated (admin rows are locked by id first, so two admins changing each other cannot deadlock). `create-admin` asks for a missing email or name. HTMX 2.0.4 is vendored with its SHA-256 checked by a test; `htmx-config` turns off inline indicator styles and eval, so the CSP needs no `unsafe-inline`. Caddy pins `caddy:2.10`, removes the `Server` header, answers `/healthz` with 404, and publishes `${LAN_IP:-127.0.0.1}` and loopback, so an unset `LAN_IP` (development) never binds every interface. The dashboard has no published port. Until S14, `/` is a plain signed-in page. |
 | S14 dashboard screens (v1.14) | Extra routes: `POST /messages/{id}/validate` (live checks, HTMX), `GET /messages/{id}/versions/{n}` (diff with the version before), and one `POST /settings/<section>` per settings form; `/settings/review` is also posted from the Spend page. Claim takes only an unclaimed case (or your own); a claim, resolve, or return on a case that changed meanwhile answers 409 instead of acting. Refresh name clears `first_name_at`, so the profile job asks Meta again; a failed lookup still keeps the stored name. Removing a link domain is refused only if a current message has a link no other allowed domain covers. Overview filters (language, first ad, outcome) select conversations, and every metric counts within them; outcome is "got an automated reply" or "handed to staff" in the period. The health strip shows the oldest overdue reply job, and the last backup from a `backup` heartbeat that S16 records. Model attempts store the admission time as `dispatched_at` (BUD-03 dispatch time), which feeds spend by day. Money below $1 shows six decimals. The editor offers three blank button and trigger rows. `app/tools/demo.py` seeds and clears made-up data (development only). |
 | S15 logging, alerts, watchdog (v1.15) | Logs: every process routes standard `logging` through structlog's JSON formatter (`app/logging.py`), set up in each app's lifespan and in Celery's `setup_logging` signal. The scrub drops the §17.1 keys at any depth, redacts tokens, long opaque strings (not UUIDs), phone numbers and PSIDs (9 to 20 digits, also as numbers), and PostgreSQL `DETAIL:` lines; the engine uses `hide_parameters`; SQLAlchemy is set to `WARNING` too, because it echoes SQL whenever its logger allows INFO. Alerts: `evaluate_alerts` runs every 60 s on `maintenance`; each rule runs in its own transaction with its `alerts` row locked, so the watchdog and beat never double-notify. A rule that never fired writes no row. A resolved notice is sent only if the firing one was delivered, and is retried until it goes through (a resolved row with `last_notified_at` set owes one). Without Telegram configured (development), nothing is sent and nothing is retried. `webhook_silent` counts silence from the later of the newest event and the start of today's active hours (an end before the start runs past midnight; equal times mean all day). `send_failures` dates a send by `dispatched_at`, else `authorized_at`. Heartbeat rules fire when no row exists. Watchdog: also writes a `dashboard` heartbeat, evaluates `queue_stuck`, waits 60 s before its first check, and keeps database-down state in memory (alert after two failed checks, every 30 min, resolved notice only if staff were told). `TELEGRAM_BASE_URL` lets tests use the fake Telegram. Known gap: worker heartbeat rows are keyed by Celery hostname, so S18 must give each worker service a fixed `hostname`, or a recreated container leaves a stale row that keeps `worker_down` firing. |
+| S16 ops tooling (v1.16) | Backups: `pg_dump -Fc` piped to `age` through `subprocess`, with the password in `PGPASSWORD`, not the arguments; written as `.partial` and renamed on success; 30-minute limit. Rotation keeps the newest per UTC day (14) and per ISO week (8) of unlabelled backups. `python -m app.ops.backup` labels its file `manual` (upgrades use `pre-upgrade`), and labelled files are never rotated. `BACKUP_DIR` (default `/backups`); `./backups` is mounted into `migrate`, which runs the one-off ops commands until S18 adds the worker. Restore: `restore load` replaces `pg_restore --clean`. The image's client is PostgreSQL 17 (to dump the 16 server), and its `pg_restore` writes `SET transaction_timeout`, which the 16 server rejects, so the archive goes through `pg_restore -f -`, that line is dropped, and `psql --single-transaction -v ON_ERROR_STOP=1` runs the rest after emptying both schemas. psql is killed before its COMMIT if decryption or pg_restore fails. `restore mark` moves `dispatching` sends to `uncertain` (code `restored`) and leaves existing uncertain ones as they are; the existing sweep then hands them to staff. Purge: deletes expired sessions and login attempts older than a day; text retention runs only when `retention_days_text` is a whole number of at least 1, by event receive time, decision time, last inbound time, milestone time, and review creation time. `GET /healthz` on the dashboard (no session) answers `current` or `ahead` (a newer release's migration, after a rollback) with 200 and `behind` (including no `alembic_version`) or an unreachable database with 503. Smoke: `python -m app.ops.smoke` in the Compose network checks `/healthz` and the webhook challenge (403), each for up to 60 s; the scripts also check Caddy from the host. `make release` tags `release-<YYYYMMDD>-<n>` after `make ci` on a clean `main`. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
