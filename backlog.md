@@ -437,20 +437,43 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 26. Stage S14: dashboard screens
+
+- **Asked (2026-11-10):** "start s14". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s14-dashboard-screens`, tag `stage-14`):**
+  - **Overview** (`/`): the design §16.4 metrics (new conversations, customer messages and conversations, auto-replies, automation rate, first reply by the bot, handoffs by reason, claim and resolve times, review quality, languages, ads, milestones) with date, language, ad, and outcome filters; the health strip; alert and blocker banners.
+  - **Human queue** (`/queue`, refreshes every 10 s) with reason and owner filters, waiting time, reply window left, claim, resolve, return. **Conversations**: search by reference or name, and a full timeline (customer text, attachments, taps, bot replies with key, version, and text, staff replies, decisions with reasons and language, handoffs, milestones, labels), milestone recording, name refresh, the partial-history note.
+  - **Review queue** (`/reviews`): oldest first, filters by message, language, path, and verdict, earlier turns, verdict buttons with a note, one-action handoff, backlog and oldest age.
+  - **Predefined messages**: list with status, version, last edit, sends, and review counts; editor for three variants, no-name versions, buttons, triggers, description, and flags, with live checks; preview with and without a name; enable, disable, archive; version history with a diff. Reps read only.
+  - **Spend and controls**: the BUD-02 values (confirmed, estimated, pending, available, Gateway total with time), automation state, near-cap warning, blockers with advice and resolve, cap, pause and resume, Gateway total with uncertain calls to release, reconciliation and cap history, calls and cost by day, model, and outcome, review mode.
+  - **Settings** (admins): sensitive terms, link domains, review mode, thresholds, label status with Sync labels, Messenger menu and ice breakers with Push to Meta, start message, active hours. Every change is audited.
+  - `app/tools/demo.py seed|clear` (development only); `claim_handoff`; model attempts record `dispatched_at`.
+- **Tests:** 1,416 in total, 100% coverage of `app/`. One integration test per page for render, main actions, and roles; the message editor round trip (create, error, live check, fix, save, enable, preview, second version and diff, disable, archive); every route needs a session (the test now also sees routes of included routers, which it missed before, `/users` included).
+- **Checked by hand:** rebuilt the dashboard on this Mac, made a temporary admin and demo data with the real tools, and opened all 20 screens and assets through Caddy (`https://localhost`): every one answered 200 with the demo data showing. A claim with the CSRF token worked and one without was refused (403). Then the demo data, the admin, and the demo link domain were removed; the dev database is empty again.
+- **Code review:** 10 findings, all fixed: refresh name did nothing for recent lookups; async routes blocked the event loop on database locks; claim could silently take a colleague's case; stale clicks looked successful; domain removal ignored case and other covering domains; a negative "oldest job" age; Unicode digits caused 500s; one query per review item; the whole settings view built to check a topic; a hardcoded time zone. Also replaced a deprecated SQLAlchemy array call.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.14):** see the S14 row there.
+- **Notes for later stages:**
+  - S15: alert rules read the same tables the health strip shows; `alerts` rows appear as banners on the Overview automatically.
+  - S16: record a `backup` heartbeat after each successful backup, so the Overview shows the last one; purge expired sessions and login attempts.
+  - A shared audit helper now exists in `app/dashboard/common.py`; older modules still have their own copies.
+- **Files:** `app/dashboard/` (overview, queue, conversations, reviews, messages_ui, spend, settings_ui, common, templating, templates, CSS), `app/handoff/handoff.py`, `app/budget/ledger.py`, `app/tools/demo.py`, `tests/integration/test_screens.py`, `tests/integration/test_dashboard.py`, `tests/unit/test_screens.py`, `Docs/technical-design.md` (v1.14), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.13 draft | `Docs/technical-design.md` |
+| Technical design | 1.14 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S13 done (tags `stage-0` to `stage-13`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S14 done (tags `stage-0` to `stage-14`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S14: dashboard screens** (S10 to S13 are done). B2 (message drafts) can start now and can be imported with an admin made by `create-admin`.
+1. **S15: logging, alerts, watchdog**, then S16 onward. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S14 onward in order. B3 (Meta feasibility) can start once B1 is done.
