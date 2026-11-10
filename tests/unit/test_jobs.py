@@ -56,7 +56,11 @@ def test_beat_schedule():
         "refresh_profiles",
         "budget_period_rollover",
         "resolve_stuck_model_turns",
+        "evaluate_alerts",
     }
+    alerts = schedule["evaluate_alerts"]
+    assert alerts["task"] == "app.alerts.evaluate.evaluate_alerts"
+    assert (alerts["schedule"], alerts["options"]["queue"]) == (60.0, "maintenance")
     stuck = schedule["resolve_stuck_model_turns"]
     assert stuck["task"] == "app.routing.decide.resolve_stuck_model_turns"
     assert (stuck["schedule"], stuck["options"]["queue"]) == (60.0, "maintenance")

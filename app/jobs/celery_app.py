@@ -9,7 +9,7 @@ import time
 from celery import Celery, bootsteps
 from celery.beat import PersistentScheduler
 from celery.schedules import crontab
-from celery.signals import worker_process_init
+from celery.signals import setup_logging, worker_process_init
 from kombu import Exchange, Queue
 
 from app.config import get_settings
@@ -35,6 +35,7 @@ app = Celery(
         "app.sending.dispatch",
         "app.sending.profile",
         "app.sending.reconcile",
+        "app.alerts.evaluate",
     ],
 )
 app.conf.update(
@@ -79,6 +80,11 @@ app.conf.update(
             "task": "app.budget.periods.budget_period_rollover",
             "schedule": 300.0,
             "options": {"queue": "maintenance", "expires": 300},
+        },
+        "evaluate_alerts": {
+            "task": "app.alerts.evaluate.evaluate_alerts",
+            "schedule": 60.0,
+            "options": {"queue": "maintenance", "expires": 60},
         },
         "refresh_profiles": {
             "task": "app.sending.profile.refresh_profiles",
@@ -139,6 +145,15 @@ class BeatScheduler(PersistentScheduler):
             return
         self._last_heartbeat = now
         _heartbeat("beat", "beat")
+
+
+@setup_logging.connect
+def _json_logs(**_) -> None:
+    """Workers and beat log JSON through app.logging. Connecting here stops Celery from
+    setting up its own logging (design §17.1)."""
+    from app import logging as app_logging
+
+    app_logging.configure()
 
 
 @worker_process_init.connect

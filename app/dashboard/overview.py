@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import text
 
+from app.alerts.health import STALE
 from app.budget.blockers import active_blockers
 from app.config import get_settings
 from app.dashboard.auth import Rep
@@ -16,7 +17,6 @@ from app.db.session import transaction
 from app.messages.validate import LANGUAGES
 
 DEFAULT_DAYS = 7
-STALE = timedelta(minutes=2)  # a heartbeat older than this is down (design §17.3)
 OUTCOMES = {"": "Any", "automated": "Got an automated reply", "handed_off": "Handed to staff"}
 
 # Conversations that match the filters. Every metric below is limited to them.

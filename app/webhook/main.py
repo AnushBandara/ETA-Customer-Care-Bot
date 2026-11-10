@@ -6,10 +6,12 @@ No Graph API or model calls happen here [REL-03]. Events are committed before th
 import hmac
 import json
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
+from app import logging as app_logging
 from app.config import get_settings
 from app.intake.ingest import ingest_batch
 from app.meta.parse import to_events
@@ -22,7 +24,14 @@ PATH = "/webhooks/meta"
 # low loses events for good; 1 MB still bounds memory (design §24).
 MAX_BODY = 1024 * 1024
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    app_logging.configure()
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 @app.get(PATH)
