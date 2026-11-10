@@ -394,20 +394,41 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 24. Stage S12: model selection
+
+- **Asked (2026-11-10):** "starst s12", then "after you finish s12, start s13". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s12-model-selection`, tag `stage-12`):**
+  - `app/routing/model_client.py`: the Gateway call (strict schema with the candidate keys plus `HANDOFF`, temperature 0, 8 s in total, no retries, one shared client), response parsing (usage, cost in micro-USD rounded up, `invalid` for anything unexpected), versioned system prompt.
+  - `app/routing/context.py`: candidates (enabled, model-available, with text), up to 4 earlier turns (customer text redacted, bot turns as keys, no staff text), dropped from the oldest end to fit the input limit.
+  - `app/routing/acceptance.py`: the §10.4 rules (`judge`, `unsendable`), shared by live and shadow.
+  - `app/routing/decide.py`: phase A admits and records `awaiting_model`; phase B calls with no lock; phase C settles, then acts under the lock (superseded, cancelled, paused, rejected, or queued). Recovery never calls twice. `resolve_stuck_model_turns` beat task.
+  - `app/routing/shadow.py`: shadow mode hands off `NO_MATCH`, then a maintenance task writes `eval.results` with the evaluation key.
+  - `MODE=shadow` needs `AI_GATEWAY_KEY_EVAL`; `call_after_commit` in `app/jobs/tasks.py`.
+- **Tests:** 1,212 in total, 100% line coverage of `app/`. T03 model cases (out-of-list key, `HANDOFF`, weak, malformed, injection text, rejected, timeout, no variant, unclear language), no name, phone, email, PSID, or page id in the Gateway request, a newer turn, a blocker, a staff takeover, or a message change during the call, the cap reached by the call, no budget, missing price, recovery after a lost worker (before and after settling), the stuck sweep, context trimming, and shadow isolation (live tables unchanged).
+- **Code review:** 10 findings. Fixed 9: the model's language overrode a menu choice or clear detection; the estimate ignored the schema's key list; a stuck `awaiting_model` turn was never handed off; a queued call could still be sent after its timeout; a redelivered shadow task paid twice; a refused connection kept an uncertain reservation; duplicate token defaults; no shared HTTP client; no unit tests for `acceptance`. Skipped 1: reusing the decision id in shadow mode (one small query).
+- **Decisions (defaults, not asked), recorded in design §24 (v1.12):** see the S12 row there. The main ones: phase C waits for the lock; recovery hands off as `MODEL_TIMEOUT`; a clear or menu language beats the model's; no connection costs nothing.
+- **Notes for later stages:**
+  - S14: show `MODEL_*` decision reasons and suitability on the conversation and review pages; the Spend screen lists uncertain attempts for release.
+  - S15: the shadow task shares the maintenance queue with `sweep_jobs`; give shadow its own worker slot if shadow volume delays sweeps.
+  - S17/S21: check the token estimate against real billing, especially for Sinhala script; verify `usage.cost` and the tag field (design §24, Verify in step 4).
+- **Files:** `app/routing/model_client.py`, `app/routing/context.py`, `app/routing/acceptance.py`, `app/routing/shadow.py`, `app/routing/decide.py`, `app/jobs/tasks.py`, `app/jobs/celery_app.py`, `app/config.py`, `tests/unit/test_model.py`, `tests/integration/test_model.py`, `tests/unit/test_config.py`, `tests/unit/test_jobs.py`, `Docs/technical-design.md` (v1.12), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.11 draft | `Docs/technical-design.md` |
+| Technical design | 1.12 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S11 done (tags `stage-0` to `stage-11`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S12 done (tags `stage-0` to `stage-12`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S12: model selection** (needs S9 and S11, both done) or **S13: dashboard foundation** (needs S1). Claude starts with the plan's §0.2 prompt. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S13: dashboard foundation** (started right after S12, as asked). B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S14 onward in order. B3 (Meta feasibility) can start once B1 is done.

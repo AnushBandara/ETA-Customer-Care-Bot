@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.11 draft · **Date** 10 November 2026  
+**Version** 1.12 draft · **Date** 10 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -891,6 +891,7 @@ Staff actions cannot retry later, so they call `conversation_lock(session, cid, 
 | --- | --- | --- |
 | `sweep_jobs` | maintenance | 10 s |
 | `resolve_dispatching_sends` (§12.5) | maintenance | 30 s |
+| `resolve_stuck_model_turns` (§9.1) | maintenance | 60 s |
 | `reconcile_labels` | labels | 60 s |
 | Heartbeats: each worker from a timer in its own process, beat on its own tick. Not queued tasks. | none | 30 s |
 | `evaluate_alerts` | maintenance | 60 s |
@@ -997,7 +998,8 @@ Resolution:
 | Confident detection | detected | `detected` |
 | Menu choice newer than last clear text | menu language | `menu` |
 | Unknown or affirmation, and the conversation has a language | conversation language | `context` |
-| Model needed | model's language if valid, else rule language | `model` |
+| Model needed, rule language from a clear detection or the menu | rule language | `detected` or `menu` |
+| Model needed, otherwise | model's language if valid, else rule language | `model` |
 | None available and a reply depends on it | hand off with `LANGUAGE_UNCLEAR` | |
 
 A confident detection that differs from `conversation.language` updates it immediately [LANG-02]. Thresholds are tuned on the evaluation set (§20) and stored in code with tests.
@@ -1706,9 +1708,10 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S9 sending (v1.9) | The send handler goes from `queued` straight to `dispatching` in the authorization transaction (`authorized_at` is set; the separate `authorized` state is not used). The §12.4 table now retries throttle and temporary codes even with a 5xx status, treats code 10 with a subcode as a per-recipient failure (no global pause), retries no-connection errors like code 1200, and treats 200 without `message_id` as uncertain. Rate limits back off by time since the decision and use no attempt. The result transaction is separate from finishing the job. The sweep also hands off orphaned queued replies (§12.5). `button_payloads` is unchanged; `refresh_profiles` covers customers who wrote in the last 30 days. `GRAPH_BASE_URL` (default Graph) lets tests use the fake Meta. |
 | S10 labels and review (v1.10) | `message_versions.link_message` (migration 0003) marks the message whose send sets `LINK_SENT` and its milestone. `mark_sent` creates the review item and applies `LINK_SENT` in the transaction that records a send, for both the Send API response and the echo. Label sync: every write is guarded by sequence, a stale success forces a fresh sync (two jobs for one contact can overlap on two worker slots), per-contact errors end `failed` without an admin alert, transient errors back off up to 1 h using the row's own attempt count, and `reconcile_labels` runs every 60 s. The label setup tool unmaps labels gone from the Page, back-fills `HUMAN_NEEDED`, and requeues permission failures. Review handoff reads the verdict under the conversation lock. Settings `menu_labels` and `ice_breakers` feed the Messenger profile tool. The return-to-bot Meta routing check is still open (Verify in step 1, B3). |
 | S11 budget and blockers (v1.11) | Job kind `blocker_handoff` (migration 0004), keyed by blocker id, so the §15.6 handoff survives a Redis loss. It hands off replies whose decision is older than the blocker, also after a resume. `paused()` adds the BUD-05 check "spend plus reservations at or above the cap" to decide and the send gate, which §15.6 had left to blockers only. Shadow attempts never count against the live cap and never open live blockers; the evaluation key's own Gateway budget is their cap [BUD-07]. A missing or mismatched price row opens `LEDGER_DRIFT` (no conservative bound, BUD-04). A settlement that reaches the cap of a period that has ended does not latch `BUDGET`. Drift is reported when the Gateway total is more than max(0.50 USD, 10% of the Gateway total) outside the range from settled spend to settled spend plus the bounds of uncertain and released attempts. `MANUAL_PAUSE` and `BUDGET` resolve only with headroom, `NO_CAP` only with a cap above 0; setting a cap above 0 resolves `NO_CAP`. Opening and resolving blockers is audited. Admission also creates the month's period if beat has not yet. `cost_bound` takes the two token limits instead of the settings object. |
+| S12 model selection (v1.12) | Phase C settles the cost in its own transaction, then waits for the conversation lock (lock holders never wait on the network), instead of retrying with the outcome kept. A decide job that finds its decision still `awaiting_model` never calls again: the cost stays uncertain and the turn goes to staff (`MODEL_TIMEOUT`). `resolve_stuck_model_turns` does the same for a model turn whose job is gone, after 2 minutes. Decisions keep the model reason (`MODEL_WEAK` and so on) in `handoff_reason`; the handoff gets the HND-01 reason (§10.4). The model's language is used only when the rules' language came from context or was missing, so a clear detection or a menu choice wins (LANG-02, LANG-03); it is never remembered. The token estimate is UTF-8 bytes ÷ 3 over the system prompt, the user content, and the answer schema; a turn that alone does not fit goes to staff with `NO_MATCH`. No connection to the Gateway is `rejected` at no cost; a timeout or lost connection stays uncertain. Shadow runs one `eval.runs` row per model, price version, and prompt version, and the shadow task runs at most once. Shadow mode needs `AI_GATEWAY_KEY_EVAL`, not the live key. Gateway tags go in `providerOptions.gateway.tags` (Verify in step 4). |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
-| Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |
+| Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
 
 ---
 
