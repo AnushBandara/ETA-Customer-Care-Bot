@@ -543,7 +543,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
   - Speed: 21 ms typical, 44 ms slow (95th percentile) per decision.
 - **Code review:** 10 findings. Fixed 8: money words now come before "ask for a person" words; a failed model call is counted apart and a spent evaluation budget stops the run; a broken case is recorded and the run continues; model calls and unknown costs are counted correctly; the latency percentile was one place too high; everyday words in names (Ok, Sri) are no longer masked; unit tests for the evaluation helpers; one shared term length limit. Two noted for S21 in design §24 (how the model sees an earlier Page reply; the model call inside the case's transaction).
 - **Tests:** unit tests for sampling, pre-labels, report math, page wording, the money switch, and short name pieces; integration tests for broken cases and a spent budget.
-- **Files:** `app/routing/sensitive.py`, `app/config.py`, `.env.example`, `app/evaluation/`, `eval/prepare.py`, `eval/page_keys.yaml`, `seed/`, `Dockerfile`, `tests/unit/test_evaluation.py`, `tests/unit/test_prepare.py`, `tests/integration/{test_evaluation,test_sensitive}.py`, `Docs/technical-design.md` (v1.18), `Docs/runbook.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+- **Files:** `app/routing/sensitive.py`, `app/config.py`, `.env.example`, `app/evaluation/`, `eval/prepare.py`, `eval/page_keys.yaml`, `seed/`, `Dockerfile`, `.dockerignore`, `tests/unit/test_evaluation.py`, `tests/unit/test_prepare.py`, `tests/integration/{test_evaluation,test_sensitive}.py`, `Docs/technical-design.md` (v1.18), `Docs/runbook.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
 
 ---
 
