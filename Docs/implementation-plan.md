@@ -29,7 +29,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S10 | Label sync, review, return to bot | M | S9 | done |
 | S11 | Budget and blockers | M | S8 | done |
 | S12 | Model selection | M | S9, S11 | done |
-| S13 | Dashboard foundation | M | S1 | todo |
+| S13 | Dashboard foundation | M | S1 | done |
 | S14 | Dashboard screens | L | S10, S11, S12, S13 | todo |
 | S15 | Logging, alerts, watchdog | M | S3, S13 | todo |
 | S16 | Ops tooling | M | S14 | todo |
