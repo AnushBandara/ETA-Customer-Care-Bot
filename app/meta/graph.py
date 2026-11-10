@@ -38,10 +38,11 @@ class Graph:
     def get_first_name(self, psid: str) -> httpx.Response:
         return self.client.get(f"/{psid}", params={"fields": "first_name"}, timeout=PROFILE_TIMEOUT)
 
-    def list_labels(self) -> httpx.Response:
-        return self.client.get(
-            f"/{self.page_id}/custom_labels", params={"fields": "page_label_name"}
-        )
+    def list_labels(self, after: str | None = None) -> httpx.Response:
+        params = {"fields": "page_label_name", "limit": 100}
+        if after:
+            params["after"] = after  # the next page's cursor
+        return self.client.get(f"/{self.page_id}/custom_labels", params=params)
 
     def create_label(self, name: str) -> httpx.Response:
         return self.client.post(f"/{self.page_id}/custom_labels", json={"page_label_name": name})

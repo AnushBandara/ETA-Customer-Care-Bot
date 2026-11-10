@@ -351,20 +351,43 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 22. Stage S10: label sync, review, return to bot
+
+- **Asked (2026-11-09, finished 2026-11-10):** "starst s10", then "continue" after the usage limit. No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s10-labels-review`, tag `stage-10`):**
+  - `app/handoff/labels.py`: `label_sync` handler (applies the latest desired value; every write guarded by sequence; a stale success forces a fresh sync; transient errors back off up to 1 h; `failed_permission` or `failed`) and `reconcile_labels` every 60 s.
+  - `app/tools/labels.py sync`: maps and creates approved labels (with paging), unmaps labels gone from the Page, back-fills `HUMAN_NEEDED` for open handoffs (S4 note), and requeues permission failures.
+  - `app/tools/messenger_profile.py push`: Get Started, persistent menu (`MENU:HUMAN`, `MENU:LANG:*`), ice breakers, from settings `menu_labels` and `ice_breakers`.
+  - `app/review/review.py`: `create_for` (all, or a sample), `record_verdict`, `handoff_from_review` (`REVIEW_FLAGGED` under the lock).
+  - `link_message` flag on message versions (migration `0003`), validated, imported, and exported. `mark_sent` now creates the review item and sets the `LINK_SENT` label and milestone once.
+  - Graph `list_labels` takes a paging cursor. `tests/support/flow.py` loads every handler module, as a worker does.
+- **Tests:** 1,013 in total, 100% coverage of `app/`. T05 (a handoff sends nothing; label failure keeps the handoff; return to bot answers no backlog), T06 (a delayed add never undoes a remove, an old job applies the latest value, staff labels untouched), T16 (one review item per sent reply, also after the echo; sample mode at 20% over 500; flagged review opens a handoff), the setup tools, and `LINK_SENT`.
+- **Found while testing:** a test module that never imported the decide and send modules ran jobs with no handler. The flow helpers now register all handlers, as a worker does.
+- **Code review (rerun after the usage limit):** 10 findings, all fixed. The important ones were two label races (overlapping jobs could leave Meta wrong while the database said `synced`, or mark a synced label failed), permission failures never retried after a fix, per-contact errors raising an admin alert, reconcile creating jobs every minute for unmapped labels, and a `LIKE` wildcard in the live-job check.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.10):** `link_message` as a column; a new `failed` label status for per-contact errors; the setup tool doubles as the fix-up step after an admin repairs access; default menu labels.
+- **Still open:** the return-to-bot Meta routing check needs B3 on a real Page (design §24, Verify in step 1).
+- **Notes for later stages:**
+  - S11: when a blocker opens, cancel queued replies and hand off (design §15.6).
+  - S14: the review screen uses `record_verdict` and `handoff_from_review`; the labels page shows `failed_permission` and `failed` rows; the settings page edits `menu_labels`, `ice_breakers`, `start_message_key`, `review_mode`.
+  - S15: alert on `failed_permission` labels.
+- **Files:** `app/handoff/labels.py`, `app/review/`, `app/tools/labels.py`, `app/tools/messenger_profile.py`, `app/tools/messages.py`, `app/sending/reconcile.py`, `app/messages/validate.py`, `app/messages/versions.py`, `app/db/models/messages.py`, `migrations/versions/0003_link_message.py`, `app/meta/graph.py`, `app/jobs/celery_app.py`, tests (`tests/unit/test_labels_review.py`, `tests/integration/test_labels_review.py`, `tests/support/flow.py`, and updates), `Docs/technical-design.md` (v1.10), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.9 draft | `Docs/technical-design.md` |
+| Technical design | 1.10 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S9 done (tags `stage-0` to `stage-9`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S10 done (tags `stage-0` to `stage-10`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S10: label sync, review, return to bot.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S11: budget and blockers.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S11 onward in order. B3 (Meta feasibility) can start once B1 is done, since S9 is done. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S12 onward in order. B3 (Meta feasibility) can start once B1 is done, since S9 is done. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.

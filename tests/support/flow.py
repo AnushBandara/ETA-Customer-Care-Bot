@@ -12,9 +12,13 @@ from sqlalchemy import text
 
 from app.db.session import get_engine, transaction
 from app.jobs import tasks
+from app.jobs.celery_app import app as celery_app
 from app.messages import versions
 from app.webhook.main import PATH, app
 from tests.support import webhook as wh
+
+# Register every job handler, as a worker does at start-up (its Celery `include` list).
+celery_app.loader.import_default_modules()
 
 PAGE = wh.TEST_PAGE_ID
 EMAIL = "admin@flow.test"
@@ -46,7 +50,19 @@ def cleaned() -> Iterator[None]:
             "AND a.target_id = m.id::text AND m.key LIKE 'T\\_%'"
         )
         convs = "SELECT id FROM conversations WHERE page_id = :p"
+        sql(
+            "DELETE FROM audit_log a USING review_items r, outbound_messages o, conversations c "
+            "WHERE a.target_type = 'review_item' AND a.target_id = r.id::text "
+            "AND o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
+            p=PAGE,
+        )
+        sql(
+            "DELETE FROM review_items r USING outbound_messages o, conversations c "
+            "WHERE o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
+            p=PAGE,
+        )
         for table in (
+            "milestones",
             "jobs",
             "contact_labels",
             "handoffs",

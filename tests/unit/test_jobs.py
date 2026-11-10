@@ -49,7 +49,14 @@ def test_beat_schedule():
     assert schedule["sweep_jobs"]["schedule"] == 10.0
     assert schedule["sweep_jobs"]["options"]["queue"] == "maintenance"
     # Heartbeats come from the processes themselves, not from the schedule.
-    assert set(schedule) == {"sweep_jobs", "resolve_dispatching_sends", "refresh_profiles"}
+    assert set(schedule) == {
+        "sweep_jobs",
+        "resolve_dispatching_sends",
+        "reconcile_labels",
+        "refresh_profiles",
+    }
+    labels = schedule["reconcile_labels"]
+    assert (labels["schedule"], labels["options"]["queue"]) == (60.0, "labels")
     resolve = schedule["resolve_dispatching_sends"]
     assert (resolve["schedule"], resolve["options"]["queue"]) == (30.0, "maintenance")
     refresh = schedule["refresh_profiles"]

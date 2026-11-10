@@ -28,6 +28,7 @@ app = Celery(
         "app.jobs.tasks",
         "app.jobs.sweeper",
         "app.routing.decide",
+        "app.handoff.labels",
         "app.sending.dispatch",
         "app.sending.profile",
         "app.sending.reconcile",
@@ -60,6 +61,11 @@ app.conf.update(
             "task": "app.sending.reconcile.resolve_dispatching_sends",
             "schedule": 30.0,
             "options": {"queue": "maintenance", "expires": 30},
+        },
+        "reconcile_labels": {
+            "task": "app.handoff.labels.reconcile_labels",
+            "schedule": 60.0,
+            "options": {"queue": "labels", "expires": 60},
         },
         "refresh_profiles": {
             "task": "app.sending.profile.refresh_profiles",

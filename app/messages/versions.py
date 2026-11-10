@@ -181,6 +181,7 @@ def clean(data: Mapping) -> dict[str, Any]:
                 variants[lang]["text_no_name"] = variant["text_no_name"]
     return {
         "description": data.get("description", "").strip(),
+        "link_message": data.get("link_message", False),
         "variants": variants,
         "buttons": [
             {
@@ -208,6 +209,7 @@ def as_data(message: Message, version: MessageVersion) -> dict[str, Any]:
         "name": message.name,
         "model_available": message.model_available,
         "description": version.description,
+        "link_message": version.link_message,
         "variants": version.variants,
         "buttons": version.buttons,
         "triggers": version.triggers,

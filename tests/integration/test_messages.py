@@ -425,6 +425,7 @@ DOC = {
             "name": "Offer the link",
             "model_available": False,
             "description": "",
+            "link_message": False,
             "variants": {
                 "si": {"text": "හරි {first_name}, link එක ඕනද?", "text_no_name": "link එක ඕනද?"},
                 "si-Latn": {"text": "Link eka ona da?"},
@@ -443,6 +444,7 @@ DOC = {
             "name": "Send the link",
             "model_available": True,
             "description": "Send the download link when the customer asks for it.",
+            "link_message": True,
             "variants": {"en": {"text": "Here: https://get.links.test/app"}},
             "buttons": [],
             "triggers": [

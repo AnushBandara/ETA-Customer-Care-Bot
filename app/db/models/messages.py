@@ -47,6 +47,8 @@ class MessageVersion(Base):
     # [{"phrase", "language", "after_key", "window_min"}]
     triggers: Mapped[Any] = mapped_column(server_default=text("'[]'"))
     links: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # Sending it sets the LINK_SENT label and milestone (plan S10.5).
+    link_message: Mapped[bool] = mapped_column(server_default=false())
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[CreatedAt]
 
