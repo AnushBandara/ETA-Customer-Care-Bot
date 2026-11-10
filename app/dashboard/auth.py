@@ -8,13 +8,14 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import cache
 from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.orm import Session
 
 from app.dashboard import csrf
@@ -31,8 +32,15 @@ MAX_IP_FAILURES = 20
 ROLES = ("admin", "rep")
 
 HASHER = PasswordHasher()  # Argon2id with the library's current parameters
-# Checked when the email is unknown, so a wrong email takes as long as a wrong password.
-_DUMMY_HASH = HASHER.hash(secrets.token_urlsafe(16))
+LOGIN_LOCK = 7303  # advisory lock namespace: one login at a time per email and per IP
+SLIDE_MIN = timedelta(minutes=1)  # smaller expiry moves are not worth a write
+
+
+@cache
+def _dummy_hash() -> str:
+    """Checked when the email is unknown, so a wrong email takes as long as a wrong
+    password. Made on first use, not at import."""
+    return HASHER.hash(secrets.token_urlsafe(16))
 
 
 @dataclass(frozen=True)
@@ -58,7 +66,7 @@ def hash_password(password: str) -> str:
 
 def password_matches(password_hash: str | None, password: str) -> bool:
     try:
-        HASHER.verify(password_hash or _DUMMY_HASH, password)
+        HASHER.verify(password_hash or _dummy_hash(), password)
     except (VerificationError, InvalidHashError):
         return False
     return password_hash is not None
@@ -76,11 +84,18 @@ def login(session: Session, email: str, password: str, ip: str) -> str | None:
     """A new session token, or None for a wrong email or password. Raises RateLimited."""
     email = normalize_email(email)
     keys = (f"email:{email}", f"ip:{ip}")
+    for key in keys:
+        # Held until commit, so parallel guesses are counted one after another (§16.1).
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(:ns, hashtext(:key))"),
+            {"ns": LOGIN_LOCK, "key": key},
+        )
     if _failures(session, keys[0]) >= MAX_EMAIL_FAILURES:
         raise RateLimited
     if _failures(session, keys[1]) >= MAX_IP_FAILURES:
         raise RateLimited
-    user = session.scalars(select(User).where(User.email == email)).one_or_none()
+    # Locked, so a password reset or deactivation running now is seen before deciding.
+    user = session.scalars(select(User).where(User.email == email).with_for_update()).one_or_none()
     known = user is not None and user.active
     if not password_matches(user.password_hash if known else None, password):
         session.execute(insert(login_attempts), [{"key": key} for key in keys])
@@ -117,7 +132,9 @@ def current_staff(session: Session, token: str) -> Staff | None:
     if not user.active or staff_session.expires_at <= now or last <= now:
         session.delete(staff_session)
         return None
-    staff_session.expires_at = min(now + IDLE, last)
+    slid = min(now + IDLE, last)
+    if slid < staff_session.expires_at or slid - staff_session.expires_at >= SLIDE_MIN:
+        staff_session.expires_at = slid
     return Staff(user.id, user.email, user.name, user.role, staff_session.csrf_token)
 
 

@@ -5,12 +5,13 @@ cookie is sent back as a browser would.
 """
 
 import re
+import threading
 
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.dashboard import auth
+from app.dashboard import auth, users
 from app.dashboard.main import app
 from app.dashboard.users import create_user
 from app.db.session import transaction
@@ -407,3 +408,89 @@ def test_a_deactivated_admin_can_be_demoted_without_the_last_admin_check():
     other = make_user("gone@dash.test", "admin", "Gone Admin")
     sql("UPDATE users SET active = false WHERE id = :i", i=other)
     assert post_user(c, f"/users/{other}", action="role", role="rep").status_code == 303
+
+
+# --- Races ---------------------------------------------------------------------------------
+
+
+def in_parallel(*actions):
+    barrier = threading.Barrier(len(actions))
+    results = [None] * len(actions)
+
+    def run(i, action):
+        barrier.wait()
+        results[i] = action()
+
+    threads = [threading.Thread(target=run, args=(i, a)) for i, a in enumerate(actions)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def test_parallel_guesses_still_stop_at_the_limit():
+    make_user()
+    statuses = in_parallel(*[lambda: login_status(client(), password="wrong!")] * 10)
+    assert sorted(statuses) == [400] * auth.MAX_EMAIL_FAILURES + [429] * 5
+
+
+def test_two_admins_changing_each_other_at_once_do_not_deadlock():
+    actor = make_user()
+    a = make_user("a@dash.test", "admin", "Admin A")
+    b = make_user("b@dash.test", "admin", "Admin B")
+
+    def change(user_id, action, **values):
+        def go():
+            with transaction() as session:
+                users.change_user(session, user_id, action, actor, **values)
+            return "ok"
+
+        return go
+
+    assert in_parallel(change(a, "role", role="rep"), change(b, "deactivate")) == ["ok", "ok"]
+
+
+def test_a_login_during_a_password_reset_sees_the_new_password():
+    user = make_user()
+    reset_started, login_done = threading.Event(), threading.Event()
+    result = {}
+
+    def reset():
+        with transaction() as session:
+            users.change_user(session, user, "password", user, password="the new long password")
+            reset_started.set()
+            login_done.wait(0.5)  # the login waits for this commit
+
+    def old_password_login():
+        reset_started.wait()
+        result["status"] = login_status(client())
+        login_done.set()
+
+    in_parallel(reset, old_password_login)
+    assert result["status"] == 400
+    assert sql("SELECT count(*) FROM sessions WHERE user_id = :i", i=user).scalar() == 0
+
+
+def test_a_duplicate_added_at_the_same_moment_is_refused(monkeypatch):
+    real_hash = users.hash_password
+
+    def racing_insert(password):
+        sql(
+            "INSERT INTO users (email, name, role, password_hash) "
+            "VALUES ('twin@dash.test', 'First Twin', 'rep', 'x')"
+        )  # committed by the other request, after this one's check
+        return real_hash(password)
+
+    monkeypatch.setattr(users, "hash_password", racing_insert)
+    with pytest.raises(users.AccountError, match="already has an account"):
+        with transaction() as session:
+            users.create_user(session, "twin@dash.test", "Second Twin", "rep", PASSWORD, None)
+
+
+def test_small_expiry_moves_are_not_written():
+    c = signed_in()
+    sql("UPDATE sessions SET expires_at = now() + interval '12 hours' - interval '30 seconds'")
+    before = sql("SELECT expires_at FROM sessions").scalar()
+    assert c.get("/").status_code == 200
+    assert sql("SELECT expires_at FROM sessions").scalar() == before

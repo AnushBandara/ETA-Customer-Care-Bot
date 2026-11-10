@@ -121,7 +121,9 @@ def test_compose_publishes_only_caddy():
     services = compose["services"]
     published = {name for name, s in services.items() if s.get("ports")}
     assert published == {"caddy"}
-    assert services["caddy"]["ports"] == ["${LAN_IP:-127.0.0.1}:443:443"]
+    # The LAN address and loopback (design §3.2). With LAN_IP unset both are loopback, which
+    # Compose merges into one binding, so an empty value never means every interface.
+    assert services["caddy"]["ports"] == ["${LAN_IP:-127.0.0.1}:443:443", "127.0.0.1:443:443"]
     assert "backend" in services["dashboard"]["networks"]
     assert "app.dashboard.main:app" in services["dashboard"]["command"]
     assert compose["networks"]["backend"] == {"internal": True}
@@ -136,6 +138,7 @@ def test_compose_publishes_only_caddy():
         ("a@b.test", "x" * 101, "rep", "long enough pass", "name"),
         ("a@b.test", "A", "owner", "long enough pass", "role"),
         ("a@b.test", "A", "rep", "short", "12 characters"),
+        ("a@b.test", "A", "rep", "x" * 1025, "at most 1024"),
     ],
 )
 def test_create_user_validates_before_touching_the_database(email, name, role, password, message):
@@ -163,3 +166,32 @@ def test_create_admin_needs_the_same_password_twice(monkeypatch):
     monkeypatch.setattr(users_tool.getpass, "getpass", lambda prompt: next(answers))
     with pytest.raises(users.AccountError, match="do not match"):
         users_tool.create_admin("a@b.test", "A")
+
+
+def test_create_admin_asks_for_missing_email_and_name(monkeypatch):
+    asked = iter(["asked@b.test", "Asked Name"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(asked))
+    monkeypatch.setattr(users_tool.getpass, "getpass", lambda prompt: "same password here")
+    created = []
+    monkeypatch.setattr(
+        users_tool, "create_user",
+        lambda session, email, name, role, password, actor_id: created.append((email, name, role))
+        or type("U", (), {"id": 7})(),
+    )  # fmt: skip
+    monkeypatch.setattr(users_tool, "transaction", _no_transaction)
+    assert users_tool.create_admin("", "") == 7
+    assert created == [("asked@b.test", "Asked Name", "admin")]
+
+
+class _no_transaction:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_the_dummy_hash_is_made_once_on_first_use():
+    auth._dummy_hash.cache_clear()
+    first = auth._dummy_hash()
+    assert first.startswith("$argon2id$") and auth._dummy_hash() is first

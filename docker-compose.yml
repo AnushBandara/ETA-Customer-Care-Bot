@@ -79,7 +79,7 @@ services:
     environment:
       DASHBOARD_HOST: ${DASHBOARD_HOST:-support.local}
     # LAN_IP from .env. Unset (development) means loopback only, never every interface.
-    ports: ["${LAN_IP:-127.0.0.1}:443:443"]
+    ports: ["${LAN_IP:-127.0.0.1}:443:443", "127.0.0.1:443:443"]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
