@@ -17,11 +17,11 @@ services:
       interval: 2s
       retries: 30
 
-  # Fake Meta, AI Gateway, and Telegram for acceptance tests (S18). Optional: start with
-  # `docker compose -f docker-compose.test.yml --profile fakes up -d` after `make image`.
+  # Fake Meta, AI Gateway, and Telegram, for the acceptance tests (profile `stack`, plan S18)
+  # or alone (profile `fakes`). Build the image first: `make image`.
   fake-meta: &fake
     image: eta-support:dev
-    profiles: [fakes]
+    profiles: [fakes, stack]
     volumes: ["./tests:/app/tests:ro"]
     command: ["uvicorn", "tests.fakes.meta:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: ["127.0.0.1:55081:8000"]
@@ -49,3 +49,65 @@ services:
       test: ["CMD-SHELL", "redis-cli -a test --no-auth-warning ping | grep PONG"]
       interval: 2s
       retries: 30
+
+  # The whole app on the test database and the fakes, for tests/acceptance (plan S18.2):
+  # `make acceptance`. Fake keys only. Same Page, app, and secret as tests/support/webhook.py.
+  migrate: &app
+    image: eta-support:dev
+    profiles: [stack]
+    command: ["alembic", "upgrade", "head"]
+    environment: &env
+      APP_ENV: test
+      MODE: live
+      DATABASE_URL: postgresql+psycopg://eta:test@postgres:5432/eta
+      REDIS_URL: redis://:test@redis:6379/0
+      META_APP_ID: "200000000000002"
+      META_APP_SECRET: test-app-secret
+      META_PAGE_ID: "100000000000001"
+      META_VERIFY_TOKEN: test-verify-token
+      META_PAGE_ACCESS_TOKEN: test-page-token
+      GRAPH_API_VERSION: v23.0
+      GRAPH_BASE_URL: http://fake-meta:8000
+      AI_GATEWAY_BASE_URL: http://fake-gateway:8000/v1
+      AI_GATEWAY_KEY_LIVE: test-live-key
+      AI_GATEWAY_KEY_EVAL: test-eval-key
+      AI_MODEL: test-model
+      AI_PRICE_VERSION: test-v1
+      TELEGRAM_BASE_URL: http://fake-telegram:8000
+      TELEGRAM_BOT_TOKEN: "123456:test-telegram-token"
+      TELEGRAM_CHAT_ID: "-100"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  webhook:
+    <<: *app
+    command: ["uvicorn", "app.webhook.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2", "--no-server-header"]
+    ports: ["127.0.0.1:55001:8001"]
+    depends_on: &after_migrate
+      migrate: { condition: service_completed_successfully }
+
+  dashboard:
+    <<: *app
+    command: ["uvicorn", "app.dashboard.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    ports: ["127.0.0.1:55000:8000"]
+    depends_on: *after_migrate
+
+  worker-fast:
+    <<: *app
+    hostname: worker-fast
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "-Q", "inbound,send", "-c", "4", "-n", "fast@%h", "--without-gossip", "--without-mingle"]
+    depends_on: *after_migrate
+
+  worker-bg:
+    <<: *app
+    hostname: worker-bg
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "-Q", "labels,profile,maintenance", "-c", "2", "-n", "bg@%h", "--without-gossip", "--without-mingle"]
+    depends_on: *after_migrate
+
+  beat:
+    <<: *app
+    hostname: beat
+    command: ["celery", "-A", "app.jobs.celery_app", "beat", "-s", "/tmp/celerybeat-schedule"]
+    depends_on: *after_migrate
+

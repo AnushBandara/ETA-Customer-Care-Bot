@@ -1,5 +1,5 @@
-# Design §3.2. S5 adds migrate and webhook (internal only for now), S13 the dashboard and
-# Caddy. The workers, beat, and tunnel arrive in a later stage (S18).
+# Design §3.2: the whole stack. The cloudflared tunnel is commented out until B1 provides
+# its credentials.
 name: eta-support
 
 x-app: &app
@@ -57,8 +57,7 @@ services:
     <<: *app
     restart: "no"
     command: ["alembic", "upgrade", "head"]
-    # Also runs one-off ops commands (backup, restore). The worker that runs the daily
-    # backup gets the same mount in S18.
+    # Also runs one-off ops commands (backup, restore, smoke check).
     volumes: ["./backups:/backups"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -67,14 +66,52 @@ services:
   webhook:
     <<: *app
     command: ["uvicorn", "app.webhook.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2", "--no-server-header"]
-    # Internal for now. S18 adds the edge network and the tunnel (design §3.3).
-    networks: [backend]
+    # edge: only cloudflared reaches it there (design §3.3).
+    networks: [backend, edge, egress]
+    healthcheck:  # the challenge without the verify token answers 403: up, nothing sent
+      test: ["CMD", "python", "-c", "import urllib.request as u, urllib.error as e\ntry: u.urlopen('http://127.0.0.1:8001/webhooks/meta')\nexcept e.HTTPError as x: raise SystemExit(x.code != 403)\nraise SystemExit(1)"]
+      interval: 10s
+      retries: 12
 
   dashboard:
     <<: *app
     command: ["uvicorn", "app.dashboard.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
-    # No published port: staff reach it only through Caddy. egress: Graph API from settings (S14).
+    # No published port: staff reach it only through Caddy. egress: Graph API and Telegram.
     networks: [backend, egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      retries: 12
+
+  # Fixed hostnames: each worker's heartbeat row keeps its name across rebuilds, so a
+  # recreated container never leaves a stale row that keeps worker_down firing (S15).
+  worker-fast:
+    <<: *app
+    hostname: worker-fast
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "-Q", "inbound,send", "-c", "4", "-n", "fast@%h", "--without-gossip", "--without-mingle"]
+    networks: [backend, egress]
+
+  worker-bg:
+    <<: *app
+    hostname: worker-bg
+    command: ["celery", "-A", "app.jobs.celery_app", "worker", "-Q", "labels,profile,maintenance", "-c", "2", "-n", "bg@%h", "--without-gossip", "--without-mingle"]
+    volumes: ["./backups:/backups"]  # the nightly backup (design §19.3)
+    networks: [backend, egress]
+
+  beat:
+    <<: *app
+    hostname: beat
+    command: ["celery", "-A", "app.jobs.celery_app", "beat", "-s", "/tmp/celerybeat-schedule"]
+    networks: [backend]  # only publishes to Redis
+
+  # The tunnel, after B1 provides the credentials (design §3.3, Docs/runbook.md install):
+  # cloudflared:
+  #   image: cloudflare/cloudflared:2025.11.1   # pin; update deliberately
+  #   restart: unless-stopped
+  #   command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+  #   volumes: ["./deploy/cloudflared:/etc/cloudflared:ro"]
+  #   depends_on: [webhook]
+  #   networks: [edge, egress]
 
   caddy:
     image: caddy:2.10   # pin; update deliberately
@@ -86,11 +123,13 @@ services:
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
-    depends_on: [dashboard]
+    depends_on:
+      dashboard: { condition: service_healthy }
     networks: [backend, lan]
 
 networks:
   backend: { internal: true }
+  edge: {}
   egress: {}
   lan: {}
 

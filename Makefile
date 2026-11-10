@@ -1,4 +1,4 @@
-.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci release
+.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci release stack-up stack-down acceptance
 
 UV := uv run --locked
 COMPOSE_TEST := docker compose -f docker-compose.test.yml
@@ -16,7 +16,21 @@ test-up:
 	$(COMPOSE_TEST) up -d --wait
 
 test-down:
-	$(COMPOSE_TEST) down -v --remove-orphans
+	$(COMPOSE_TEST) --profile stack down -v --remove-orphans
+
+# The whole app on the test stack, with the fakes (plan S18). Needs `make image` first.
+stack-up:
+	$(COMPOSE_TEST) --profile stack up -d --wait
+
+# The app services leave again afterwards: their workers and sweeper would otherwise race
+# the in-process integration tests on the same test database.
+stack-down:
+	$(COMPOSE_TEST) --profile stack rm -sf migrate webhook dashboard worker-fast worker-bg beat \
+	  fake-meta fake-gateway fake-telegram
+
+acceptance: stack-up
+	status=0; ACCEPTANCE=1 $(UV) pytest -q tests/acceptance || status=$$?; \
+	$(MAKE) stack-down; exit $$status
 
 # Code quality
 lint:
@@ -49,7 +63,9 @@ image:
 ci:
 	$(MAKE) test-down
 	status=0; \
-	$(MAKE) test-up && $(MAKE) lint image && $(UV) pytest -q --cov --cov-report=term || status=$$?; \
+	$(MAKE) test-up && $(MAKE) lint image \
+	  && $(UV) pytest -q --cov --cov-report=term tests/unit tests/integration \
+	  && $(MAKE) acceptance || status=$$?; \
 	$(MAKE) test-down; \
 	exit $$status
 

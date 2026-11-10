@@ -295,3 +295,27 @@ def test_record_heartbeat_upserts():
     record_heartbeat("test", "w1")
     rows = sql("SELECT at FROM heartbeats WHERE component = 'test'").all()
     assert len(rows) == 1 and rows[0].at > first
+
+
+def test_a_job_that_arrives_early_goes_back_with_the_time_left(published):
+    job_id = new_job(queue="send", due_in=5)
+    tasks.run_job(job_id)
+    [(published_id, queue, countdown)] = published
+    assert (published_id, queue) == (job_id, "send") and 4 < countdown <= 5
+    assert row(job_id).status == "pending" and row(job_id).attempts == 0
+
+
+@pytest.mark.parametrize("status", ["done", "cancelled", "failed", "claimed"])
+def test_a_finished_or_claimed_job_is_not_republished(published, status):
+    job_id = new_job(due_in=5)
+    sql("UPDATE jobs SET status = :s, claimed_until = now() + interval '1 minute' WHERE id = :i",
+        s=status, i=job_id)  # fmt: skip
+    tasks.run_job(job_id)
+    tasks.run_job(999_999_999)  # unknown
+    assert published == []
+
+
+def test_no_job_id_publishes_nothing(published):
+    with transaction() as session:
+        tasks.publish_after_commit(session, None, "send")
+    assert published == []

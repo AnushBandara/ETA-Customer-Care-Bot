@@ -119,17 +119,19 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
 
     debounce = get_int_setting(session, "debounce_ms", DEFAULT_DEBOUNCE_MS)
     due = func.now() + timedelta(milliseconds=debounce)
+    # The decide job is due after the debounce, so it is published with the same delay: a
+    # worker that gets a job early finds it not due and drops it, leaving it to the sweep.
     jobs = [
         (create_job(session, "decide", "inbound", f"decide:{event_id}", conv_id, event_id, due),
-         "inbound"),
+         "inbound", debounce / 1000),
     ]  # fmt: skip
     if conv.first_name_at is None:
         profile = create_job(session, "profile_fetch", "profile", f"profile:{conv_id}", conv_id)
-        jobs.append((profile, "profile"))
-    new = [(job_id, queue) for job_id, queue in jobs if job_id is not None]
-    for job_id, queue in new:
-        publish_after_commit(session, job_id, queue)
-    return [job_id for job_id, _ in new]
+        jobs.append((profile, "profile", 0))
+    new = [(job_id, queue, delay) for job_id, queue, delay in jobs if job_id is not None]
+    for job_id, queue, delay in new:
+        publish_after_commit(session, job_id, queue, delay)
+    return [job_id for job_id, _, _ in new]
 
 
 def _conversation_id(session: Session, page_id: str, psid: str) -> int:
