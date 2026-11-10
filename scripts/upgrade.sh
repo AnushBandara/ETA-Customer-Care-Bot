@@ -18,7 +18,7 @@ ops() { docker compose run --rm --no-deps migrate python -m "$@"; }
 smoke() { ops app.ops.smoke && curl -fsk -o /dev/null https://localhost/login; }
 
 echo "1/4 Backing up the database"
-ops app.ops.backup
+ops app.ops.backup --label pre-upgrade
 echo "2/4 Switching to $tag"
 git checkout -q "$tag"
 echo "3/4 Building and starting (migrations run first)"
@@ -29,8 +29,11 @@ fi
 
 echo "The new version failed its checks. Rolling back to $previous." >&2
 git checkout -q "$previous"
-docker compose up -d --build --wait
-if smoke; then
+# Not `migrate`: the old code does not know a migration the new one may have applied, and
+# migrations stay compatible with the previous release (design §19.4).
+services="$(docker compose config --services | grep -vx migrate)"
+# shellcheck disable=SC2086  # one word per service
+if docker compose up -d --build --wait --no-deps $services && smoke; then
   echo "Rolled back. The old version is running. Tell the developer." >&2
 else
   echo "Rollback started but its checks failed too. Follow 'Restore' in Docs/runbook.md." >&2

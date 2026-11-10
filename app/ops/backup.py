@@ -6,9 +6,12 @@ succeed. Success writes a `backup` heartbeat, which the `backup_failed` alert an
 dashboard health strip read. Rotation keeps the newest backup of each of the last 14 days
 and of each of the last 8 weeks.
 
-Run one now: `python -m app.ops.backup` (the upgrade scripts do).
+Run one now: `python -m app.ops.backup` (label `manual`), or `--label pre-upgrade` as the
+upgrade scripts do. A labelled backup (`eta-<time>-<label>.dump.age`) is never rotated out,
+so the restore point before an upgrade survives that night's backup. Delete those by hand.
 """
 
+import argparse
 import logging
 import os
 import re
@@ -30,7 +33,8 @@ log = logging.getLogger(__name__)
 DAILY, WEEKLY = 14, 8
 TIMEOUT = 1800  # seconds for the dump; the Celery limits sit just above it
 STAMP = "%Y%m%dT%H%MZ"
-NAME = re.compile(r"^eta-(\d{8}T\d{4}Z)\.dump\.age$")
+NAME = re.compile(r"^eta-(\d{8}T\d{4}Z)\.dump\.age$")  # nightly backups only
+LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,29}")
 
 
 class BackupError(RuntimeError):
@@ -49,15 +53,18 @@ def pg_target(dsn: str) -> tuple[str, dict[str, str]]:
     return plain.render_as_string(hide_password=False), env
 
 
-def backup(now: datetime | None = None) -> Path:
+def backup(now: datetime | None = None, label: str | None = None) -> Path:
     """Write one encrypted backup, record success, rotate. Returns the new file."""
+    if label is not None and not LABEL.fullmatch(label):
+        raise BackupError("a label is 1-30 lowercase letters, digits, or hyphens")
     settings = get_settings()
     recipient = settings.backup_age_recipient.strip()
     if not recipient:
         raise BackupError("BACKUP_AGE_RECIPIENT is not set")
     folder = Path(settings.backup_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    final = folder / f"eta-{(now or datetime.now(UTC)).strftime(STAMP)}.dump.age"
+    suffix = f"-{label}" if label else ""
+    final = folder / f"eta-{(now or datetime.now(UTC)).strftime(STAMP)}{suffix}.dump.age"
     partial = final.with_name(final.name + ".partial")
     target, secret = pg_target(settings.database_dsn)
     try:
@@ -139,9 +146,12 @@ def backup_database() -> None:
     log.info("backup written: %s", path.name)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.ops.backup")
+    parser.add_argument("--label", default="manual", help="kept until deleted by hand")
+    args = parser.parse_args(argv)
     try:
-        path = backup()
+        path = backup(label=args.label)
     except BackupError as exc:
         print(f"Backup failed: {exc}", file=sys.stderr)
         return 1

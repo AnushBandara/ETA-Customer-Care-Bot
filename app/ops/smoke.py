@@ -33,10 +33,11 @@ def status(url: str) -> int | str:
 def run(
     checks=CHECKS, wait: float | None = None, sleep: Callable[[float], None] = time.sleep
 ) -> list[str]:
-    """Problems found; empty when every check passes."""
-    deadline = time.monotonic() + (WAIT if wait is None else wait)
+    """Problems found; empty when every check passes. Each check gets its own wait, so a
+    slow first service never leaves the next one a single try."""
     problems = []
     for name, url, expected in checks:
+        deadline = time.monotonic() + (WAIT if wait is None else wait)
         while (got := status(url)) != expected and time.monotonic() < deadline:
             sleep(PAUSE)
         if got != expected:

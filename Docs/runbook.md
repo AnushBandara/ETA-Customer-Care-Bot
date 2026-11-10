@@ -120,7 +120,7 @@ If a night's backup fails, the alert **backup_failed** appears after 26 hours.
 ```
 docker compose run --rm --no-deps migrate python -m app.ops.backup
 ```
-It ends with `Backup written: /backups/eta-....dump.age`.
+It ends with `Backup written: /backups/eta-...-manual.dump.age`. Backups you make by hand (and the ones the upgrade makes, ending in `-pre-upgrade`) are never deleted automatically. Delete them yourself when you no longer need them, for example a month after an upgrade went well.
 
 **Test a backup every three months.** This checks that backups really open, without touching the live system:
 
@@ -200,7 +200,7 @@ The developer gives you two things: the new version as a file (`eta.bundle`), an
      ```
 3. It should end with `4/4 Upgrade to release-20261110-1 done.`
    - If it prints `Rolled back`, the old version is running again. Tell the developer.
-   - If it says the rollback also failed, follow section 6 with the backup it made in step 1/4, and tell the developer.
+   - If it says the rollback also failed, follow section 6 with the backup it made in step 1/4 (the newest file ending in `-pre-upgrade.dump.age`), and tell the developer.
 4. Open the dashboard and check the health strip.
 
 ---

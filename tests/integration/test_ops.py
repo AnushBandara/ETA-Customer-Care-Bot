@@ -12,16 +12,18 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, insert, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.budget.blockers import active_blockers, paused
 from app.dashboard import main as dashboard
-from app.db.models.decisions import OutboundMessage
+from app.db.models.decisions import OutboundMessage, ReviewItem
+from app.db.models.handoffs import Milestone
 from app.db.models.system import Heartbeat, Setting
 from app.db.models.users import Session as StaffSession
 from app.db.models.users import User, login_attempts
 from app.db.session import SessionLocal, get_engine, transaction
 from app.ops import purge
+from app.sending.profile import due_for_lookup
 from app.tools import restore
 from tests.support.rows import Rows
 
@@ -116,7 +118,8 @@ def test_retention_nulls_old_text_and_keeps_counts(db):
     assert ("mata link eka ona", None) in kept["events"]
     assert db.execute(text("SELECT count(*) FROM events")).scalar() == before
     assert purge.forget(db, conversation_id=old.conv.id) == {
-        "events": 0, "outbound_messages": 0, "conversations": 0,
+        "events": 0, "outbound_messages": 0, "conversations": 0, "milestones": 0,
+        "review_items": 0,
     }  # fmt: skip
 
 
@@ -133,9 +136,38 @@ def test_a_bad_retention_value_is_ignored(db, value, caplog):
 def test_forget_one_conversation_leaves_the_others(db):
     one, other = customer(db, "one", timedelta(days=1)), customer(db, "two", timedelta(days=1))
     assert purge.forget(db, conversation_id=one.conv.id) == {
-        "events": 2, "outbound_messages": 1, "conversations": 1,
+        "events": 2, "outbound_messages": 1, "conversations": 1, "milestones": 0,
+        "review_items": 0,
     }  # fmt: skip
     assert texts(db, one)["name"] is None and texts(db, other)["name"] == "Nimal"
+
+
+def test_forget_covers_staff_text_and_keeps_the_name_from_coming_back(db):
+    rows = customer(db, "one", timedelta(days=40))
+    conv = rows.conv
+    conv.first_name_at = now(db) - timedelta(days=40)  # due for the 30-day refresh
+    staff = User(email="staff@rows.test", name="S", role="rep", password_hash="x")
+    db.add(staff)
+    db.flush()
+    out = db.scalars(select(OutboundMessage).where(OutboundMessage.conversation_id == conv.id))
+    review = ReviewItem(outbound_id=out.one().id, note="Nimal asked twice")
+    db.add_all([
+        review,
+        Milestone(conversation_id=conv.id, kind="DOWNLOAD_REPORTED",
+                  evidence="Nimal sent a screenshot", recorded_by=staff.id),
+        Milestone(conversation_id=conv.id, kind="LINK_SENT", evidence="outbound:1"),
+    ])  # fmt: skip
+    db.flush()
+    counts = purge.forget(db, conversation_id=conv.id)
+    assert (counts["milestones"], counts["review_items"]) == (1, 1)
+    evidence = dict(db.execute(
+        select(Milestone.kind, Milestone.evidence).where(Milestone.conversation_id == conv.id)
+    ).all())  # fmt: skip
+    assert evidence == {"DOWNLOAD_REPORTED": purge.DELETED, "LINK_SENT": "outbound:1"}
+    db.refresh(review)
+    db.refresh(conv)
+    assert review.note is None and conv.first_name is None
+    assert not due_for_lookup(conv.first_name_at, now(db))  # no profile job fetches it back
 
 
 def test_purge_task_commits(caplog):
@@ -194,11 +226,23 @@ def test_healthz(monkeypatch):
     assert (response.status_code, response.json()) == (
         200, {"database": "ok", "migrations": "current"},
     )  # fmt: skip
-    monkeypatch.setattr(dashboard, "migrations_head", lambda: "0000_future")
+    head = dashboard.migration_scripts().get_current_head()
+    assert dashboard.migration_state(head) == "current"
+    assert dashboard.migration_state("0001") == "behind"
+    assert dashboard.migration_state("9999_newer_release") == "ahead"  # after a rollback
+    assert dashboard.migration_state(None) == "behind"
+    for state, code in (("behind", 503), ("ahead", 200)):
+        monkeypatch.setattr(dashboard, "migration_state", lambda current, s=state: s)
+        response = client.get("/healthz")
+        assert (response.status_code, response.json()["migrations"]) == (code, state)
+    monkeypatch.undo()
+
+    def never_migrated():
+        raise ProgrammingError("SELECT version_num", {}, Exception("no alembic_version"))
+
+    monkeypatch.setattr(dashboard, "transaction", never_migrated)
     response = client.get("/healthz")
-    assert (response.status_code, response.json()) == (
-        503, {"database": "ok", "migrations": "behind"},
-    )  # fmt: skip
+    assert (response.status_code, response.json()["migrations"]) == (503, "behind")
 
     def down():
         raise OperationalError("SELECT 1", {}, Exception("refused"))
@@ -224,7 +268,10 @@ psql -q postgresql://eta:test@postgres/eta -c 'DROP DATABASE IF EXISTS eta_resto
   -c 'CREATE DATABASE eta_restore'
 export DATABASE_URL=postgresql+psycopg://eta:test@postgres:5432/eta_restore
 python -m app.tools.restore load "$file" --key /tmp/key.txt
-python -m app.tools.restore load "$file" --key /tmp/key.txt  # again: --clean replaces
+psql -q postgresql://eta:test@postgres/eta_restore -c 'CREATE TABLE newer_release (x int)'
+python -m app.tools.restore load "$file" --key /tmp/key.txt  # again, over a "newer" schema
+left="SELECT count(*) FROM pg_tables WHERE tablename = 'newer_release'"
+echo "LEFTOVER $(psql -tA postgresql://eta:test@postgres/eta_restore -c "$left")"
 python -m app.tools.restore mark
 python -c '
 from app.budget.blockers import active_blockers, paused
@@ -263,6 +310,7 @@ def test_backup_and_restore_drill(drill_cleanup):
     assert "Backup written: /tmp/backups/eta-" in out
     assert "HEADER age-encryption.org/v1" in out  # encrypted, not a plain dump
     assert out.count("Restored eta-") == 2
+    assert "LEFTOVER 0" in out  # the second load emptied the schema first
     assert "RESTORED blocker opened. Automated replies are stopped." in out
     status = out.split("PAUSED ", 1)[1]
     assert not status.startswith("None") and "RESTORED" in status.split("BLOCKERS ")[1]

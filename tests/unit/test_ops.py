@@ -121,6 +121,22 @@ def test_rotation_keeps_14_daily_and_8_weekly():
     assert "eta-latest.dump.age" not in gone and "other.txt" not in gone  # not backups
 
 
+def test_a_labelled_backup_is_never_rotated_out(env):
+    out, _, _ = env
+    labelled = backup.backup(NOW - timedelta(hours=1), label="pre-upgrade")
+    assert labelled.name == "eta-20261110T1930Z-pre-upgrade.dump.age"
+    backup.backup(NOW)  # the same day: an unlabelled one would be rotated out
+    old = [stamp(NOW - timedelta(days=d)) for d in range(1, 200)]
+    assert labelled.name not in backup.expired([labelled.name, *old])
+    assert labelled.exists()
+
+
+@pytest.mark.parametrize("label", ["", "Upper", "-x", "a b", "x" * 31, "../up"])
+def test_backup_labels_are_checked(env, label):
+    with pytest.raises(backup.BackupError, match="a label is"):
+        backup.backup(NOW, label=label)
+
+
 def test_rotation_with_few_files_keeps_all():
     files = [stamp(NOW - timedelta(days=d)) for d in (0, 1, 7, 30)]
     assert backup.expired(files) == set()
@@ -135,13 +151,22 @@ def test_backup_task_and_command(monkeypatch, caplog, capsys):
     monkeypatch.setattr(backup, "backup", fail)
     backup.backup_database()
     assert "backup failed: pg_dump exited 2: no route" in caplog.text
-    assert backup.main() == 1
+    monkeypatch.setattr(backup, "backup", lambda label=None: fail())
+    assert backup.main([]) == 1
     assert "Backup failed: pg_dump exited 2: no route" in capsys.readouterr().err
-    monkeypatch.setattr(backup, "backup", lambda: Path("/backups/eta-x.dump.age"))
+    labels = []
+
+    def written(label=None):
+        labels.append(label)
+        return Path(f"/backups/eta-x{'-' + label if label else ''}.dump.age")
+
+    monkeypatch.setattr(backup, "backup", written)
     backup.backup_database()
     assert "backup written: eta-x.dump.age" in caplog.text
-    assert backup.main() == 0
-    assert "Backup written: /backups/eta-x.dump.age" in capsys.readouterr().out
+    assert backup.main([]) == 0
+    assert "Backup written: /backups/eta-x-manual.dump.age" in capsys.readouterr().out
+    assert backup.main(["--label", "pre-upgrade"]) == 0
+    assert labels == [None, "manual", "pre-upgrade"]  # the nightly task has no label
 
 
 def test_backup_task_time_limits_cover_the_dump():
@@ -150,6 +175,15 @@ def test_backup_task_time_limits_cover_the_dump():
 
 
 # --- smoke ---------------------------------------------------------------------------------
+
+
+def test_each_smoke_check_gets_its_own_wait(monkeypatch):
+    clock = iter([0, 59, 61, 100, 159])  # check a starts at 0, b at 100
+    monkeypatch.setattr(smoke.time, "monotonic", lambda: next(clock))
+    answers = {"http://a": iter([503, 200]), "http://b": iter([503, 403])}
+    monkeypatch.setattr(smoke, "status", lambda url: next(answers[url]))
+    checks = (("a", "http://a", 200), ("b", "http://b", 403))
+    assert smoke.run(checks, wait=60, sleep=lambda s: None) == []
 
 
 def test_smoke_waits_for_slow_services(monkeypatch):
@@ -223,7 +257,9 @@ def loader(tmp_path, monkeypatch):
 def test_load_drops_the_pg17_setting_and_commits(loader):
     backup_file, key, db, _ = loader
     restore.load(backup_file, key)
-    assert db.read_text() == "CREATE TABLE t ();\nCOPY t FROM stdin;\n\\.\nPW=s3cret\n"
+    assert db.read_text() == (
+        restore.EMPTY_SCHEMAS.decode() + "CREATE TABLE t ();\nCOPY t FROM stdin;\n\\.\nPW=s3cret\n"
+    )
 
 
 def test_load_never_commits_half_a_backup(loader):

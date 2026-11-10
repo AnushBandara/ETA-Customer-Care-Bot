@@ -202,7 +202,10 @@ def test_delete_customer_data():
         "SELECT actor_id, details FROM audit_log WHERE action = 'customer_data_delete' "
         "AND target_id = :c", c=str(conv),
     ).one()  # fmt: skip
-    assert audit.details == {"events": 1, "outbound_messages": 1, "conversations": 1}
+    assert audit.details == {
+        "events": 1, "outbound_messages": 1, "conversations": 1, "milestones": 0,
+        "review_items": 0,
+    }  # fmt: skip
     page = admin.get(f"/conversations/{conv}").text
     assert "Kamal" not in page and "hello demo" not in page
     other = demo_conv("demo-4")

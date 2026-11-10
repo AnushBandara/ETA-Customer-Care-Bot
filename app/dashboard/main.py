@@ -12,12 +12,13 @@ from typing import Annotated
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from alembic.util import CommandError as AlembicError
 from fastapi import FastAPI, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app import logging as app_logging
 from app.alerts import watchdog
@@ -63,22 +64,39 @@ def to_login(request: Request, _exc: NotLoggedIn) -> Response:
 
 @app.get("/healthz")
 def healthz() -> JSONResponse:
-    """For the host's smoke check (design §16.2): the database answers and the schema is at
-    the newest migration. No session needed; Caddy answers 404 for it on the LAN."""
+    """For the host's smoke check (design §16.2): the database answers and its schema suits
+    this code. No session needed; Caddy answers 404 for it on the LAN."""
     try:
         with transaction() as session:
             current = session.scalar(text("SELECT version_num FROM alembic_version"))
     except OperationalError:
         return JSONResponse({"database": "unreachable"}, status_code=503)
-    ok = current == migrations_head()
-    body = {"database": "ok", "migrations": "current" if ok else "behind"}
-    return JSONResponse(body, status_code=200 if ok else 503)
+    except ProgrammingError:  # no alembic_version table: never migrated
+        current = None
+    state = migration_state(current)
+    body = {"database": "ok", "migrations": state}
+    return JSONResponse(body, status_code=503 if state == "behind" else 200)
+
+
+def migration_state(current: str | None) -> str:
+    """`current` at this code's newest migration; `ahead` when the database has a newer
+    release's migration, which happens after a rollback and is fine for one release
+    (design §19.4); `behind` when migrations still have to run."""
+    scripts = migration_scripts()
+    if current == scripts.get_current_head():
+        return "current"
+    if current is None:
+        return "behind"
+    try:
+        scripts.get_revision(current)
+    except AlembicError:
+        return "ahead"  # a revision this code does not know
+    return "behind"
 
 
 @lru_cache
-def migrations_head() -> str:
-    config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
-    return ScriptDirectory.from_config(config).get_current_head()
+def migration_scripts() -> ScriptDirectory:
+    return ScriptDirectory.from_config(Config(str(Path(__file__).parents[2] / "alembic.ini")))
 
 
 @app.get("/login", response_class=HTMLResponse)

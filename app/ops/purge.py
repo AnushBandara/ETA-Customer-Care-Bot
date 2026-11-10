@@ -2,9 +2,13 @@
 
 `forget` nulls customer text and names but keeps rows, counts, and ids, so metrics and
 history stay whole: `events.text` (and a referral event's `ref`), `outbound_messages.
-rendered_text`, `conversations.first_name`, and referral details beyond the ad id and time.
-Staff use it on one conversation (Delete customer data). The purge applies it to everything
-older than `retention_days_text` once the owner sets that; until then it keeps all text.
+rendered_text`, `conversations.first_name`, referral details beyond the ad id and time, and
+the free text staff wrote about the customer (milestone evidence, review notes). Staff use
+it on one conversation (Delete customer data). The purge applies it to everything older
+than `retention_days_text` once the owner sets that; until then it keeps all text.
+
+A forgotten name counts as just looked up (`first_name_at` = now), so neither a queued
+profile job nor the 30-day refresh fetches it straight back.
 """
 
 import logging
@@ -22,6 +26,7 @@ from app.jobs.celery_app import app
 log = logging.getLogger(__name__)
 
 ATTEMPTS_KEPT = timedelta(days=1)  # far longer than the 15-minute rate-limit window
+DELETED = "(deleted)"
 
 # Referral details shrink to the ad id and time, which the Overview counts by.
 _REFERRAL = (
@@ -40,12 +45,33 @@ WHERE ({where}) AND rendered_text IS NOT NULL
 # Built from the constant above only; values are bound parameters.
 _CONVERSATIONS = f"""
 UPDATE conversations SET first_name = NULL, updated_at = now(),
+  first_name_at = CASE WHEN first_name IS NOT NULL THEN now() ELSE first_name_at END,
   first_referral = {_REFERRAL.format(c="first_referral")},
   last_referral = {_REFERRAL.format(c="last_referral")}
 WHERE ({{where}}) AND (first_name IS NOT NULL
   OR first_referral IS DISTINCT FROM {_REFERRAL.format(c="first_referral")}
   OR last_referral IS DISTINCT FROM {_REFERRAL.format(c="last_referral")})
 """  # noqa: S608
+# Staff free text. System evidence (such as "outbound:12") is kept.
+_MILESTONES = f"""
+UPDATE milestones SET evidence = '{DELETED}'
+WHERE ({{where}}) AND recorded_by IS NOT NULL AND evidence <> '{DELETED}'
+"""  # noqa: S608
+_REVIEWS = """
+UPDATE review_items SET note = NULL WHERE ({where}) AND note IS NOT NULL
+"""
+_OUTBOUND_OF = "outbound_id IN (SELECT id FROM outbound_messages WHERE conversation_id = :v)"
+# table: (statement, one conversation, older than a time)
+_FORGET = {
+    "events": (_EVENTS, "conversation_id = :v", "received_at < :v"),
+    "outbound_messages": (
+        _OUTBOUND, "conversation_id = :v",
+        "decision_id IN (SELECT id FROM decisions WHERE created_at < :v)",
+    ),
+    "conversations": (_CONVERSATIONS, "id = :v", "coalesce(last_inbound_at, created_at) < :v"),
+    "milestones": (_MILESTONES, "conversation_id = :v", "recorded_at < :v"),
+    "review_items": (_REVIEWS, _OUTBOUND_OF, "created_at < :v"),
+}  # fmt: skip
 
 
 def forget(
@@ -55,25 +81,14 @@ def forget(
     Returns how many rows changed per table."""
     if (conversation_id is None) == (before is None):
         raise ValueError("give exactly one of conversation_id and before")
-    if conversation_id is not None:
-        wheres = ("conversation_id = :v", "conversation_id = :v", "id = :v")
-        value: int | datetime = conversation_id
-    else:
-        wheres = (
-            "received_at < :v",
-            "decision_id IN (SELECT id FROM decisions WHERE created_at < :v)",
-            "coalesce(last_inbound_at, created_at) < :v",
-        )
-        value = before
-    counts = {}
-    for table, sql, where in zip(
-        ("events", "outbound_messages", "conversations"),
-        (_EVENTS, _OUTBOUND, _CONVERSATIONS),
-        wheres,
-        strict=True,
-    ):
-        counts[table] = session.execute(text(sql.format(where=where)), {"v": value}).rowcount
-    return counts
+    one = conversation_id is not None
+    value = conversation_id if one else before
+    return {
+        table: session.execute(
+            text(sql.format(where=by_conversation if one else by_time)), {"v": value}
+        ).rowcount
+        for table, (sql, by_conversation, by_time) in _FORGET.items()
+    }
 
 
 def retention_days(session: Session) -> int | None:
