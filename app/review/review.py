@@ -64,15 +64,18 @@ def handoff_from_review(session: Session, review_id: int, user_id: int) -> int:
     Takes the conversation lock (waiting) before changing anything, so it never races a
     decide or send handler. Returns the handoff id.
     """
-    item = session.get(ReviewItem, review_id)
-    if item is None:
+    conversation_id = session.scalar(
+        select(OutboundMessage.conversation_id)
+        .join(ReviewItem, ReviewItem.outbound_id == OutboundMessage.id)
+        .where(ReviewItem.id == review_id)
+    )
+    if conversation_id is None:
         raise ReviewError(f"no review item {review_id}")
+    conversation_lock(session, conversation_id, wait=True)
+    # Read the verdict only now, locked, so a change to `correct` meanwhile is seen.
+    item = session.get(ReviewItem, review_id, with_for_update=True, populate_existing=True)
     if item.verdict in (None, "correct"):
         raise ReviewError("only a reply judged wrong can be handed to staff from review")
-    conversation_id = session.scalar(
-        select(OutboundMessage.conversation_id).where(OutboundMessage.id == item.outbound_id)
-    )
-    conversation_lock(session, conversation_id, wait=True)
     conv = session.get(Conversation, conversation_id, populate_existing=True)
     handoff_id = open_handoff(session, conv, "REVIEW_FLAGGED")
     _audit(session, user_id, "review_handoff", review_id, {"handoff_id": handoff_id})

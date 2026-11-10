@@ -108,6 +108,7 @@ def handle_label_sync(job: Job) -> None:
                 ContactLabel.observed_seq,
                 ContactLabel.attempts,
                 LabelDefinition.graph_label_id,
+                LabelDefinition.enabled,
                 Conversation.psid,
             )
             .join(LabelDefinition, LabelDefinition.key == ContactLabel.label_key)
@@ -117,60 +118,89 @@ def handle_label_sync(job: Job) -> None:
                 ContactLabel.label_key == key,
             )
         ).one_or_none()
-        if row is None or row.observed_seq == row.desired_seq or not row.graph_label_id:
-            complete(session, job)  # already in sync, or no longer mapped
+        if (
+            row is None
+            or row.observed_seq == row.desired_seq
+            or not (row.graph_label_id and row.enabled)
+        ):
+            complete(session, job)  # in sync, or a label we no longer manage
             return
     outcome = errors.classify(_apply(row.graph_label_id, row.psid, row.desired))
-    where = (ContactLabel.conversation_id == job.conversation_id, ContactLabel.label_key == key)
+    seq = row.desired_seq
+    # Every write is guarded: a job for an older change never overwrites a newer result.
+    newer_not_applied = (
+        ContactLabel.conversation_id == job.conversation_id,
+        ContactLabel.label_key == key,
+        or_(ContactLabel.observed_seq.is_(None), ContactLabel.observed_seq < seq),
+    )
     with transaction() as session:
         if outcome.kind == errors.OK:
-            session.execute(
+            applied = session.execute(
                 update(ContactLabel)
-                .where(
-                    *where,
-                    or_(
-                        ContactLabel.observed_seq.is_(None),
-                        ContactLabel.observed_seq < row.desired_seq,
-                    ),
-                )
+                .where(*newer_not_applied)
                 .values(
                     observed=row.desired,
-                    observed_seq=row.desired_seq,
+                    observed_seq=seq,
                     attempts=0,
                     last_error=None,
-                    sync_status=case(
-                        (ContactLabel.desired_seq == row.desired_seq, "synced"), else_="pending"
-                    ),
+                    sync_status=case((ContactLabel.desired_seq == seq, "synced"), else_="pending"),
                     updated_at=func.now(),
                 )
-            )  # a newer change has its own job (set_label) or the reconcile sweep
+            ).rowcount
+            if not applied:
+                # A newer change was applied while this call was in flight, and this call
+                # may have reached Meta after it. Meta's state is unknown: sync it again.
+                _resync(session, job.conversation_id, key)
             complete(session, job)
         elif outcome.kind in (errors.RETRYABLE, errors.UNCERTAIN):
             # Adding or removing a label twice is harmless, so any doubt means: try again.
-            session.execute(
+            waiting = session.execute(
                 update(ContactLabel)
-                .where(*where)
+                .where(*newer_not_applied)
                 .values(
                     sync_status="failed_retrying",
                     attempts=ContactLabel.attempts + 1,
                     last_error=outcome.reason,
                     updated_at=func.now(),
                 )
-            )
-            delay = min(2.0 ** (row.attempts + 1), MAX_RETRY_DELAY)
-            retry_later(session, job, delay, outcome.reason, counts=False)
-        else:  # permission, token, unknown label: staff and an admin must look (S14, S15)
+            ).rowcount
+            if waiting:
+                delay = min(2.0 ** (row.attempts + 1), MAX_RETRY_DELAY)
+                retry_later(session, job, delay, outcome.reason, counts=False)
+            else:
+                complete(session, job)  # a newer change already reached Meta
+        else:
             session.execute(
                 update(ContactLabel)
-                .where(*where)
+                .where(*newer_not_applied)
                 .values(
-                    sync_status="failed_permission",
+                    sync_status=_failed_status(outcome),
                     last_error=f"{outcome.reason} code={outcome.code}",
                     updated_at=func.now(),
                 )
             )
             complete(session, job)
     log.info("label %s for conversation %s: %s", key, job.conversation_id, outcome.reason)
+
+
+def _failed_status(outcome: errors.Outcome) -> str:
+    """`failed` when only this contact is affected (blocked or deleted the Page, a policy);
+    otherwise `failed_permission`, which needs an admin (token, permission, unknown label)."""
+    if outcome.reason == "recipient_unavailable" or outcome.reason.startswith("policy_"):
+        return "failed"
+    return "failed_permission"
+
+
+def _resync(session: Session, conversation_id: int, key: str) -> None:
+    seq = session.scalar(
+        update(ContactLabel)
+        .where(ContactLabel.conversation_id == conversation_id, ContactLabel.label_key == key)
+        .values(observed=None, observed_seq=None, sync_status="pending", updated_at=func.now())
+        .returning(ContactLabel.desired_seq)
+    )
+    job_key = f"label:{conversation_id}:{key}:{seq}:s{time.time_ns()}"
+    job_id = create_job(session, "label_sync", LABEL_QUEUE, job_key, conversation_id)
+    publish_after_commit(session, job_id, LABEL_QUEUE)
 
 
 HANDLERS["label_sync"] = handle_label_sync
@@ -194,14 +224,15 @@ def reconcile_labels() -> int:
         Job.kind == "label_sync",
         Job.status.in_(("pending", "claimed")),
         Job.conversation_id == ContactLabel.conversation_id,
-        Job.idempotency_key.like(
-            func.concat("label:", ContactLabel.conversation_id, ":", ContactLabel.label_key, ":%")
-        ),
+        func.split_part(Job.idempotency_key, ":", 3) == ContactLabel.label_key,
     )
     with transaction() as session:
         rows = session.execute(
             select(ContactLabel.conversation_id, ContactLabel.label_key, ContactLabel.desired_seq)
+            .join(LabelDefinition, LabelDefinition.key == ContactLabel.label_key)
             .where(
+                LabelDefinition.enabled,  # only labels we manage, or jobs would churn
+                LabelDefinition.graph_label_id.is_not(None),
                 ContactLabel.sync_status.in_(("pending", "failed_retrying")),
                 or_(
                     ContactLabel.observed_seq.is_(None),

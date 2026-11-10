@@ -1,5 +1,6 @@
 """Label sync, setup tools, review, and return to bot (plan S10.6: T05, T06, T16)."""
 
+import httpx
 import pytest
 
 from app.db.session import transaction
@@ -107,7 +108,7 @@ def review_items():
 def test_label_sync_tool_creates_missing_and_maps_existing(meta):
     meta.configure(labels=["Human Needed", "VIP"])  # one approved label already exists
     existing = {name: i for i, name in meta.state()["labels"].items()}
-    assert labels_tool.sync() == {"mapped": 4, "created": 3, "backfilled": 0}
+    assert labels_tool.sync() == {"mapped": 4, "created": 3, "backfilled": 0, "requeued": 0}
     ids = dict(sql("SELECT key, graph_label_id FROM label_definitions").all())
     assert ids["HUMAN_NEEDED"] == existing["Human Needed"]
     assert ids["CONVERTED"] is None  # disabled: never created
@@ -368,3 +369,133 @@ def test_reconcile_skips_a_job_that_already_exists(meta, mapped, catalog, monkey
     monkeypatch.setattr(labels_module, "create_job", lambda *args: None)  # a same-second rerun
     assert reconcile_labels() == 1
     assert sql("SELECT count(*) FROM jobs WHERE kind = 'label_sync'").scalar() == 1
+
+
+# --- review fixes: races and statuses --------------------------------------------------------
+
+
+def run_label_job(job_id):
+    sql("UPDATE jobs SET due_at = now() WHERE id = :j", j=job_id)
+    tasks.run_job(job_id)
+
+
+def test_a_stale_success_forces_a_fresh_sync(meta, mapped, catalog, monkeypatch):
+    from app.handoff import labels as labels_module
+
+    say("nothing matches this")  # job 1: add
+    real, inner = labels_module._apply, []
+
+    def slow_add(graph_id, psid, desired):
+        if not inner:  # while job 1's add is in flight, staff resolve and job 2 removes
+            inner.append(True)
+            resolve(catalog)
+            run_label_job(label_jobs()[1])
+        return real(graph_id, psid, desired)  # job 1's add lands after the remove
+
+    monkeypatch.setattr(labels_module, "_apply", slow_add)
+    run_label_job(label_jobs()[0])
+    assert assigned(meta, mapped["HUMAN_NEEDED"])  # Meta now has the wrong state ...
+    row = label()
+    assert (row.sync_status, row.observed_seq) == ("pending", None)  # ... and we know it
+    monkeypatch.setattr(labels_module, "_apply", real)
+    run_jobs("label_sync")
+    assert not assigned(meta, mapped["HUMAN_NEEDED"])
+    assert (label().sync_status, label().observed_seq) == ("synced", 2)
+
+
+def test_a_stale_failure_never_marks_a_synced_label(meta, mapped, catalog, monkeypatch):
+    from app.handoff import labels as labels_module
+
+    say("nothing matches this")
+    real, inner = labels_module._apply, []
+
+    def failing_add(graph_id, psid, desired):
+        if not inner:
+            inner.append(True)
+            resolve(catalog)
+            run_label_job(label_jobs()[1])
+            return httpx.Response(400, json={"error": {"code": 200}})
+        return real(graph_id, psid, desired)
+
+    monkeypatch.setattr(labels_module, "_apply", failing_add)
+    run_label_job(label_jobs()[0])
+    row = label()
+    assert (row.sync_status, row.observed_seq, row.last_error) == ("synced", 2, None)
+
+
+@pytest.mark.parametrize(
+    ("step", "status"),
+    [
+        ({"code": 551}, "failed"),  # this contact blocked or left: no admin alert
+        ({"code": 10, "subcode": 2018065}, "failed"),
+        ({"code": 100}, "failed_permission"),  # an unknown label: an admin must re-map
+        ({"code": 190}, "failed_permission"),
+    ],
+)
+def test_failure_statuses(meta, mapped, catalog, step, status):
+    say("nothing matches this")
+    meta.script({"path": "/label", **step})
+    run_jobs("label_sync")
+    assert label().sync_status == status
+
+
+def test_sync_tool_requeues_permission_failures(meta, mapped, catalog):
+    say("nothing matches this")
+    meta.script({"path": "/label", "code": 200})
+    run_jobs("label_sync")
+    assert label().sync_status == "failed_permission"
+    assert reconcile_labels() == 0  # not retried on its own
+    assert labels_tool.sync()["requeued"] == 1  # the admin fixed the permission
+    assert reconcile_labels() == 1
+    run_jobs("label_sync")
+    assert label().sync_status == "synced"
+
+
+def test_unmapped_and_disabled_labels_are_not_reconciled(meta, mapped, catalog):
+    say("nothing matches this")
+    sql("UPDATE jobs SET status = 'failed' WHERE kind = 'label_sync'")
+    sql("UPDATE label_definitions SET enabled = false WHERE key = 'HUMAN_NEEDED'")
+    assert reconcile_labels() == 0
+    sql("UPDATE label_definitions SET enabled = true, graph_label_id = NULL "
+        "WHERE key = 'HUMAN_NEEDED'")  # fmt: skip
+    assert reconcile_labels() == 0
+    sql("UPDATE label_definitions SET enabled = true WHERE key = 'HUMAN_NEEDED'")
+
+
+def test_disabled_label_job_does_nothing(meta, mapped, catalog):
+    say("nothing matches this")
+    sql("UPDATE label_definitions SET enabled = false WHERE key = 'HUMAN_NEEDED'")
+    try:
+        run_jobs("label_sync")
+    finally:
+        sql("UPDATE label_definitions SET enabled = true WHERE key = 'HUMAN_NEEDED'")
+    assert meta.calls("/label") == []
+
+
+def test_sync_tool_unmaps_a_label_gone_from_the_page(meta):
+    sql("UPDATE label_definitions SET graph_label_id = 'deleted_label' WHERE key = 'CONVERTED'")
+    labels_tool.sync()
+    assert (
+        sql("SELECT graph_label_id FROM label_definitions WHERE key = 'CONVERTED'").scalar() is None
+    )
+
+
+def test_a_stale_retryable_error_is_not_retried(meta, mapped, catalog, monkeypatch):
+    from app.handoff import labels as labels_module
+
+    say("nothing matches this")
+    real, inner = labels_module._apply, []
+
+    def timing_out_add(graph_id, psid, desired):
+        if not inner:
+            inner.append(True)
+            resolve(catalog)
+            run_label_job(label_jobs()[1])
+            return httpx.Response(500)
+        return real(graph_id, psid, desired)
+
+    monkeypatch.setattr(labels_module, "_apply", timing_out_add)
+    run_label_job(label_jobs()[0])
+    assert label().sync_status == "synced"
+    statuses = sql("SELECT status FROM jobs WHERE kind = 'label_sync' ORDER BY id").scalars()
+    assert list(statuses) == ["done", "done"]  # the stale job did not retry

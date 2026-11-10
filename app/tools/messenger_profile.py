@@ -92,8 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     except ProfileError as exc:
         print(f"messenger profile push failed: {exc}", file=sys.stderr)
         return 1
-    breakers = body.get("ice_breakers", [{"call_to_actions": []}])[0]["call_to_actions"]
-    print(f"pushed Get Started, the persistent menu, and {len(breakers)} ice breakers")
+    breakers = sum(len(group["call_to_actions"]) for group in body.get("ice_breakers", []))
+    print(f"pushed Get Started, the persistent menu, and {breakers} ice breakers")
     return 0
 
 

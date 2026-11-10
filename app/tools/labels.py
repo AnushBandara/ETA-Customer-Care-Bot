@@ -4,8 +4,10 @@ Usage:
   python -m app.tools.labels sync
 
 Lists the Page's custom labels, creates any enabled approved label that is missing, and
-stores the Graph ids. Labels are never created during reply processing. Conversations that
-already have an open handoff then get HUMAN_NEEDED, in case they opened before the mapping.
+stores the Graph ids. A label no longer on the Page and not created (a disabled one) is
+unmapped. Labels are never created during reply processing. Then it catches up: open handoffs
+get HUMAN_NEEDED, in case they opened before the mapping, and syncs that failed for want of
+a permission or a label are queued again, for after an admin fixed the cause.
 """
 
 import argparse
@@ -13,9 +15,9 @@ import sys
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
-from app.db.models.handoffs import Handoff, LabelDefinition
+from app.db.models.handoffs import ContactLabel, Handoff, LabelDefinition
 from app.db.session import transaction
 from app.handoff.handoff import HUMAN_NEEDED
 from app.handoff.labels import set_label
@@ -58,9 +60,14 @@ def sync() -> dict[str, int]:
             ids[key] = _call(meta_graph.graph().create_label, name)["id"]
             created += 1
     with transaction() as session:
-        for key, graph_id in ids.items():
-            session.get(LabelDefinition, key).graph_label_id = graph_id
+        for key, *_ in wanted:
+            session.get(LabelDefinition, key).graph_label_id = ids.get(key)
         session.flush()
+        requeued = session.execute(
+            update(ContactLabel)
+            .where(ContactLabel.sync_status == "failed_permission")
+            .values(sync_status="pending", attempts=0, last_error=None, updated_at=func.now())
+        ).rowcount  # reconcile_labels queues them within a minute
         open_conversations = session.scalars(
             select(Handoff.conversation_id).where(Handoff.status == "open")
         ).all()
@@ -68,7 +75,7 @@ def sync() -> dict[str, int]:
             set_label(session, conv_id, HUMAN_NEEDED, True) is not None
             for conv_id in open_conversations
         )
-    return {"mapped": len(ids), "created": created, "backfilled": backfilled}
+    return {"mapped": len(ids), "created": created, "backfilled": backfilled, "requeued": requeued}
 
 
 def _call(method, *args) -> dict[str, Any]:
