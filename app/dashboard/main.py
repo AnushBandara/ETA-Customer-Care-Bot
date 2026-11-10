@@ -1,17 +1,23 @@
 """The dashboard app: login and every staff screen (plans S13 and S14, design §16).
 
 It runs separately from the webhook app, so the public path can never reach these routes.
-Every route except /login and /static requires a session (`require`).
+Every route except /login, /healthz, and /static requires a session (`require`).
 """
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Form, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app import logging as app_logging
 from app.alerts import watchdog
@@ -53,6 +59,26 @@ def to_login(request: Request, _exc: NotLoggedIn) -> Response:
     if request.headers.get("hx-request"):
         return Response(status_code=200, headers={"HX-Redirect": "/login"})  # whole page
     return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/healthz")
+def healthz() -> JSONResponse:
+    """For the host's smoke check (design §16.2): the database answers and the schema is at
+    the newest migration. No session needed; Caddy answers 404 for it on the LAN."""
+    try:
+        with transaction() as session:
+            current = session.scalar(text("SELECT version_num FROM alembic_version"))
+    except OperationalError:
+        return JSONResponse({"database": "unreachable"}, status_code=503)
+    ok = current == migrations_head()
+    body = {"database": "ok", "migrations": "current" if ok else "behind"}
+    return JSONResponse(body, status_code=200 if ok else 503)
+
+
+@lru_cache
+def migrations_head() -> str:
+    config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
+    return ScriptDirectory.from_config(config).get_current_head()
 
 
 @app.get("/login", response_class=HTMLResponse)

@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     telegram_base_url: str = "https://api.telegram.org"  # tests point it at the fake Telegram
 
     backup_age_recipient: str = ""
+    backup_dir: str = "/backups"  # bind-mounted from ./backups on the host
     lan_ip: str = ""
     dashboard_host: str = ""
     tz_display: str = "Asia/Colombo"

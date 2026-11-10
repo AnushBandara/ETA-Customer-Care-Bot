@@ -176,6 +176,40 @@ def test_conversation_timeline():
     assert c.get("/conversations/999999999").status_code == 404
 
 
+def test_delete_customer_data():
+    conv = demo_conv("demo-1")  # Kamal: a name, a first ad, texts, and a named reply
+    path = f"/conversations/{conv}/delete-data"
+    counts = "SELECT (SELECT count(*) FROM events WHERE conversation_id = :c), " \
+             "(SELECT count(*) FROM outbound_messages WHERE conversation_id = :c)"  # fmt: skip
+    before = sql(counts, c=conv).one()
+    rep, admin = signed_in("rep"), signed_in("admin")
+    assert "Delete customer data" not in rep.get(f"/conversations/{conv}").text
+    assert "Delete customer data" in admin.get(f"/conversations/{conv}").text
+    assert post(rep, path, confirm="yes").status_code == 403
+    assert post(admin, path).status_code == 400  # the box was not ticked
+    assert sql("SELECT first_name FROM conversations WHERE id = :c", c=conv).scalar() == "Kamal"
+
+    assert post(admin, path, confirm="yes").status_code == 303
+    row = sql("SELECT * FROM conversations WHERE id = :c", c=conv).one()
+    assert row.first_name is None and row.first_referral == {"ad_id": "120000000000001"}
+    texts = sql("SELECT text FROM events WHERE conversation_id = :c", c=conv).scalars().all()
+    replies = sql(
+        "SELECT rendered_text FROM outbound_messages WHERE conversation_id = :c", c=conv
+    ).scalars().all()  # fmt: skip
+    assert set(texts) == {None} and set(replies) == {None}
+    assert sql(counts, c=conv).one() == before  # rows and counts stay
+    audit = sql(
+        "SELECT actor_id, details FROM audit_log WHERE action = 'customer_data_delete' "
+        "AND target_id = :c", c=str(conv),
+    ).one()  # fmt: skip
+    assert audit.details == {"events": 1, "outbound_messages": 1, "conversations": 1}
+    page = admin.get(f"/conversations/{conv}").text
+    assert "Kamal" not in page and "hello demo" not in page
+    other = demo_conv("demo-4")
+    assert sql("SELECT first_name FROM conversations WHERE id = :c", c=other).scalar() == "Ruwan"
+    assert post(admin, "/conversations/999999999/delete-data", confirm="yes").status_code == 404
+
+
 def test_record_a_milestone_and_refresh_the_name():
     c = signed_in("rep")
     conv = demo_conv("demo-3")
