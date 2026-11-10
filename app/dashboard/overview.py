@@ -135,7 +135,7 @@ def metrics(session, params: dict) -> dict:
 HEALTH = {
     "heartbeats": "SELECT component, instance, at FROM heartbeats ORDER BY component, instance",
     "oldest": """SELECT min(due_at) FROM jobs
-                 WHERE status = 'pending' AND kind IN ('decide', 'send')""",
+                 WHERE status = 'pending' AND kind IN ('decide', 'send') AND due_at <= now()""",
     "last_webhook": "SELECT max(received_at) FROM events",
     "queues": "SELECT queue, count(*) FROM jobs WHERE status = 'pending' GROUP BY 1 ORDER BY 1",
     "bad_sends": """SELECT count(*) FROM outbound_messages o

@@ -4,6 +4,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 
@@ -171,7 +172,7 @@ async def record_gateway_total(request: Request, staff: Admin):
         amount = parse_usd(str(form.get("gateway_usd", "")))
         reconcile.record_gateway_total(session, amount, staff.id, release, note or None)
 
-    return _result(request, staff, _done(action))
+    return await run_in_threadpool(lambda: _result(request, staff, _done(action)))
 
 
 @router.post("/automation/pause")

@@ -5,7 +5,7 @@
 <section class="card">
   <h1>Spend and controls</h1>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <p>Month {{ period.period_start|local("%Y-%m-%d %H:%M") }} to {{ period.period_end|local("%Y-%m-%d %H:%M") }} (Asia/Colombo). The cap resets at the end.</p>
+  <p>Month {{ period.period_start|local("%Y-%m-%d %H:%M") }} to {{ period.period_end|local("%Y-%m-%d %H:%M") }} ({{ tz_name }}). The cap resets at the end.</p>
   {% if used_percent is not none and used_percent >= near %}
   <div class="banner" role="alert">Spend and reservations are at {{ "%.0f"|format(used_percent) }}% of the cap (warning at {{ near }}%).</div>
   {% endif %}

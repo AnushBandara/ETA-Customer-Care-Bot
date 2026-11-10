@@ -7,10 +7,12 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.config import get_settings
 from app.dashboard.auth import Admin, Staff
 from app.dashboard.common import audit, back, page, set_setting
 from app.db.models.handoffs import ContactLabel, LabelDefinition
@@ -45,8 +47,11 @@ class SettingsError(ValueError):
     pass
 
 
+def topics(session) -> list[str]:
+    return sorted({HUMAN, *session.scalars(select(SensitiveTerm.topic).distinct())})
+
+
 def settings_view(session) -> dict:
-    topics = sorted({HUMAN, *session.scalars(select(SensitiveTerm.topic).distinct())})
     label_counts = {}
     for key, status, count in session.execute(
         select(ContactLabel.label_key, ContactLabel.sync_status, func.count()).group_by(
@@ -58,7 +63,7 @@ def settings_view(session) -> dict:
         "terms": session.scalars(
             select(SensitiveTerm).order_by(SensitiveTerm.topic, SensitiveTerm.normalized_term)
         ).all(),
-        "topics": topics,
+        "topics": topics(session),
         "languages": LANGUAGES,
         "domains": session.scalars(
             select(AllowedLinkDomain.domain).order_by(AllowedLinkDomain.domain)
@@ -101,7 +106,7 @@ def _apply(request, staff, action, next_url="/settings"):
 
 
 def _int(value: str, name: str, low: int, high: int) -> int:
-    if not value.strip().isdigit() or not low <= int(value) <= high:
+    if not value.strip().isdecimal() or not low <= int(value) <= high:
         raise SettingsError(f"{name}: a whole number from {low} to {high}.")
     return int(value)
 
@@ -123,7 +128,7 @@ def add_term(
         normalized = normalize(term)
         if not normalized or len(normalized) > MAX_TERM:
             raise SettingsError(f"Enter a term of 1-{MAX_TERM} characters.")
-        if topic not in settings_view(session)["topics"]:
+        if topic not in topics(session):
             raise SettingsError("Choose a topic.")
         if language and language not in LANGUAGES:
             raise SettingsError("Choose a language.")
@@ -163,19 +168,27 @@ def add_domain(request: Request, staff: Admin, domain: Annotated[str, Form()] = 
 
 @router.post("/settings/domains/delete")
 def delete_domain(request: Request, staff: Admin, domain: Annotated[str, Form()] = ""):
-    """Refused while a current message links to it, so no saved message breaks the rule."""
+    """Refused while a current message has a link that only this domain allows."""
+
+    def covered(host: str, domains) -> bool:
+        return any(host == d or host.endswith(f".{d}") for d in domains)
 
     def action(session):
+        value = domain.strip().lower()
+        remaining = set(session.scalars(select(AllowedLinkDomain.domain))) - {value}
         links = session.scalars(
             select(func.unnest(MessageVersion.links))
             .join(Message, Message.current_version_id == MessageVersion.id)
             .where(Message.status != "archived")
         ).all()
-        hosts = {(urlsplit(link).hostname or "").lower() for link in links}
-        if any(host == domain or host.endswith(f".{domain}") for host in hosts):
-            raise SettingsError(f"A message still links to {domain}. Change it first.")
-        session.execute(delete(AllowedLinkDomain).where(AllowedLinkDomain.domain == domain))
-        audit(session, staff.id, "domain_delete", "link_domain", domain)
+        for host in {(urlsplit(link).hostname or "").lower() for link in links}:
+            if covered(host, {value}) and not covered(host, remaining):
+                raise SettingsError(f"A message still links to {host}. Change it first.")
+        removed = session.execute(
+            delete(AllowedLinkDomain).where(AllowedLinkDomain.domain == value)
+        ).rowcount
+        if removed:
+            audit(session, staff.id, "domain_delete", "link_domain", value)
 
     return _apply(request, staff, action)
 
@@ -215,7 +228,7 @@ async def thresholds(request: Request, staff: Admin):
         for name, value in values.items():
             set_setting(session, name, value, staff.id)
 
-    return _apply(request, staff, action)
+    return await run_in_threadpool(_apply, request, staff, action)
 
 
 @router.post("/settings/start")
@@ -239,7 +252,7 @@ def active_hours(
     def action(session):
         if not (HOUR_RE.fullmatch(start) and HOUR_RE.fullmatch(end)):
             raise SettingsError("Enter times as HH:MM.")
-        hours = {"start": start, "end": end, "tz": "Asia/Colombo"}
+        hours = {"start": start, "end": end, "tz": get_settings().tz_display}
         set_setting(session, "active_hours", hours, staff.id)
 
     return _apply(request, staff, action)
@@ -265,7 +278,7 @@ async def profile(request: Request, staff: Admin):
         set_setting(session, "menu_labels", menu, staff.id)
         set_setting(session, "ice_breakers", breakers, staff.id)
 
-    return _apply(request, staff, action)
+    return await run_in_threadpool(_apply, request, staff, action)
 
 
 @router.post("/settings/profile/push")

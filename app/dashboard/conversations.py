@@ -169,8 +169,10 @@ def record_milestone(
 def refresh_name(conversation_id: int, staff: Rep):
     """Ask Meta for the first name again, through the normal profile job (NAME-01)."""
     with transaction() as session:
-        if session.get(Conversation, conversation_id) is None:
+        conv = session.get(Conversation, conversation_id)
+        if conv is None:
             raise HTTPException(404, "No such conversation.")
+        conv.first_name_at = None  # due now; a failed lookup still keeps the stored name
         stamp = int(now(session).timestamp())
         key = f"profile:{conversation_id}:staff:{stamp}"
         job_id = create_job(session, "profile_fetch", "profile", key, conversation_id)

@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
@@ -67,7 +68,7 @@ def form_data(form) -> dict[str, Any]:
                 "phrase": phrase,
                 "language": text(f"t{i}.language").strip() or None,
                 "after_key": text(f"t{i}.after_key").strip() or None,
-                "window_min": int(window) if window.isdigit() else (window or None),
+                "window_min": int(window) if window.isdecimal() else (window or None),
             }
         )
     return data
@@ -147,7 +148,11 @@ def new_message_page(request: Request, staff: Admin):
 
 @router.post("/messages")
 async def create_message(request: Request, staff: Admin):
-    form = await request.form()
+    # The form is read here; the database work runs in a thread, off the event loop.
+    return await run_in_threadpool(_create, request, staff, await request.form())
+
+
+def _create(request, staff, form):
     key, name = str(form.get("key", "")).strip(), str(form.get("name", "")).strip()
     try:
         with transaction() as session:
@@ -191,7 +196,11 @@ def edit_page(request: Request, message_id: int, staff: Admin):
 
 @router.post("/messages/{message_id}")
 async def save_message(request: Request, message_id: int, staff: Admin):
-    data = form_data(await request.form())
+    return await run_in_threadpool(_save, request, message_id, staff, await request.form())
+
+
+def _save(request, message_id, staff, form):
+    data = form_data(form)
     try:
         with transaction() as session:
             versions.save_version(session, message_id, data, staff.id)
@@ -205,7 +214,11 @@ async def save_message(request: Request, message_id: int, staff: Admin):
 @router.post("/messages/{message_id}/validate", response_class=HTMLResponse)
 async def validate_message(request: Request, message_id: int, staff: Admin):
     """Live checks while editing (HTMX). Nothing is saved."""
-    data = form_data(await request.form())
+    return await run_in_threadpool(_validate, request, message_id, staff, await request.form())
+
+
+def _validate(request, message_id, staff, form):
+    data = form_data(form)
     with transaction() as session:
         message = _message(session, message_id)
         errors = validate_version(data, message.key, versions.load_catalog(session))

@@ -542,7 +542,7 @@ def test_edge_paths_across_screens(monkeypatch):
     sql("UPDATE conversations SET last_inbound_at = NULL WHERE id = :c", c=demo_conv("demo-2"))
     assert "Unknown" in c.get("/queue").text
     resolved = handoff_of("demo-5")
-    post(c, f"/handoffs/{resolved}/claim")  # not open: nothing changes
+    assert post(c, f"/handoffs/{resolved}/claim").status_code == 409  # not open
     assert sql("SELECT status FROM handoffs WHERE id = :i", i=resolved).scalar() == "resolved"
 
     sql("INSERT INTO contact_labels (conversation_id, label_key, desired, desired_seq, "
@@ -552,3 +552,60 @@ def test_edge_paths_across_screens(monkeypatch):
     assert post(c, "/settings/review", mode="all").status_code == 303
     assert setting("review_mode") == "all"
     assert post(c, "/blockers/999999999/resolve").status_code == 303
+
+
+def test_review_fixes(monkeypatch):
+    """Code review fixes: forced name refresh, no silent takeover, stale clicks, domains,
+    overdue jobs only, odd digits, and review context."""
+    from app.dashboard import overview
+
+    admin, rep = signed_in("admin"), signed_in("rep")
+    conv = demo_conv("demo-3")
+    sql("UPDATE conversations SET first_name_at = now() - interval '2 days' WHERE id = :c", c=conv)
+    post(rep, f"/conversations/{conv}/refresh-name")
+    assert sql("SELECT first_name_at FROM conversations WHERE id = :c", c=conv).scalar() is None
+
+    claimed = handoff_of("demo-4")  # the admin's case
+    assert post(rep, f"/handoffs/{claimed}/claim").status_code == 409
+    assert "Ruwan" in rep.get("/queue").text
+    row = re.search(r"Ruwan.*?</tr>", rep.get("/queue").text, re.S).group(0)
+    assert f"/handoffs/{claimed}/claim" not in row  # no Claim button on someone else's case
+    post(admin, f"/handoffs/{claimed}/resolve")
+    stale = post(rep, f"/handoffs/{claimed}/return")
+    assert stale.status_code == 409 and "Reload" in stale.text
+
+    post(admin, "/settings/domains", domain="app.example.com")
+    sql("UPDATE message_versions SET links = ARRAY['https://app.example.com/x'] WHERE id = "
+        "(SELECT current_version_id FROM messages WHERE key = 'DEMO_LINK')")  # fmt: skip
+    assert post(admin, "/settings/domains/delete", domain=" Example.COM ").status_code == 303
+    gone = sql("SELECT count(*) FROM allowed_link_domains WHERE domain = 'example.com'").scalar()
+    assert gone == 0  # app.example.com still covers the link
+    refused = post(admin, "/settings/domains/delete", domain="app.example.com")
+    assert refused.status_code == 400 and "app.example.com" in refused.text
+    before = sql("SELECT count(*) FROM audit_log WHERE action = 'domain_delete'").scalar()
+    post(admin, "/settings/domains/delete", domain="never.example")
+    assert sql("SELECT count(*) FROM audit_log WHERE action = 'domain_delete'").scalar() == before
+    sql("INSERT INTO allowed_link_domains VALUES ('example.com') ON CONFLICT DO NOTHING")
+
+    sql("INSERT INTO jobs (kind, queue, idempotency_key, due_at) "
+        "VALUES ('decide', 'inbound', 'screens-future', now() + interval '1 hour')")  # fmt: skip
+    try:
+        with transaction() as session:
+            assert overview.health(session)["oldest_job"] is None  # not due yet
+    finally:
+        sql("DELETE FROM jobs WHERE idempotency_key = 'screens-future'")
+
+    numbers = {"reply_deadline_seconds": "²", "debounce_ms": "1000",
+               "near_cap_warning_percent": "75", "model_context_turns": "3",
+               "model_max_input_tokens": "1200", "model_max_output_tokens": "50"}  # fmt: skip
+    assert post(admin, "/settings/thresholds", model_suitability_min="high",
+                **numbers).status_code == 400  # fmt: skip
+    message = message_id(post(admin, "/messages", key="T_DIGITS", name="Digits"))
+    odd = post(admin, f"/messages/{message}", **editor_form(**{"t0.window_min": "²"}))
+    assert odd.status_code == 400
+
+    first = demo_conv("demo-1")
+    sql("INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts, "
+        "text, actionable) VALUES ('demo-page', 'demo-earlier', :c, 'text', 'in', "
+        "now() - interval '3 days', 'AN EARLIER QUESTION', true)", c=first)  # fmt: skip
+    assert "AN EARLIER QUESTION" in rep.get("/reviews").text

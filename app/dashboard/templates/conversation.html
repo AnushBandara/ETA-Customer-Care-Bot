@@ -20,11 +20,13 @@
   <p><strong>Open handoff:</strong> {{ handoff.reasons|join(", ") }}, since {{ handoff.opened_at|local }}</p>
   <div>
     {% for action, label in (("claim", "Claim"), ("resolve", "Resolve"), ("return", "Return to bot")) %}
+    {% if action != "claim" or not handoff.assignee_id %}
     <form method="post" action="/handoffs/{{ handoff.id }}/{{ action }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
       <input type="hidden" name="next" value="/conversations/{{ conv.id }}">
       <button type="submit">{{ label }}</button>
     </form>
+    {% endif %}
     {% endfor %}
   </div>
   {% endif %}

@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.dashboard.auth import Rep
 from app.dashboard.common import back, now, page
@@ -46,26 +46,47 @@ def review_items(session, status="open", message="", language="", path="", verdi
         query = query.order_by(ReviewItem.reviewed_at.desc(), ReviewItem.id.desc())
     else:
         query = query.order_by(ReviewItem.created_at, ReviewItem.id)
-    items = []
-    for item, out, decision, key, version, event in session.execute(query.limit(LIST_LIMIT)):
-        earlier = session.scalars(
-            select(Event.text)
-            .where(
-                Event.conversation_id == out.conversation_id,
-                Event.direction == "in",
-                Event.kind == "text",
-                Event.meta_ts < event.meta_ts,
-            )
-            .order_by(Event.meta_ts.desc())
-            .limit(CONTEXT_TURNS)
-        ).all()
-        items.append(
-            {
-                "item": item, "out": out, "decision": decision, "key": key,
-                "version": version, "event": event, "context": list(reversed(earlier)),
-            }
-        )  # fmt: skip
-    return items
+    rows = session.execute(query.limit(LIST_LIMIT)).all()
+    context = earlier_turns(session, [(row[0].id, row[5]) for row in rows])
+    return [
+        {
+            "item": item, "out": out, "decision": decision, "key": key, "version": version,
+            "event": event, "context": context.get(item.id, []),
+        }
+        for item, out, decision, key, version, event in rows
+    ]  # fmt: skip
+
+
+# The customer's last few text messages before each listed turn, in one query.
+EARLIER = text(
+    """
+    SELECT t.review_id, x.text FROM unnest(CAST(:reviews AS bigint[]),
+        CAST(:conversations AS bigint[]), CAST(:times AS timestamptz[]))
+        AS t(review_id, conversation_id, meta_ts)
+    CROSS JOIN LATERAL (
+        SELECT e.text, e.meta_ts FROM events e
+        WHERE e.conversation_id = t.conversation_id AND e.direction = 'in'
+          AND e.kind = 'text' AND e.meta_ts < t.meta_ts
+        ORDER BY e.meta_ts DESC LIMIT :turns
+    ) x
+    ORDER BY t.review_id, x.meta_ts
+    """
+)
+
+
+def earlier_turns(session, turns: list[tuple[int, Event]]) -> dict[int, list[str]]:
+    if not turns:
+        return {}
+    params = {
+        "reviews": [review_id for review_id, _ in turns],
+        "conversations": [event.conversation_id for _, event in turns],
+        "times": [event.meta_ts for _, event in turns],
+        "turns": CONTEXT_TURNS,
+    }
+    context: dict[int, list[str]] = {}
+    for review_id, earlier in session.execute(EARLIER, params):
+        context.setdefault(review_id, []).append(earlier)
+    return context
 
 
 def backlog(session) -> tuple[int, object]:

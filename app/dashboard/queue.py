@@ -4,9 +4,9 @@ HND-02). The list part refreshes every 10 s through HTMX (design §16.2)."""
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import any_, func, literal, select
 from sqlalchemy.orm import aliased
 
 from app.dashboard.auth import Rep
@@ -33,7 +33,7 @@ def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all") 
         .order_by(Handoff.opened_at, Handoff.id)
     )
     if reason:
-        query = query.where(Handoff.reasons.any(reason))
+        query = query.where(literal(reason) == any_(Handoff.reasons))
     if owner == "me":
         query = query.where(Handoff.assignee_id == staff_id)
     elif owner == "unclaimed":
@@ -85,9 +85,11 @@ def queue_page(
 def _act(handoff_id: int, staff_id: int, action: str) -> None:
     with transaction() as session:
         if action == "claim":
-            claim_handoff(session, handoff_id, staff_id)
+            done = claim_handoff(session, handoff_id, staff_id)
         else:
-            resolve_handoff(session, handoff_id, staff_id, return_to_bot=action == "return")
+            done = resolve_handoff(session, handoff_id, staff_id, return_to_bot=action == "return")
+    if not done:
+        raise HTTPException(409, "Someone else has this case, or it is already resolved. Reload.")
 
 
 @router.post("/handoffs/{handoff_id}/claim")

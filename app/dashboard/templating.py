@@ -54,4 +54,5 @@ templates = Jinja2Templates(
     env=Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True)
 )
 templates.env.globals["htmx"] = HTMX
+templates.env.globals["tz_name"] = get_settings().tz_display
 templates.env.filters.update(usd=usd, local=local, age=age)

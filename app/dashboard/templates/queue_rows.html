@@ -8,7 +8,7 @@
   <td>{{ "You" if row.mine else (row.assignee or "Unclaimed") }}</td>
   <td class="actions">
     {% for action, label in (("claim", "Claim"), ("resolve", "Resolve"), ("return", "Return to bot")) %}
-    {% if action != "claim" or not row.mine %}
+    {% if action != "claim" or not row.assignee %}
     <form method="post" action="/handoffs/{{ row.id }}/{{ action }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
       <input type="hidden" name="next" value="/queue">
