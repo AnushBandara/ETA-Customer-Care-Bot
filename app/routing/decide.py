@@ -1,31 +1,43 @@
-"""The decide handler, phase A: rules only (design §9.1, §9.3, §9.5, requirements §4.1).
+"""The decide handler (design §9.1, §9.3, §9.5, §10.4, requirements §4.1, RPL-03).
 
-Runs under the conversation lock with no network call. A turn ends in one of: nothing to do
-(superseded, staff own it, before resume, or a language menu tap), a silent handoff, or a
-`selected` decision with a queued outbound message and a `send` job.
+Phase A runs the rules under the conversation lock with no network call. A turn ends in one
+of: nothing to do (superseded, staff own it, before resume, or a language menu tap), a
+silent handoff, a `selected` decision with a queued outbound message and a `send` job, or,
+in live mode, an `awaiting_model` decision with a budget reservation.
 
-The model (phases B and C) arrives in S12. Until then a turn that would need the model is
-handed to staff with NO_MATCH.
+Phase B calls the model with no lock and no open transaction. Phase C settles the cost,
+then, under the lock, checks the turn is still current and acts on the model's choice.
+The model is called at most once per turn: a job that finds its decision still
+`awaiting_model` (a worker died during the call) keeps the cost uncertain and hands off.
 """
 
 import logging
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.budget.blockers import paused
+from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
+from app.config import get_settings
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import ButtonPayload, Message, MessageVersion
 from app.db.session import transaction
-from app.db.settings import get_setting, reply_deadline
+from app.db.settings import get_int_setting, get_setting, reply_deadline
 from app.handoff.handoff import open_handoff
+from app.jobs.celery_app import app
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
-from app.jobs.tasks import HANDLERS, publish_after_commit
+from app.jobs.tasks import HANDLERS, call_after_commit, publish_after_commit
 from app.messages.validate import LANGUAGES
+from app.routing import context, model_client, shadow
+from app.routing.acceptance import judge, unsendable
 from app.routing.language import Detection, Resolution, detect, resolve
+from app.routing.model_client import ModelOutcome
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN, load_terms, match
 from app.routing.triggers import AMBIGUOUS, find_trigger
@@ -34,6 +46,25 @@ log = logging.getLogger(__name__)
 
 PAYLOAD_KINDS = ("quick_reply", "postback")
 LOCK_WAIT = 0.5  # seconds before retrying a busy conversation
+MODEL_HANDOFF_REASONS = {
+    "MODEL_HANDOFF": "NO_MATCH",
+    "MODEL_WEAK": "NO_MATCH",
+    "MODEL_INVALID": "MODEL_ERROR",
+    "MODEL_TIMEOUT": "MODEL_ERROR",
+    "MODEL_REJECTED": "MODEL_ERROR",
+}
+
+
+@dataclass(frozen=True)
+class ModelCall:
+    """Phase A's hand-over to phases B and C."""
+
+    decision_id: int
+    attempt_id: int
+    request_id: uuid.UUID
+    content: dict
+    keys: list[str]
+    max_tokens: int
 
 
 def handle_decide(job: Job) -> None:
@@ -42,19 +73,48 @@ def handle_decide(job: Job) -> None:
             retry_later(session, job, LOCK_WAIT, counts=False)
             return
         outcome = decide(session, job.ref_id)
-        complete(session, job)
+        if not isinstance(outcome, ModelCall):
+            complete(session, job)
+    if isinstance(outcome, ModelCall):
+        call = outcome
+        result = model_client.select(
+            call.content, call.keys, "live", call.request_id, call.max_tokens
+        )  # phase B
+        outcome = finish(job, call, result)
     log.info("decide event %s: %s", job.ref_id, outcome)  # ids and reason codes only
 
 
 HANDLERS["decide"] = handle_decide
 
 
-def decide(session: Session, event_id: int) -> str:
-    """Phase A for one event, in design §9.1 order. Returns a short outcome code."""
+def finish(job: Job, call: ModelCall, result: ModelOutcome) -> str:
+    """Phase C. The cost is settled in its own transaction, so it is kept even if acting
+    fails; a retry then finds the decision `awaiting_model` and hands off."""
+    with transaction() as session:
+        settle(
+            session, call.attempt_id, result.attempt_outcome,
+            result.cost_micro, result.tokens_in, result.tokens_out,
+        )  # fmt: skip
+    with transaction() as session:
+        # Lock holders never wait on the network, so waiting here is short (design §8.5).
+        conversation_lock(session, job.conversation_id, wait=True)
+        outcome = act(session, call.decision_id, result)
+        complete(session, job)
+    return outcome
+
+
+def decide(session: Session, event_id: int) -> "str | ModelCall":
+    """Phase A for one event, in design §9.1 order. Returns a short outcome code, or the
+    model call to make."""
     event = session.get(Event, event_id)
     if event is None:
         return "missing"
-    if session.scalar(select(Decision.id).where(Decision.trigger_event_id == event.id)):
+    decision = session.scalars(
+        select(Decision).where(Decision.trigger_event_id == event.id)
+    ).one_or_none()
+    if decision is not None:
+        if decision.status == "awaiting_model":
+            return recover(session, decision)
         return "already_decided"
     conv = session.get(Conversation, event.conversation_id, populate_existing=True)
     if event.revision is None or event.revision < conv.revision:
@@ -91,8 +151,7 @@ def decide(session: Session, event_id: int) -> str:
         return turn.select("rule", found)
     if turn.detection.affirmation:
         return turn.handoff("NO_MATCH")  # a bare "ok" never goes to the model (LANG-02)
-    # S12: the model chooses here (phases B and C). Until then, staff take the turn.
-    return turn.handoff("NO_MATCH")
+    return turn.model()
 
 
 class Turn:
@@ -147,34 +206,40 @@ class Turn:
         message_id = self.session.scalar(select(Message.id).where(Message.key == target))
         return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
 
+    def model(self) -> "str | ModelCall":
+        """No rule matched: the model may choose, depending on MODE (plan S12.4)."""
+        mode = get_settings().mode
+        found = context.candidates(self.session) if mode != "rules_only" else []
+        if not found:
+            return self.handoff("NO_MATCH")  # rules only, or nothing the model may choose
+        if mode == "shadow":
+            result = self.handoff("NO_MATCH")  # as a rules-only system would (design §10.5)
+            decision_id = self.session.scalar(
+                select(Decision.id).where(Decision.trigger_event_id == self.event.id)
+            )
+            call_after_commit(self.session, shadow.enqueue, decision_id)
+            return result
+        content = context.build(self.session, self.conv, self.event, found)
+        if content is None:
+            return self.handoff("NO_MATCH")  # too long for the model's input limit
+        attempt = admit(self.session)
+        if attempt is None:
+            return self.handoff("BUDGET_PAUSED")  # no budget for the call (BUD-03)
+        decision = self._decision("model", "awaiting_model", model_attempt_id=attempt.id)
+        attempt.decision_id = decision.id
+        max_tokens = get_int_setting(
+            self.session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS
+        )
+        keys = [c.key for c in found]
+        return ModelCall(decision.id, attempt.id, attempt.request_id, content, keys, max_tokens)
+
     def select(self, path: str, message_id: int) -> str:
         """Queue the message for sending (S9 renders and sends it), or hand off."""
         language = self.resolution.language
-        if language is None:
-            return self.handoff("LANGUAGE_UNCLEAR")
-        row = self.session.execute(
-            select(Message.status, MessageVersion.variants)
-            .join(MessageVersion, Message.current_version_id == MessageVersion.id)
-            .where(Message.id == message_id)
-        ).one_or_none()
-        if row is None or row.status != "enabled":
-            return self.handoff("MESSAGE_DISABLED")
-        if not (row.variants.get(language) or {}).get("text"):
-            return self.handoff("NO_VARIANT")  # design §9.5
+        if (reason := unsendable(self.session, message_id, language)) is not None:
+            return self.handoff(reason)
         decision = self._decision(path, "selected", message_id=message_id)
-        outbound = OutboundMessage(
-            decision_id=decision.id,
-            conversation_id=self.conv.id,
-            message_id=message_id,
-            language=language,
-            status="queued",
-        )
-        self.session.add(outbound)
-        self.session.flush()
-        job_id = create_job(
-            self.session, "send", "send", f"send:{outbound.id}", self.conv.id, outbound.id
-        )
-        publish_after_commit(self.session, job_id, "send")
+        queue_reply(self.session, decision, message_id, language)
         return f"selected:{path}"
 
     def handoff(self, reason: str) -> str:
@@ -197,6 +262,88 @@ class Turn:
         self.session.add(decision)
         self.session.flush()
         return decision
+
+
+def queue_reply(session: Session, decision: Decision, message_id: int, language: str) -> None:
+    """A queued outbound message and its send job, for a `selected` decision."""
+    outbound = OutboundMessage(
+        decision_id=decision.id,
+        conversation_id=decision.conversation_id,
+        message_id=message_id,
+        language=language,
+        status="queued",
+    )
+    session.add(outbound)
+    session.flush()
+    job_id = create_job(
+        session, "send", "send", f"send:{outbound.id}", decision.conversation_id, outbound.id
+    )
+    publish_after_commit(session, job_id, "send")
+
+
+def act(session: Session, decision_id: int, result: ModelOutcome) -> str:
+    """Phase C under the lock: send the model's choice only if the turn is still current."""
+    decision = session.get(Decision, decision_id, populate_existing=True)
+    if decision.status != "awaiting_model":
+        return "model:cancelled"  # a handoff cancelled it, even if staff returned the chat
+    conv = session.get(Conversation, decision.conversation_id, populate_existing=True)
+    if conv.revision != decision.revision or conv.ownership != "bot":
+        decision.status = "superseded"
+        return "model:superseded"
+    decision.suitability = result.suitability
+    if (reason := paused(session)) is not None:
+        return _model_handoff(session, conv, decision, reason)  # includes the cap just reached
+    verdict = judge(session, result, decision.language, decision.language_reason)
+    if verdict.reason is not None:
+        return _model_handoff(session, conv, decision, verdict.reason)
+    decision.status, decision.message_id = "selected", verdict.message_id
+    decision.language, decision.language_reason = verdict.language, verdict.language_reason
+    queue_reply(session, decision, verdict.message_id, verdict.language)
+    return "selected:model"
+
+
+def recover(session: Session, decision: Decision) -> str:
+    """A worker died between phases A and C. The call may have been made and billed, so the
+    cost stays uncertain, and the turn is not sent to the model again (RPL-03)."""
+    settle(session, decision.model_attempt_id, "timeout")
+    return act(session, decision.id, ModelOutcome(status="timeout"))
+
+
+STUCK_AFTER = timedelta(minutes=2)  # far longer than phases A to C take
+
+
+@app.task(ignore_result=True)
+def resolve_stuck_model_turns() -> int:
+    """Beat task: a model turn whose decide job is gone (failed or lost) goes to staff, with
+    its cost kept uncertain. Without this the customer and staff would both wait forever."""
+    live_job = exists().where(
+        Job.kind == "decide",
+        Job.ref_id == Decision.trigger_event_id,
+        Job.status.in_(("pending", "claimed")),
+    )
+    with transaction() as session:
+        stuck = session.execute(
+            select(Decision.id, Decision.conversation_id).where(
+                Decision.status == "awaiting_model",
+                Decision.created_at < func.now() - STUCK_AFTER,
+                ~live_job,
+            )
+        ).all()
+    for decision_id, conversation_id in stuck:
+        with transaction() as session:
+            conversation_lock(session, conversation_id, wait=True)
+            decision = session.get(Decision, decision_id, populate_existing=True)
+            if decision.status == "awaiting_model":
+                recover(session, decision)
+    if stuck:
+        log.warning("resolve_stuck_model_turns: %s", len(stuck))
+    return len(stuck)
+
+
+def _model_handoff(session: Session, conv: Conversation, decision: Decision, reason: str) -> str:
+    open_handoff(session, conv, MODEL_HANDOFF_REASONS.get(reason, reason))
+    decision.status, decision.handoff_reason = "handed_off", reason
+    return f"model:handoff:{reason}"
 
 
 def attachment_reason(session: Session, conv: Conversation, event: Event) -> str:

@@ -1,0 +1,112 @@
+"""Shadow mode: what the model would have done, for staff to review (design §10.5, §12 step 5).
+
+The live turn has already gone to staff with NO_MATCH. This task runs the model with the
+evaluation key and writes only `eval.results` and its own ledger attempt. It never touches
+conversations, labels, jobs, or outbound messages.
+"""
+
+import logging
+import time
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
+from app.config import get_settings
+from app.db.models.budget import ModelAttempt
+from app.db.models.conversations import Conversation, Event
+from app.db.models.decisions import Decision
+from app.db.models.eval import EvalResult, EvalRun
+from app.db.session import transaction
+from app.db.settings import get_int_setting
+from app.jobs.celery_app import app
+from app.routing import context, model_client
+from app.routing.acceptance import judge
+
+log = logging.getLogger(__name__)
+
+RUN_LOCK = {"a": 7302, "b": 1}  # advisory lock key: one shadow run is created at a time
+
+
+def enqueue(decision_id: int) -> None:
+    """Best effort: a lost shadow evaluation only means one fewer example to review."""
+    try:
+        shadow_select.apply_async((decision_id,), queue="maintenance")
+    except Exception as exc:
+        log.warning("shadow %s: not queued (%s)", decision_id, type(exc).__name__)
+
+
+def current_run(session: Session) -> int:
+    """The open shadow run for this model, price, and prompt, created if missing."""
+    settings = get_settings()
+    note = f"prompt {model_client.PROMPT_VERSION}"
+    session.execute(text("SELECT pg_advisory_xact_lock(:a, :b)"), RUN_LOCK)
+    run_id = session.scalar(
+        select(EvalRun.id)
+        .where(
+            EvalRun.route == "shadow",
+            EvalRun.finished_at.is_(None),
+            EvalRun.model == settings.ai_model,
+            EvalRun.price_version == settings.ai_price_version,
+            EvalRun.note == note,
+        )
+        .order_by(EvalRun.id.desc())
+        .limit(1)
+    )
+    if run_id is None:
+        run = EvalRun(
+            route="shadow",
+            model=settings.ai_model,
+            price_version=settings.ai_price_version,
+            note=note,
+        )
+        session.add(run)
+        session.flush()
+        run_id = run.id
+    return run_id
+
+
+# At most once: a redelivery would pay for a second call and add a duplicate result.
+@app.task(ignore_result=True, acks_late=False, reject_on_worker_lost=False)
+def shadow_select(decision_id: int) -> str:
+    with transaction() as session:
+        decision = session.get(Decision, decision_id)
+        event = session.get(Event, decision.trigger_event_id)
+        conv = session.get(Conversation, decision.conversation_id)
+        found = context.candidates(session)
+        content = context.build(session, conv, event, found)
+        if not found or content is None:
+            return "skipped"
+        attempt = admit(session, purpose="shadow")
+        if attempt is None:
+            return "no_price"
+        attempt_id, request_id = attempt.id, attempt.request_id
+        run_id = current_run(session)
+        max_tokens = get_int_setting(session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+        rule_language, rule_reason = decision.language, decision.language_reason
+    keys = [c.key for c in found]
+    started = time.monotonic()
+    result = model_client.select(content, keys, "shadow", request_id, max_tokens)
+    latency_ms = round((time.monotonic() - started) * 1000)
+    with transaction() as session:
+        settle(
+            session, attempt_id, result.attempt_outcome,
+            result.cost_micro, result.tokens_in, result.tokens_out,
+        )  # fmt: skip
+        verdict = judge(session, result, rule_language, rule_reason)
+        session.add(
+            EvalResult(
+                run_id=run_id,
+                decision_id=decision_id,
+                path="model" if verdict.reason is None else "handoff",
+                language=verdict.language or result.language,
+                choice=result.choice,
+                suitability=result.suitability,
+                reason=verdict.reason,
+                latency_ms=latency_ms,
+                cost_micro=session.scalar(
+                    select(ModelAttempt.cost_micro).where(ModelAttempt.id == attempt_id)
+                ),
+            )
+        )
+    return verdict.reason or "would_send"

@@ -30,6 +30,7 @@ app = Celery(
         "app.budget.blockers",
         "app.budget.periods",
         "app.routing.decide",
+        "app.routing.shadow",
         "app.handoff.labels",
         "app.sending.dispatch",
         "app.sending.profile",
@@ -63,6 +64,11 @@ app.conf.update(
             "task": "app.sending.reconcile.resolve_dispatching_sends",
             "schedule": 30.0,
             "options": {"queue": "maintenance", "expires": 30},
+        },
+        "resolve_stuck_model_turns": {
+            "task": "app.routing.decide.resolve_stuck_model_turns",
+            "schedule": 60.0,
+            "options": {"queue": "maintenance", "expires": 60},
         },
         "reconcile_labels": {
             "task": "app.handoff.labels.reconcile_labels",

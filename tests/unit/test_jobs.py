@@ -55,7 +55,11 @@ def test_beat_schedule():
         "reconcile_labels",
         "refresh_profiles",
         "budget_period_rollover",
+        "resolve_stuck_model_turns",
     }
+    stuck = schedule["resolve_stuck_model_turns"]
+    assert stuck["task"] == "app.routing.decide.resolve_stuck_model_turns"
+    assert (stuck["schedule"], stuck["options"]["queue"]) == (60.0, "maintenance")
     rollover = schedule["budget_period_rollover"]
     assert rollover["task"] == "app.budget.periods.budget_period_rollover"
     assert (rollover["schedule"], rollover["options"]["queue"]) == (300.0, "maintenance")
