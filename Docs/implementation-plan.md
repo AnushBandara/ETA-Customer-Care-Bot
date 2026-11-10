@@ -32,7 +32,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S13 | Dashboard foundation | M | S1 | done |
 | S14 | Dashboard screens | L | S10, S11, S12, S13 | done |
 | S15 | Logging, alerts, watchdog | M | S3, S13 | done |
-| S16 | Ops tooling | M | S14 | todo |
+| S16 | Ops tooling | M | S14 | done |
 | S17 | Evaluation tooling | M | S7, S12 | todo |
 | S18 | Full stack and hardening | L | S14–S17 | todo |
 | B1 | **[HUMAN]** Accounts and host setup | | none | todo |
@@ -481,7 +481,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 | # | Task | Output |
 | --- | --- | --- |
-| 18.1 | Final `docker-compose.yml` exactly as design §3.2: all services, networks `backend` (internal), `edge`, `egress`, `lan`, secrets, logging limits, health checks, `migrate` ordering. `cloudflared` stays commented out until B1 provides credentials. Give each worker service a fixed `hostname`, so its heartbeat row survives a rebuild (design §24, S15). Workers and beat need `egress` for Telegram. | |
+| 18.1 | Final `docker-compose.yml` exactly as design §3.2: all services, networks `backend` (internal), `edge`, `egress`, `lan`, secrets, logging limits, health checks, `migrate` ordering. `cloudflared` stays commented out until B1 provides credentials. Give each worker service a fixed `hostname`, so its heartbeat row survives a rebuild (design §24, S15). Workers and beat need `egress` for Telegram. Mount `./backups:/backups` on the worker that runs `backup_database` (design §24, S16). | |
 | 18.2 | `tests/acceptance/`: T01–T17 as end-to-end scenarios driving signed webhooks into the running stack, with the fakes as Compose services (design §21.2 table). | |
 | 18.3 | Chaos script `scripts/chaos.sh`: kill `worker-fast` mid-decide, `redis-cli FLUSHALL`, restart `postgres`, then assert no lost or duplicate sends (T17). | |
 | 18.4 | Load script `scripts/load.py`: replay anonymized export timing at three times peak through signed webhooks. Report webhook p95 and end-to-end p95 against design §22. | |

@@ -70,9 +70,12 @@ def all_routes(routes):
             yield from all_routes(route.original_router.routes)
 
 
+OPEN = {"/login", "/healthz"}  # /healthz: Caddy answers 404 for it on the LAN
+
+
 def app_routes():
     for route in all_routes(app.routes):
-        if route.path != "/login":
+        if route.path not in OPEN:
             for method in sorted(route.methods):
                 yield method, re.sub(r"\{[^}]+\}", "1", route.path)
 
@@ -84,7 +87,7 @@ def test_the_route_list_covers_every_screen():
 
 
 @pytest.mark.parametrize(("method", "path"), list(app_routes()))
-def test_every_route_except_login_needs_a_session(method, path):
+def test_every_route_except_login_and_health_needs_a_session(method, path):
     response = client().request(method, path)
     assert (response.status_code, response.headers["location"]) == (303, "/login")
 

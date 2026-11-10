@@ -86,5 +86,13 @@
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <button type="submit">Refresh name from Meta</button>
   </form>
+  {% if staff.role == "admin" %}
+  <form method="post" action="/conversations/{{ conv.id }}/delete-data" class="spaced">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <label><input type="checkbox" name="confirm" value="yes" required>
+      Delete this customer's name, message texts, and reply texts. Counts stay. This cannot be undone.</label>
+    <button type="submit">Delete customer data</button>
+  </form>
+  {% endif %}
 </section>
 {% endblock %}

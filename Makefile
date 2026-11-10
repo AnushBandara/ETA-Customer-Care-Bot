@@ -1,4 +1,4 @@
-.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci
+.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci release
 
 UV := uv run --locked
 COMPOSE_TEST := docker compose -f docker-compose.test.yml
@@ -52,3 +52,12 @@ ci:
 	$(MAKE) test-up && $(MAKE) lint image && $(UV) pytest -q --cov --cov-report=term || status=$$?; \
 	$(MAKE) test-down; \
 	exit $$status
+
+# CD: only from a clean main that passes CI. Tags release-<YYYYMMDD>-<n>; the host upgrades
+# to a tag with scripts/upgrade.sh or scripts/upgrade.ps1 (Docs/runbook.md).
+release:
+	@test "$$(git rev-parse --abbrev-ref HEAD)" = main || { echo "Release from main only." >&2; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "Commit or stash your changes first." >&2; exit 1; }
+	$(MAKE) ci
+	@day=$$(date +%Y%m%d); n=$$(( $$(git tag -l "release-$$day-*" | wc -l) + 1 )); \
+	git tag "release-$$day-$$n" && echo "Tagged release-$$day-$$n"

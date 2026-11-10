@@ -14,14 +14,12 @@ from app.alerts import evaluate, health, telegram, watchdog
 from app.budget.periods import current_period
 from app.config import get_settings
 from app.db.models.budget import AutomationBlocker
-from app.db.models.conversations import Conversation, Event
-from app.db.models.decisions import Decision, OutboundMessage, ReviewItem
+from app.db.models.decisions import ReviewItem
 from app.db.models.handoffs import ContactLabel
 from app.db.models.jobs import Job
 from app.db.models.system import Alert, Heartbeat, Setting
-from app.db.models.users import User
 from app.db.session import SessionLocal, get_engine, transaction
-from app.messages import versions
+from tests.support.rows import Rows
 
 NOW = datetime(2026, 11, 10, 6, 0, tzinfo=UTC)  # 11:30 in Colombo, inside 08:00-23:00
 EMPTIED = "heartbeats, alerts, jobs, events, contact_labels, automation_blockers"
@@ -51,44 +49,6 @@ def sent(tg) -> list[str]:
 
 def ago(**delta) -> datetime:
     return NOW - timedelta(**delta)
-
-
-class Rows:
-    """Minimal rows for the rules that count outbound messages, reviews, and labels."""
-
-    def __init__(self, session):
-        self.session = session
-        user = User(email=f"{uuid.uuid4()}@alerts.test", name="A", role="admin", password_hash="x")
-        session.add(user)
-        session.flush()
-        self.message_id = versions.create_message(session, "T_ALERT", "Alert", user.id).id
-        self.conv = Conversation(page_id="alerts-page", psid="p1")
-        session.add(self.conv)
-        session.flush()
-
-    def event(self, received_at: datetime) -> Event:
-        event = Event(
-            page_id="alerts-page", source_key=str(uuid.uuid4()), conversation_id=self.conv.id,
-            kind="text", direction="in", meta_ts=received_at, received_at=received_at,
-        )  # fmt: skip
-        self.session.add(event)
-        self.session.flush()
-        return event
-
-    def outbound(self, status: str, at: datetime) -> OutboundMessage:
-        decision = Decision(
-            conversation_id=self.conv.id, trigger_event_id=self.event(at).id, revision=1,
-            path="rule", status="sent",
-        )  # fmt: skip
-        self.session.add(decision)
-        self.session.flush()
-        out = OutboundMessage(
-            decision_id=decision.id, conversation_id=self.conv.id, message_id=self.message_id,
-            status=status, dispatched_at=at,
-        )  # fmt: skip
-        self.session.add(out)
-        self.session.flush()
-        return out
 
 
 def beat(session, component: str, instance: str, at) -> None:

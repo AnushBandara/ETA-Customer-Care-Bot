@@ -1,5 +1,6 @@
 """Conversations: search and one conversation's full timeline (requirements §7, HND-02,
-LBL-02). Staff record verified milestones and can ask for the customer's name again."""
+LBL-02). Staff record verified milestones and can ask for the customer's name again. Admins
+can delete a customer's data (design §18)."""
 
 from typing import Annotated
 
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
-from app.dashboard.auth import Rep
+from app.dashboard.auth import Admin, Rep
 from app.dashboard.common import audit, back, now, page
 from app.dashboard.queue import MESSAGING_WINDOW
 from app.db.models.conversations import Conversation, Event
@@ -22,6 +23,7 @@ from app.handoff.labels import set_label
 from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import publish_after_commit
+from app.ops.purge import forget
 
 LIST_LIMIT = 50
 MAX_EVIDENCE = 500
@@ -179,4 +181,19 @@ def refresh_name(conversation_id: int, staff: Rep):
         if job_id is not None:
             publish_after_commit(session, job_id, "profile")
         audit(session, staff.id, "name_refresh", "conversation", conversation_id)
+    return back(None, f"/conversations/{conversation_id}")
+
+
+@router.post("/conversations/{conversation_id}/delete-data")
+def delete_customer_data(conversation_id: int, staff: Admin, confirm: Annotated[str, Form()] = ""):
+    """Null the customer's name, message texts, reply texts, and referral details. Rows,
+    counts, and ids stay (design §18)."""
+    if confirm != "yes":
+        raise HTTPException(400, "Tick the box to confirm the deletion.")
+    with transaction() as session:
+        if session.get(Conversation, conversation_id) is None:
+            raise HTTPException(404, "No such conversation.")
+        conversation_lock(session, conversation_id, wait=True)
+        counts = forget(session, conversation_id=conversation_id)
+        audit(session, staff.id, "customer_data_delete", "conversation", conversation_id, counts)
     return back(None, f"/conversations/{conversation_id}")

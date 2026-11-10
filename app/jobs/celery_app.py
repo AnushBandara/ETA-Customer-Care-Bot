@@ -36,6 +36,8 @@ app = Celery(
         "app.sending.profile",
         "app.sending.reconcile",
         "app.alerts.evaluate",
+        "app.ops.backup",
+        "app.ops.purge",
     ],
 )
 app.conf.update(
@@ -90,6 +92,16 @@ app.conf.update(
             "task": "app.sending.profile.refresh_profiles",
             "schedule": crontab(hour=21, minute=30),  # 03:00 Asia/Colombo (UTC+05:30)
             "options": {"queue": "profile"},
+        },
+        "backup_database": {
+            "task": "app.ops.backup.backup_database",
+            "schedule": crontab(hour=20, minute=30),  # 02:00 Asia/Colombo
+            "options": {"queue": "maintenance"},
+        },
+        "purge_expired": {
+            "task": "app.ops.purge.purge_expired",
+            "schedule": crontab(hour=22, minute=30),  # 04:00 Asia/Colombo
+            "options": {"queue": "maintenance"},
         },
     },
 )

@@ -57,7 +57,14 @@ def test_beat_schedule():
         "budget_period_rollover",
         "resolve_stuck_model_turns",
         "evaluate_alerts",
+        "backup_database",
+        "purge_expired",
     }
+    for key, utc in (("backup_database", 20), ("purge_expired", 22)):  # 02:00 and 04:00 Colombo
+        entry = schedule[key]
+        assert entry["task"] == f"app.ops.{key.split('_')[0]}.{key}"
+        assert (entry["schedule"].hour, entry["schedule"].minute) == ({utc}, {30})
+        assert entry["options"]["queue"] == "maintenance"
     alerts = schedule["evaluate_alerts"]
     assert alerts["task"] == "app.alerts.evaluate.evaluate_alerts"
     assert (alerts["schedule"], alerts["options"]["queue"]) == (60.0, "maintenance")

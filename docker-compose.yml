@@ -57,6 +57,9 @@ services:
     <<: *app
     restart: "no"
     command: ["alembic", "upgrade", "head"]
+    # Also runs one-off ops commands (backup, restore). The worker that runs the daily
+    # backup gets the same mount in S18.
+    volumes: ["./backups:/backups"]
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend]
