@@ -34,7 +34,8 @@ def test_t17_no_lost_or_duplicate_replies_through_kills_flushes_and_outages():
     compose("unpause", "postgres")
     compose("up", "-d", "--no-deps", "worker-fast")
     # The sweeper republishes every pending job from PostgreSQL (design §8.4).
-    wait(lambda: busy() == 0, timeout=120, what="recovery")
+    # A killed worker's claims expire after 90 s, then wait for the next sweep.
+    wait(lambda: busy() == 0, timeout=240, what="recovery")
     for psid in PSIDS:
         sent = len(sends(psid))
         assert sent <= 1, f"{psid} got {sent} replies"

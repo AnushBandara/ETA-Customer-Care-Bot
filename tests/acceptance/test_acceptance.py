@@ -39,7 +39,8 @@ def last_reason(psid: str) -> str | None:
 
 
 def test_t01_bad_signatures_store_nothing_and_a_retried_batch_sends_once():
-    assert post(wh.text("acc-t01", "plain please"), secret="wrong").status_code == 401
+    bad = wh.text("acc-t01", "plain please", mid="m_acc_bad")
+    assert post(bad, secret="wrong").status_code == 401
     assert sql("SELECT count(*) FROM events WHERE source_key LIKE 'm_acc%'").scalar() == 0
     item = wh.text("acc-t01", "plain please", mid="m_acc_t01")
     assert post(item, item).status_code == 200  # a duplicate inside the batch

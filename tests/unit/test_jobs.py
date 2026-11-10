@@ -210,10 +210,11 @@ def run(monkeypatch):
 
 
 def test_run_job_skips_unclaimable_job(run, monkeypatch):
-    called = []
+    called, early = [], []
     monkeypatch.setitem(tasks.HANDLERS, "decide", called.append)
+    monkeypatch.setattr(tasks, "_republish_if_early", early.append)  # integration-tested
     tasks.run_job(8)
-    assert called == []
+    assert called == [] and early == [8]
 
 
 def test_run_job_calls_handler(run, monkeypatch):

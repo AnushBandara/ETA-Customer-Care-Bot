@@ -7,7 +7,7 @@ claimed Job and finishes it with complete(), retry_later(), or fail() (app/jobs/
 import logging
 from collections.abc import Callable
 
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models.jobs import Job
@@ -32,7 +32,8 @@ def backoff(attempts: int) -> float:
 def run_job(self, job_id: int) -> None:
     job = claim(job_id)
     if job is None:
-        return  # done, claimed by another worker, or not due yet
+        _republish_if_early(job_id)  # done, claimed by another worker, or not due yet
+        return
     handler = HANDLERS.get(job.kind)
     try:
         if handler is None or job.attempts > MAX_ATTEMPTS:
@@ -50,6 +51,19 @@ def run_job(self, job_id: int) -> None:
         err = type(exc).__name__
         log.warning("job %s: %s on attempt %s", job.id, err, job.attempts)
         _after_error(job, err)
+
+
+def _republish_if_early(job_id: int) -> None:
+    """A pending job that arrived before it was due goes back with the time left, instead
+    of waiting for the 10-second sweep (found by the S18 load test)."""
+    with transaction() as session:
+        row = session.execute(
+            select(Job.queue, func.extract("epoch", Job.due_at - func.now())).where(
+                Job.id == job_id, Job.status == "pending", Job.due_at > func.now()
+            )
+        ).one_or_none()
+    if row is not None:
+        publish(job_id, row[0], float(row[1]))
 
 
 def _after_error(job: Job, err: str) -> None:
@@ -80,9 +94,13 @@ def publish(job_id: int, queue: str, countdown: float = 0) -> bool:
 _PENDING = "publish_after_commit"
 
 
-def publish_after_commit(session: Session, job_id: int, queue: str, countdown: float = 0) -> None:
-    """Publish once the session's transaction commits. A rollback drops it."""
-    call_after_commit(session, publish, job_id, queue, countdown)
+def publish_after_commit(
+    session: Session, job_id: int | None, queue: str, countdown: float = 0
+) -> None:
+    """Publish once the session's transaction commits. A rollback drops it. None (create_job
+    found the key already taken) publishes nothing."""
+    if job_id is not None:
+        call_after_commit(session, publish, job_id, queue, countdown)
 
 
 def call_after_commit(session: Session, fn: Callable[..., object], *args) -> None:

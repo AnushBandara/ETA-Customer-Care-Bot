@@ -34,7 +34,7 @@ def run(per_minute: int, seconds: int) -> dict:
     stamp = int(time.time())
 
     def send(n: int) -> float:
-        started = time.monotonic()
+        started = start + n * gap  # the scheduled time: a wait for a free thread counts
         response = post(wh.text(f"load-{stamp}-{n}", "plain please"))
         if response.status_code != 200:
             raise RuntimeError(f"webhook answered {response.status_code}")

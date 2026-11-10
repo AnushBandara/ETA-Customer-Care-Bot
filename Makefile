@@ -1,4 +1,4 @@
-.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci release stack-up acceptance
+.PHONY: up down test-up test-down lint fmt test-unit test-int test check image ci release stack-up stack-down acceptance
 
 UV := uv run --locked
 COMPOSE_TEST := docker compose -f docker-compose.test.yml
@@ -22,8 +22,15 @@ test-down:
 stack-up:
 	$(COMPOSE_TEST) --profile stack up -d --wait
 
+# The app services leave again afterwards: their workers and sweeper would otherwise race
+# the in-process integration tests on the same test database.
+stack-down:
+	$(COMPOSE_TEST) --profile stack rm -sf migrate webhook dashboard worker-fast worker-bg beat \
+	  fake-meta fake-gateway fake-telegram
+
 acceptance: stack-up
-	ACCEPTANCE=1 $(UV) pytest -q tests/acceptance
+	status=0; ACCEPTANCE=1 $(UV) pytest -q tests/acceptance || status=$$?; \
+	$(MAKE) stack-down; exit $$status
 
 # Code quality
 lint:

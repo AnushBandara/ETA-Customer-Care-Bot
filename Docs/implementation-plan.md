@@ -34,7 +34,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S15 | Logging, alerts, watchdog | M | S3, S13 | done |
 | S16 | Ops tooling | M | S14 | done |
 | S17 | Evaluation tooling | M | S7, S12 | done |
-| S18 | Full stack and hardening | L | S14–S17 | todo |
+| S18 | Full stack and hardening | L | S14–S17 | done |
 | B1 | **[HUMAN]** Accounts and host setup | | none | todo |
 | B2 | Initial message drafts | S | S6 | done (working drafts; Sinhala check and real link later) |
 | B3 | Meta feasibility on a test Page | M | B1, S9 | todo |

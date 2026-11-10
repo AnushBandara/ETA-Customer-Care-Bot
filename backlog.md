@@ -547,21 +547,37 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 32. Stage S18: full stack and hardening
+
+- **Asked (2026-11-10):** "start next".
+- **Built (branch `stage/s18-full-stack`, tag `stage-18`):**
+  - Compose: every service (two workers, beat, health checks, the edge network). Workers have fixed names, so their heartbeats survive rebuilds. The tunnel waits for B1.
+  - Acceptance tests T01–T16 against the whole app running in Compose with fake Meta, AI Gateway, and Telegram (`make acceptance`); T17 chaos (`scripts/chaos.sh`): a worker killed mid-work, Redis flushed, PostgreSQL paused. Every customer got exactly one reply or went to staff.
+  - Load (`scripts/load.py`): 135 new customers a minute (three times the busiest minute of the export). Webhook p95 45 ms; reply p95 1.56 s (target 10 s).
+  - `scripts/security_check.sh`: only Caddy's 443 is published, the backend has no internet, the webhook has no other routes, no password in container environments or logs. All pass on the dev stack.
+  - `README.md`.
+- **Bug found by the load test and fixed:** every reply waited up to 10 extra seconds. The webhook sent the decide job to the workers before it was due (the 1.5 s debounce); the worker dropped it and it waited for the 10-second sweep. Reply p95 went from 11.1 s to 1.56 s. Fixed where the job is sent, and in the worker for any job that arrives early.
+- **Code review (whole codebase and S18):** 10 findings, all fixed: the port check counted unpublished ports; the stack's workers kept running after acceptance and could race later tests; T01's "nothing stored" check could not fail; the early-job root cause; the chaos timeout; quoted tokens; an isolation check that passed when it could not run; macOS bash with an empty list; load latency measured from the wrong moment; publishing a job id of None.
+- **Tests:** acceptance (16) and chaos (1) on the full stack; new integration tests for the early-job and None publish paths.
+- **Files:** `docker-compose.yml`, `docker-compose.test.yml`, `Makefile`, `app/intake/ingest.py`, `app/jobs/tasks.py`, `tests/acceptance/`, `tests/integration/{test_webhook,test_claims}.py`, `scripts/{chaos.sh,load.py,security_check.sh}`, `README.md`, `Docs/technical-design.md` (v1.19), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.18 draft | `Docs/technical-design.md` |
+| Technical design | 1.19 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S17 done (tags `stage-0` to `stage-17`), B2 working drafts | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S18 done (tags `stage-0` to `stage-18`), B2 working drafts | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S18: full stack and hardening.** Later, for you: check the Sinhala wording and put in the real download link (dashboard), and have a fluent person review `eval/data/labels.csv`.
+1. **The build is ready for real accounts.** S19 (end to end on the test Page) needs B1 (accounts, Page, tunnel) and B3 (Meta checks) first. Later, for you: the Sinhala wording, the real download link, and a fluent review of `eval/data/labels.csv`.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.

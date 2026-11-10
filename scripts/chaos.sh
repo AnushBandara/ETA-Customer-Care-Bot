@@ -4,4 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 make stack-up
-ACCEPTANCE=1 uv run --locked pytest -q tests/acceptance/test_chaos.py
+status=0
+ACCEPTANCE=1 uv run --locked pytest -q tests/acceptance/test_chaos.py || status=$?
+make stack-down
+exit $status
