@@ -104,7 +104,9 @@ def test_export_pre_labels_a_balanced_sample(turns_file, tmp_path):
     assert (rows["t4:0"]["handoff_required"], rows["t4:0"]["reason"]) == ("yes", "SENSITIVE_TOPIC")
     assert rows["t2:0"]["expected_language"] == "si-Latn" and rows["t2:0"]["handoff_required"] == ""
     assert rows["t5:2"]["expected_language"] == "en"  # from the clear turn before "hari"
-    assert rows["t5:2"]["context"] == "customer: Can you send the link please | page: Sure"
+    assert rows["t5:2"]["context"] == (
+        "customer: ok | customer: Can you send the link please | page: Sure"
+    )
     assert rows["t1:0"]["opener"] == "yes" and rows["t1:0"]["acceptable_keys"] == ""
     assert {r["notes"] for r in rows.values()} == {"auto pre-label"}
 
@@ -136,7 +138,7 @@ def test_import_checks_every_row_then_loads_and_updates(turns_file, tmp_path, ca
     media = sql("SELECT * FROM eval.cases WHERE thread_id = 't3'").one()
     assert (media.text, media.attachment_types, media.handoff_required) == ("", ["image"], True)
     context = sql("SELECT context FROM eval.cases WHERE thread_id = 't5'").scalar()
-    assert context[1]["from"] == "page"
+    assert [m["from"] for m in context] == ["customer", "customer", "page"]
 
     by_case["t2:0"]["acceptable_keys"] = "T_LINK"
     write_csv(out, rows)
