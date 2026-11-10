@@ -6,4 +6,6 @@
 !app/
 !alembic.ini
 !migrations/
+!seed/
+!eval/page_keys.yaml
 **/__pycache__
