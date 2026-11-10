@@ -501,12 +501,23 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 29. PostgreSQL 17
+
+- **Asked (2026-11-10):** "do it", answering the S16 question: move the database server from PostgreSQL 16 to 17 before go-live.
+- **Changed (branch `chore/postgres-17`):** `postgres:17` in `docker-compose.yml` and `docker-compose.test.yml`. `restore load` no longer filters `SET transaction_timeout`; it keeps its one-transaction pipeline, which empties the schemas first and never commits half a backup. Dockerfile comment updated.
+- **Dev database moved** with the S16 tools: a labelled backup, a new `pgdata` volume, `restore load`, then the stack restarted. Before and after: the same counts of settings, messages, users, audit rows, blockers, and labels, at migration `0004`, now on PostgreSQL 17.11. The smoke check passed. The move's key and backup were deleted afterwards.
+- **Tests:** `make ci` on a PostgreSQL 17 test stack, including the backup-and-restore drill with the real tools.
+- **Decisions:** removed from `futurework.md`. Design v1.17 (§3, §4, and a §24 row).
+- **Files:** `docker-compose.yml`, `docker-compose.test.yml`, `Dockerfile`, `app/tools/restore.py`, `tests/unit/test_ops.py`, `tests/integration/test_smoke.py`, `Docs/technical-design.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.16 draft | `Docs/technical-design.md` |
+| Technical design | 1.17 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
@@ -516,6 +527,6 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S17: evaluation tooling**, then S18 (full stack and hardening). Decide on the PostgreSQL version (`futurework.md`) before go-live. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
+1. **S17: evaluation tooling**, then S18 (full stack and hardening). Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.

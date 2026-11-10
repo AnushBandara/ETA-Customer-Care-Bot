@@ -7,11 +7,11 @@ from sqlalchemy import create_engine, text
 from app.config import get_settings
 
 
-def test_postgres_16_reachable():
+def test_postgres_17_reachable():
     engine = create_engine(get_settings().database_dsn)
     try:
         with engine.connect() as conn:
-            assert conn.execute(text("SHOW server_version")).scalar().startswith("16.")
+            assert conn.execute(text("SHOW server_version")).scalar().startswith("17.")
             assert conn.execute(text("SELECT current_database()")).scalar() == "eta"
     finally:
         engine.dispose()

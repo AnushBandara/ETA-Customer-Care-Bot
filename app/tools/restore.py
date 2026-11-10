@@ -7,9 +7,9 @@ Usage:
 `load` decrypts the backup with the offline private key and replaces the database's contents
 with it, in one transaction: any error leaves the database as it was. It empties both
 schemas first, so tables from a newer release cannot survive the restore of an older backup
-and then trip its migrations. The image's pg_restore
-(17) writes `SET transaction_timeout`, which the PostgreSQL 16 server does not know, so the
-archive goes through `pg_restore -f -` and that one line is dropped before `psql`.
+and then trip its migrations. The archive goes through `pg_restore -f -` into `psql`, so the
+schema reset and the restore share that transaction, and psql is stopped before its COMMIT
+if decryption or pg_restore fails.
 
 `mark` then opens the RESTORED blocker, so no automated reply goes out, and marks every send
 that was in flight when the backup was taken (`dispatching`) as `uncertain`, code
@@ -36,7 +36,6 @@ from app.db.session import transaction
 from app.ops.backup import pg_target
 
 DETAILS = "Restored from a backup. Reconcile sends, handoffs, labels, and spend, then resume."
-UNKNOWN_TO_PG16 = b"SET transaction_timeout"
 # Runs inside the restore transaction, before the backup's own script.
 EMPTY_SCHEMAS = (
     b"DROP SCHEMA IF EXISTS eval CASCADE;\n"
@@ -74,7 +73,7 @@ def load(backup: Path, key: Path) -> None:
         listening = True
         # Read pg_restore to the end, so it never blocks on a full pipe.
         for line in chain([EMPTY_SCHEMAS], script.stdout):
-            if listening and not line.startswith(UNKNOWN_TO_PG16):
+            if listening:
                 try:
                     psql.stdin.write(line)
                 except BrokenPipeError:

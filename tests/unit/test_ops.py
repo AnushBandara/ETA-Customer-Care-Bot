@@ -236,13 +236,13 @@ def test_forget_needs_exactly_one_scope(args):
 
 @pytest.fixture
 def loader(tmp_path, monkeypatch):
-    """Stand-ins: age prints the file, pg_restore turns it into a script with the PG17-only
-    SET, and psql 'commits' (writes db.sql) only when its input ends normally."""
+    """Stand-ins: age prints the file, pg_restore passes it on as the script, and psql
+    'commits' (writes db.sql) only when its input ends normally."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     db = tmp_path / "db.sql"
     program(bin_dir, "age", 'cat "$4"')
-    program(bin_dir, "pg_restore", 'echo "SET transaction_timeout = 0;"; cat')
+    program(bin_dir, "pg_restore", "cat")
     program(bin_dir, "psql", f'cat > "{db}.partial" && echo "PW=$PGPASSWORD" >> "{db}.partial" '
                              f'&& mv "{db}.partial" "{db}"')  # fmt: skip
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -254,7 +254,7 @@ def loader(tmp_path, monkeypatch):
     return backup_file, key, db, bin_dir
 
 
-def test_load_drops_the_pg17_setting_and_commits(loader):
+def test_load_empties_the_schemas_then_restores_and_commits(loader):
     backup_file, key, db, _ = loader
     restore.load(backup_file, key)
     assert db.read_text() == (
