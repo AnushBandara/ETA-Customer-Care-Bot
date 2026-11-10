@@ -1,0 +1,165 @@
+"""Dashboard pieces that need no database (plan S13). The flows are in
+tests/integration/test_dashboard.py.
+"""
+
+import asyncio
+import hashlib
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi import HTTPException
+from starlette.requests import Request
+
+from app.dashboard import auth, csrf, users
+from app.dashboard.templating import HTMX, STATIC, templates
+from app.tools import users as users_tool
+
+ROOT = Path(__file__).parents[2]
+HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"  # 2.0.4
+
+
+def test_passwords_hash_with_argon2id_and_verify():
+    hashed = auth.hash_password("correct horse battery")
+    assert hashed.startswith("$argon2id$")
+    assert auth.password_matches(hashed, "correct horse battery")
+    assert not auth.password_matches(hashed, "wrong horse battery")
+
+
+@pytest.mark.parametrize("stored", [None, "not-a-hash", ""])
+def test_unknown_or_broken_hash_never_matches(stored):
+    assert not auth.password_matches(stored, "anything at all")
+
+
+def test_token_hash_is_sha256():
+    assert auth.token_hash("abc") == hashlib.sha256(b"abc").digest()
+
+
+def test_emails_are_compared_lowercase():
+    assert auth.normalize_email("  Admin@Example.COM ") == "admin@example.com"
+
+
+def test_require_rejects_unknown_roles():
+    with pytest.raises(ValueError):
+        auth.require("owner")
+
+
+def request(method="POST", headers=None, scheme="https", host="support.local") -> Request:
+    raw = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    raw.append((b"host", host.encode()))
+    scope = {"type": "http", "method": method, "headers": raw, "scheme": scheme,
+             "server": (host, 443), "path": "/", "query_string": b""}  # fmt: skip
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    return Request(scope, receive)
+
+
+@pytest.mark.parametrize(
+    ("headers", "ok"),
+    [
+        ({}, True),  # not a browser form post
+        ({"Origin": "https://support.local"}, True),
+        ({"Origin": "https://evil.example"}, False),
+        ({"Origin": "http://support.local"}, False),
+        ({"Origin": "null"}, False),
+    ],
+)
+def test_login_origin_check(headers, ok):
+    assert csrf.same_origin(request(headers=headers)) is ok
+
+
+def test_csrf_skips_safe_methods():
+    asyncio.run(csrf.check(request("GET"), "token"))
+
+
+def test_csrf_header_must_match():
+    asyncio.run(csrf.check(request(headers={"X-CSRF-Token": "token"}), "token"))
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(csrf.check(request(headers={"X-CSRF-Token": "other"}), "token"))
+    assert caught.value.status_code == 403
+
+
+def test_csrf_missing_token_is_refused():
+    with pytest.raises(HTTPException):
+        asyncio.run(csrf.check(request(), "token"))
+
+
+def test_templates_autoescape():
+    assert templates.env.autoescape is True
+    page = templates.env.from_string("{{ x }}").render(x="<script>alert(1)</script>")
+    assert page == "&lt;script&gt;alert(1)&lt;/script&gt;"
+
+
+def test_vendored_htmx_is_the_pinned_file():
+    data = (STATIC / HTMX).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == HTMX_SHA256
+
+
+def test_no_inline_script_or_style_in_templates():
+    for page in (STATIC.parent / "templates").glob("*.html"):
+        text = page.read_text()
+        assert "<script>" not in text and "<style" not in text and "style=" not in text, page
+        assert "| safe" not in text and "|safe" not in text, page
+
+
+def test_caddyfile_headers_and_proxy():
+    caddy = (ROOT / "deploy" / "Caddyfile").read_text()
+    assert "tls internal" in caddy
+    assert "reverse_proxy dashboard:8000" in caddy
+    assert "reverse_proxy webhook" not in caddy
+    for header in ("Strict-Transport-Security", "X-Frame-Options \"DENY\"", "nosniff",
+                   "Referrer-Policy \"no-referrer\"", "script-src 'self'",
+                   "frame-ancestors 'none'"):  # fmt: skip
+        assert header in caddy
+    assert "unsafe-inline" not in caddy
+
+
+def test_compose_publishes_only_caddy():
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    services = compose["services"]
+    published = {name for name, s in services.items() if s.get("ports")}
+    assert published == {"caddy"}
+    assert services["caddy"]["ports"] == ["${LAN_IP:-127.0.0.1}:443:443"]
+    assert "backend" in services["dashboard"]["networks"]
+    assert "app.dashboard.main:app" in services["dashboard"]["command"]
+    assert compose["networks"]["backend"] == {"internal": True}
+
+
+@pytest.mark.parametrize(
+    ("email", "name", "role", "password", "message"),
+    [
+        ("nobody", "A", "rep", "long enough pass", "valid email"),
+        ("a@b", "A", "rep", "long enough pass", "valid email"),
+        ("a@b.test", " ", "rep", "long enough pass", "name"),
+        ("a@b.test", "x" * 101, "rep", "long enough pass", "name"),
+        ("a@b.test", "A", "owner", "long enough pass", "role"),
+        ("a@b.test", "A", "rep", "short", "12 characters"),
+    ],
+)
+def test_create_user_validates_before_touching_the_database(email, name, role, password, message):
+    with pytest.raises(users.AccountError, match=message):
+        users.create_user(None, email, name, role, password, None)
+
+
+def test_create_admin_tool(monkeypatch, capsys):
+    monkeypatch.setattr(users_tool, "create_admin", lambda email, name: 42)
+    assert users_tool.main(["create-admin", "--email", "a@b.test", "--name", "A"]) == 0
+    assert "Created administrator 42." in capsys.readouterr().out
+
+
+def test_create_admin_tool_reports_errors(monkeypatch, capsys):
+    def refuse(email, name):
+        raise users.AccountError("That email already has an account.")
+
+    monkeypatch.setattr(users_tool, "create_admin", refuse)
+    assert users_tool.main(["create-admin", "--email", "a@b.test", "--name", "A"]) == 1
+    assert "Not created: That email already has an account." in capsys.readouterr().err
+
+
+def test_create_admin_needs_the_same_password_twice(monkeypatch):
+    answers = iter(["first password!!", "second password!"])
+    monkeypatch.setattr(users_tool.getpass, "getpass", lambda prompt: next(answers))
+    with pytest.raises(users.AccountError, match="do not match"):
+        users_tool.create_admin("a@b.test", "A")

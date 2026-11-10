@@ -1,0 +1,44 @@
+/* The whole dashboard stylesheet. No inline styles anywhere (CSP style-src 'self'). */
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #1d2330;
+  --muted: #5b6475;
+  --line: #d9dde5;
+  --accent: #1f5fbf;
+  --error: #b42318;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Sinhala", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+body { margin: 0; }
+main { padding: 1.5rem; max-width: 72rem; margin: 0 auto; }
+.bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line);
+}
+.bar nav a { margin-right: 1rem; color: var(--accent); text-decoration: none; font-weight: 600; }
+.bar nav a:hover, .bar nav a:focus { text-decoration: underline; }
+.who { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+  padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; overflow-x: auto;
+}
+.narrow { max-width: 28rem; }
+h1 { font-size: 1.4rem; margin-top: 0; }
+h2 { font-size: 1.1rem; margin-top: 0; }
+label { display: block; margin-bottom: 0.75rem; }
+input, select { display: block; width: 100%; box-sizing: border-box; padding: 0.4rem; margin-top: 0.25rem; }
+.inline { display: inline-flex; gap: 0.4rem; align-items: center; margin: 0.15rem 0; }
+.inline input, .inline select { display: inline-block; width: auto; margin-top: 0; }
+button {
+  padding: 0.4rem 0.9rem; border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--accent); color: #fff; cursor: pointer;
+}
+.who button { background: transparent; color: var(--accent); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 3px solid #9cc2ff; outline-offset: 2px;
+}
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.error { color: var(--error); font-weight: 600; }
