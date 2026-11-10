@@ -460,20 +460,41 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 27. Stage S15: logging, alerts, watchdog
+
+- **Asked (2026-11-10):** "then start s15". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s15-logging-alerts`, tag `stage-15`):**
+  - `app/logging.py`: JSON logs for every process (both app lifespans and Celery's `setup_logging` signal). The scrub drops customer and secret keys at any depth and redacts tokens, phone numbers, PSIDs, and PostgreSQL `DETAIL:` lines. httpx, httpcore, uvicorn access logs, and SQLAlchemy are set to `WARNING`. The database engine now hides SQL parameters in errors.
+  - `app/alerts/health.py`: the ten §17.3 rules. Each returns a short summary (counts, ages, codes only) or nothing.
+  - `app/alerts/telegram.py`: `send(text)`. Errors never show the URL, which holds the bot token. Without a token and chat id it sends nothing (development).
+  - `app/alerts/evaluate.py`: the `evaluate_alerts` beat task (every 60 s). It notifies Telegram when an alert starts, every 30 minutes while it fires, and when it clears, and retries undelivered notices. Firing rows show as the Overview banner.
+  - `app/alerts/watchdog.py`: a 60 s loop in the dashboard. It writes its own heartbeat, checks beat, workers, and the reply queue, and tells Telegram directly if the database is unreachable for two checks in a row.
+  - `app/display.py`: `local` and `age`, now shared by the dashboard and the alerts.
+- **Tests:** 1,482 in total, 100% coverage of `app/`. Each rule fires and clears against PostgreSQL; notification cadence, retries, and quiet resolves through the fake Telegram; the watchdog catches a stale beat and its recovery; database-down handling; a full webhook, decide, and send run with JSON logging at DEBUG (a named reply, a Meta rejection, a failed profile lookup, a handoff), checked for names, texts, PSIDs, a phone number, and tokens in every line.
+- **Code review:** 10 findings. Fixed 7: PSIDs and phone numbers at the end of a sentence were not redacted; nested `extra` values and numbers skipped the scrub; UUIDs (task ids) were redacted; a failed resolved notice was never retried; the watchdog sent resolved notices for alerts nobody saw and paged on one slow connection; `webhook_silent` scanned every event; the alerts imported dashboard code. Deferred 2: worker heartbeat rows keyed by container hostname (S18 sets fixed hostnames, now in the plan), and a Telegram send inside the alert transaction (at worst one repeated message). The tenth was this backlog entry.
+- **Also found while testing:** PostgreSQL error details quote whole rows, so `DETAIL:` lines are blanked. SQLAlchemy echoes every SQL statement when the root logger is at INFO, so it is set to `WARNING`.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.15):** see the S15 row there.
+- **Notes for later stages:**
+  - S16: write a `backup` heartbeat after each successful backup. Until then, `backup_failed` fires ("No successful backup recorded").
+  - S18: fixed `hostname` per worker service; workers and beat need the `egress` network for Telegram; `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are required in prod already.
+- **Files:** `app/logging.py`, `app/display.py`, `app/alerts/` (health, telegram, evaluate, watchdog), `app/dashboard/{main,templating,overview,spend}.py`, `app/webhook/main.py`, `app/jobs/celery_app.py`, `app/db/session.py`, `app/config.py`, `.env.example`, `tests/unit/test_alerts.py`, `tests/unit/test_display.py`, `tests/integration/test_alerts.py`, `tests/integration/test_logging.py`, `tests/unit/test_jobs.py`, `tests/unit/test_screens.py`, `Docs/technical-design.md` (v1.15), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.14 draft | `Docs/technical-design.md` |
+| Technical design | 1.15 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S14 done (tags `stage-0` to `stage-14`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S15 done (tags `stage-0` to `stage-15`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S15: logging, alerts, watchdog**, then S16 onward. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
+1. **S16: ops tooling** (backups with a `backup` heartbeat, restore, runbook), then S17 onward. Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. For Telegram alerts, put `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. B2 (message drafts) can start now.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S14 onward in order. B3 (Meta feasibility) can start once B1 is done.
+3. Then S17 onward in order. B3 (Meta feasibility) can start once B1 is done.
