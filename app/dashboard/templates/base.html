@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# No inline styles or eval, so the CSP needs no unsafe-inline (design §3.4). #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <title>{% block title %}ETA Support{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/{{ htmx }}" defer></script>
+</head>
+<body{% if staff %} hx-headers='{{ {"X-CSRF-Token": staff.csrf_token} | tojson }}'{% endif %}>
+  {% if staff %}
+  <header class="bar">
+    <nav aria-label="Main">
+      <a href="/">Home</a>
+      {% if staff.role == "admin" %}<a href="/users">Users</a>{% endif %}
+    </nav>
+    <form method="post" action="/logout" class="who">
+      <span>{{ staff.name }} ({{ staff.role }})</span>
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+  {% endif %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Users · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Users</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <table>
+    <thead>
+      <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Change</th></tr>
+    </thead>
+    <tbody>
+      {% for id, email, name, role, active, last_login in users %}
+      <tr>
+        <td>{{ name }}</td>
+        <td>{{ email }}</td>
+        <td>
+          <form method="post" action="/users/{{ id }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+            <input type="hidden" name="action" value="role">
+            <select name="role" aria-label="Role for {{ name }}">
+              {% for r in roles %}<option value="{{ r }}"{% if r == role %} selected{% endif %}>{{ r }}</option>{% endfor %}
+            </select>
+            <button type="submit">Set</button>
+          </form>
+        </td>
+        <td>{{ "Active" if active else "Deactivated" }}</td>
+        <td>{{ last_login.strftime("%Y-%m-%d %H:%M UTC") if last_login else "Never" }}</td>
+        <td>
+          <form method="post" action="/users/{{ id }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+            <input type="hidden" name="action" value="{{ 'deactivate' if active else 'activate' }}">
+            <button type="submit">{{ "Deactivate" if active else "Activate" }}</button>
+          </form>
+          <form method="post" action="/users/{{ id }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+            <input type="hidden" name="action" value="password">
+            <input type="password" name="password" minlength="{{ min }}" autocomplete="new-password"
+                   aria-label="New password for {{ name }}" placeholder="New password" required>
+            <button type="submit">Reset password</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card narrow">
+  <h2>Add a user</h2>
+  <form method="post" action="/users">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <label>Name <input name="name" maxlength="100" required></label>
+    <label>Email <input type="email" name="email" required></label>
+    <label>Role
+      <select name="role">{% for r in roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+    </label>
+    <label>Password <input type="password" name="password" minlength="{{ min }}" autocomplete="new-password" required></label>
+    <button type="submit">Add user</button>
+  </form>
+</section>
+{% endblock %}

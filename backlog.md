@@ -415,20 +415,42 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 25. Stage S13: dashboard foundation
+
+- **Asked (2026-11-10):** "after you finish s12, start s13". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s13-dashboard-foundation`, tag `stage-13`):**
+  - `app/dashboard/main.py`: the dashboard app (no API docs), static files, login and logout, a signed-in home page, and a redirect to `/login` (or `HX-Redirect` for HTMX) without a session.
+  - `app/dashboard/auth.py`: Argon2id, SHA-256 session tokens, 12 h idle and 7 day absolute expiry, rate limits per email (5) and IP (20) per 15 minutes, `require(role)` with the `Rep` and `Admin` parameter types.
+  - `app/dashboard/csrf.py`: per-session token in forms and the `X-CSRF-Token` header, constant-time compare; `Origin` check on login.
+  - `app/dashboard/users.py` and `templates/users.html`: add users, change role, deactivate, activate, reset password; all audited.
+  - `app/tools/users.py create-admin`; `templates/` (base layout with navigation by role), `static/app.css`, vendored HTMX 2.0.4.
+  - Compose: `dashboard` (no published port) and `caddy`; `deploy/Caddyfile` with `tls internal` and the security headers.
+- **Tests:** 1,290 in total, 100% coverage of `app/`. Every route except `/login` redirects without a session, a wrong or missing CSRF token gives 403, a rep gets 403 on admin routes, the login limits (also with 10 parallel guesses), cookie flags, idle and absolute expiry, escaping of a malicious name, account changes and their audit rows, the last-admin rule, deadlock-free concurrent admin changes, a login during a password reset, and the `create-admin` tool.
+- **Checked by hand:** built the image and started `dashboard` and `caddy` on this Mac. `https://localhost/login` served through Caddy, a test admin made with the real `create-admin` tool signed in, all security headers were present, and `/healthz` gave 404. The test admin was then deleted from the dev database. Caddy listens on `127.0.0.1:443` only.
+- **Code review:** 10 findings. Fixed 9: parallel guesses passing the login limit, a deadlock between two admins, a login undoing a password reset, `create-admin` needing arguments the install guide does not give, a duplicate email giving a 500, a wrong message for a too-long password, a write on every request, hashing at import, and the missing loopback binding. Skipped 1: one shared audit helper for the five modules that write audit rows (a separate cleanup).
+- **Decisions (defaults, not asked), recorded in design §24 (v1.13):** see the S13 row there.
+- **Notes for later stages:**
+  - S14: put new pages behind `Rep` or `Admin`, add them to the navigation in `base.html`, and use `hx-headers` (already on `<body>`) for HTMX posts. Replace the home page with the Overview.
+  - S15/S16: purge expired `sessions` and old `login_attempts` (`purge_expired`); add `/healthz` to the dashboard.
+  - The running dev `dashboard` container still has the image from before the review fixes; `docker compose up -d --build dashboard` refreshes it.
+- **Files:** `app/dashboard/`, `app/tools/users.py`, `deploy/Caddyfile`, `docker-compose.yml`, `tests/unit/test_dashboard.py`, `tests/integration/test_dashboard.py`, `Docs/technical-design.md` (v1.13), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.12 draft | `Docs/technical-design.md` |
+| Technical design | 1.13 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S12 done (tags `stage-0` to `stage-12`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S13 done (tags `stage-0` to `stage-13`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S13: dashboard foundation** (started right after S12, as asked). B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S14: dashboard screens** (S10 to S13 are done). B2 (message drafts) can start now and can be imported with an admin made by `create-admin`.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S14 onward in order. B3 (Meta feasibility) can start once B1 is done.

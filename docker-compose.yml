@@ -1,5 +1,5 @@
-# Design §3.2. S5 adds migrate and webhook (internal only for now). The dashboard, workers,
-# beat, tunnel, and Caddy arrive in later stages (S13, S18).
+# Design §3.2. S5 adds migrate and webhook (internal only for now), S13 the dashboard and
+# Caddy. The workers, beat, and tunnel arrive in a later stage (S18).
 name: eta-support
 
 x-app: &app
@@ -67,10 +67,31 @@ services:
     # Internal for now. S18 adds the edge network and the tunnel (design §3.3).
     networks: [backend]
 
+  dashboard:
+    <<: *app
+    command: ["uvicorn", "app.dashboard.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+    # No published port: staff reach it only through Caddy. egress: Graph API from settings (S14).
+    networks: [backend, egress]
+
+  caddy:
+    image: caddy:2.10   # pin; update deliberately
+    restart: unless-stopped
+    environment:
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-support.local}
+    # LAN_IP from .env. Unset (development) means loopback only, never every interface.
+    ports: ["${LAN_IP:-127.0.0.1}:443:443", "127.0.0.1:443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [dashboard]
+    networks: [backend, lan]
+
 networks:
   backend: { internal: true }
+  egress: {}
+  lan: {}
 
-volumes: { pgdata: {}, redisdata: {} }
+volumes: { pgdata: {}, redisdata: {}, caddydata: {} }
 
 secrets:
   pg_password: { file: ./secrets/pg_password.txt }
