@@ -61,11 +61,26 @@ def csrf_of(c: TestClient) -> str:
 # --- Every route needs a session ------------------------------------------------------------
 
 
+def all_routes(routes):
+    """Every API route, including those of included routers (FastAPI wraps them)."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif hasattr(route, "original_router"):
+            yield from all_routes(route.original_router.routes)
+
+
 def app_routes():
-    for route in app.routes:
-        if isinstance(route, APIRoute) and route.path != "/login":
-            for method in route.methods:
-                yield method, route.path.replace("{user_id}", "1")
+    for route in all_routes(app.routes):
+        if route.path != "/login":
+            for method in sorted(route.methods):
+                yield method, re.sub(r"\{[^}]+\}", "1", route.path)
+
+
+def test_the_route_list_covers_every_screen():
+    paths = {path for _, path in app_routes()}
+    assert len(paths) > 30
+    assert {"/", "/queue", "/reviews", "/messages", "/spend", "/settings", "/users"} <= paths
 
 
 @pytest.mark.parametrize(("method", "path"), list(app_routes()))

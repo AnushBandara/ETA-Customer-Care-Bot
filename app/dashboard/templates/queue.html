@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Human queue · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Human queue</h1>
+  <form method="get" action="/queue" class="filters">
+    <label>Reason
+      <select name="reason">
+        <option value="">Any</option>
+        {% for r in reasons %}<option value="{{ r }}"{% if r == reason %} selected{% endif %}>{{ r }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Owner
+      <select name="owner">
+        {% for o in owners %}<option value="{{ o }}"{% if o == owner %} selected{% endif %}>{{ o }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Filter</button>
+  </form>
+  <p class="muted">Reply to customers in Meta Business Suite. Find them by name and the <strong>Human Needed</strong> label.</p>
+  <table>
+    <thead>
+      <tr><th>Ref</th><th>Customer</th><th>Reason</th><th>Waiting</th><th>Reply window left</th><th>Owner</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="rows" hx-get="/queue?partial=1&amp;{{ query }}" hx-trigger="every 10s" hx-swap="innerHTML">
+      {% include "queue_rows.html" %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

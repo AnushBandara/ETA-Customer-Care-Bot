@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Messages · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Predefined messages</h1>
+  {% if staff.role == "admin" %}<p><a href="/messages/new">Add a message</a></p>{% endif %}
+  <table>
+    <thead>
+      <tr><th>Key</th><th>Name</th><th>Status</th><th>Model may choose</th><th>Version</th><th>Last edit</th><th>Sent</th><th>Reviewed (correct)</th></tr>
+    </thead>
+    <tbody>
+      {% for message, version, edited_at, author in rows %}{% set r = reviews.get(message.id) %}
+      <tr>
+        <td><a href="/messages/{{ message.id }}">{{ message.key }}</a></td>
+        <td>{{ message.name }}</td>
+        <td>{{ message.status }}</td>
+        <td>{{ "Yes" if message.model_available else "No" }}</td>
+        <td>{{ "v" ~ version if version else "None saved" }}</td>
+        <td>{% if edited_at %}{{ edited_at|local }} by {{ author }}{% else %}—{% endif %}</td>
+        <td>{{ sends.get(message.id, 0) }}</td>
+        <td>{% if r %}{{ r.reviewed }} ({{ r.correct }}){% else %}0{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8">No messages yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

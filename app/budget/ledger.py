@@ -75,6 +75,8 @@ def admit(
         price_version=price.price_version,
         reserved_micro=bound,
         state="reserved",
+        # The call follows this commit at once, so admission time is the dispatch time.
+        dispatched_at=session.scalar(select(func.now())),
     )
     session.add(attempt)
     session.flush()

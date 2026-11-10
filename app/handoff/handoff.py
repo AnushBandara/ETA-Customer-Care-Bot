@@ -69,6 +69,28 @@ def open_handoff(session: Session, conv: Conversation, reason: str) -> int:
     return handoff.id
 
 
+def claim_handoff(session: Session, handoff_id: int, user_id: int) -> bool:
+    """Assign an open, unclaimed handoff to this staff member. Returns False if it is not
+    open or someone else has it, so a stale page never takes over a colleague's case.
+
+    The first claim time is kept, so wait times measure how long the customer waited.
+    """
+    claimed = session.scalar(
+        update(Handoff)
+        .where(
+            Handoff.id == handoff_id,
+            Handoff.status == "open",
+            (Handoff.assignee_id.is_(None)) | (Handoff.assignee_id == user_id),
+        )
+        .values(assignee_id=user_id, claimed_at=func.coalesce(Handoff.claimed_at, func.now()))
+        .returning(Handoff.id)
+    )
+    if claimed is None:
+        return False
+    _audit(session, user_id, "handoff_claim", handoff_id, {})
+    return True
+
+
 def resolve_handoff(session: Session, handoff_id: int, user_id: int, return_to_bot: bool) -> bool:
     """Resolve an open handoff. Returns False if it was not open.
 

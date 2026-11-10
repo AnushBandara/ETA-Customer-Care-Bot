@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Overview · ETA Support{% endblock %}
+{% block content %}
+{% macro pct(value) %}{{ "—" if value is none else "%.0f%%"|format(value * 100) }}{% endmacro %}
+{% for a in h.alerts %}
+<div class="banner" role="alert"><strong>{{ a.key }}</strong>: {{ a.summary }} (since {{ a.first_at|local }})</div>
+{% endfor %}
+{% if blockers %}
+<div class="banner" role="alert"><strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|join(", ") }}. <a href="/spend">Spend and controls</a></div>
+{% endif %}
+
+<section class="card">
+  <h1>Overview</h1>
+  <form method="get" action="/" class="filters">
+    <label>From <input type="date" name="start" value="{{ first }}"></label>
+    <label>To <input type="date" name="end" value="{{ last }}"></label>
+    <label>Language
+      <select name="language"><option value="">Any</option>
+        {% for l in languages %}<option value="{{ l }}"{% if l == filters.language %} selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Source
+      <select name="source"><option value="">Any</option>
+        <option value="unknown"{% if filters.source == "unknown" %} selected{% endif %}>Unknown source</option>
+        {% for s in sources %}<option value="{{ s }}"{% if s == filters.source %} selected{% endif %}>Ad {{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Outcome
+      <select name="outcome">
+        {% for value, label in outcomes.items() %}<option value="{{ value }}"{% if value == filters.outcome %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Show</button>
+  </form>
+  <div class="grid">
+    <div class="stat">New conversations<b>{{ m.new_conversations }}</b></div>
+    <div class="stat">Customer messages<b>{{ m.inbound }}</b><span class="muted">in {{ m.inbound_conversations }} conversations</span></div>
+    <div class="stat">Auto-replies accepted by Meta<b>{{ m.sent }}</b></div>
+    <div class="stat">Automation rate<b>{{ pct(m.automation_rate) }}</b><span class="muted">auto-replies ÷ customer messages</span></div>
+    <div class="stat">First reply by the bot<b>{{ pct(m.first_response_rate) }}</b><span class="muted">of new conversations</span></div>
+    <div class="stat">Handoffs opened<b>{{ m.handoffs_opened }}</b><span class="muted">{{ m.open_handoffs }} open now</span></div>
+    <div class="stat">Time to claim<b>{{ m.claim_wait[0]|age }}</b><span class="muted">median; p90 {{ m.claim_wait[1]|age }}</span></div>
+    <div class="stat">Time to resolve<b>{{ m.resolve_wait[0]|age }}</b><span class="muted">median; p90 {{ m.resolve_wait[1]|age }}</span></div>
+    <div class="stat">Review: correct<b>{{ pct(m.review_quality) }}</b><span class="muted">of {{ m.reviewed }} reviewed</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="grid">
+    {% for title, rows in (("Handoffs by reason", m.handoff_reasons), ("Decisions by language", m.languages),
+                            ("New conversations by ad", m.referrals), ("Milestones (once per contact)", m.funnel),
+                            ("Review verdicts", m.verdicts)) %}
+    <div>
+      <h2>{{ title }}</h2>
+      <table><tbody>
+        {% for name, count in rows %}<tr><td>{{ name }}</td><td>{{ count }}</td></tr>{% else %}<tr><td>None</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Health</h2>
+  <dl class="facts">
+    <dt>Last webhook event</dt><dd>{{ h.last_webhook|local }}</dd>
+    <dt>Heartbeats</dt>
+    <dd>{% for component, instance, at, stale in h.heartbeats %}<span class="tag{% if stale %} error{% endif %}">{{ component }} {{ instance }}: {{ at|local("%H:%M:%S") }}{% if stale %} (down?){% endif %}</span>{% else %}None recorded{% endfor %}</dd>
+    <dt>Waiting jobs</dt><dd>{% for queue, count in h.queues %}<span class="tag">{{ queue }} {{ count }}</span>{% else %}None{% endfor %}</dd>
+    <dt>Oldest reply job</dt><dd>{{ h.oldest_job|age }}</dd>
+    <dt>Failed or uncertain sends (24 h)</dt><dd>{{ h.bad_sends }}</dd>
+    <dt>Labels waiting to sync</dt><dd>{{ h.label_backlog }}</dd>
+    <dt>Last backup</dt><dd>{{ h.last_backup|local if h.last_backup else "Not recorded yet" }}</dd>
+  </dl>
+</section>
+{% endblock %}
