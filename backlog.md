@@ -530,21 +530,38 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 31. Stage S17 done, B2 accepted as working drafts
+
+- **Asked (2026-11-10):** keep "send money questions to staff" as a setting in `.env`; use a dummy link for now (messages are editable anytime; the owner checks the Sinhala later); and always explain things simply in chat (saved to memory and CLAUDE.md).
+- **Changed:** `MONEY_MENTIONS_TO_STAFF` (default `false`): when `true`, any message that mentions money goes to staff, including the ad's opening question. B2 seed files marked as working drafts with a dummy link, and shipped in the image with install steps in the runbook. `eval/page_keys.yaml` maps the Page's usual wording to message keys, so follow-up triggers work on old chats.
+- **Rules baseline (17.5)**, run on the throwaway test database with the four draft messages and the new term list, over all 8,148 turns, automatic labels:
+  - Answered by the bot: 43.5% overall. The opening question: 100% (2,951). Everything else: 11.4%.
+  - By language: Sinhala 67.0% (of 4,840), Singlish 10.4% (of 2,865), English 0% (of 88), unclear 0% (of 355).
+  - Required handoffs (media, money in or out, asking for a person) handed off: 100% (631).
+  - Staff got: no matching rule 3,960, media 456, money and other sensitive topics 170, asking for a person 5, unclear language 16.
+  - Wrong language 0% and precision not measured: the labels come from the same detectors, and no acceptable keys are labeled yet. A fluent review of `eval/data/labels.csv` makes these real; language thresholds are tuned on the `tune` split after that (in `futurework.md`).
+  - Speed: 21 ms typical, 44 ms slow (95th percentile) per decision.
+- **Code review:** 10 findings. Fixed 8: money words now come before "ask for a person" words; a failed model call is counted apart and a spent evaluation budget stops the run; a broken case is recorded and the run continues; model calls and unknown costs are counted correctly; the latency percentile was one place too high; everyday words in names (Ok, Sri) are no longer masked; unit tests for the evaluation helpers; one shared term length limit. Two noted for S21 in design §24 (how the model sees an earlier Page reply; the model call inside the case's transaction).
+- **Tests:** unit tests for sampling, pre-labels, report math, page wording, the money switch, and short name pieces; integration tests for broken cases and a spent budget.
+- **Files:** `app/routing/sensitive.py`, `app/config.py`, `.env.example`, `app/evaluation/`, `eval/prepare.py`, `eval/page_keys.yaml`, `seed/`, `Dockerfile`, `tests/unit/test_evaluation.py`, `tests/unit/test_prepare.py`, `tests/integration/{test_evaluation,test_sensitive}.py`, `Docs/technical-design.md` (v1.18), `Docs/runbook.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.17 draft | `Docs/technical-design.md` |
+| Technical design | 1.18 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S16 done (tags `stage-0` to `stage-16`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S17 done (tags `stage-0` to `stage-17`), B2 working drafts | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **Approve the B2 drafts** in `seed/messages.yaml` and `seed/sensitive_terms.yaml` (translations, tone, the real download link). Then S17 finishes: labels for the fluent reviewer, synthetic cases, the rules baseline, the stage gate.
+1. **S18: full stack and hardening.** Later, for you: check the Sinhala wording and put in the real download link (dashboard), and have a fluent person review `eval/data/labels.csv`.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.

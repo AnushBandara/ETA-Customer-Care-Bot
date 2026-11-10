@@ -22,6 +22,9 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
 COPY alembic.ini ./
 COPY migrations ./migrations
+# First messages and sensitive terms (plan B2), and the Page wording map for evaluation (S17).
+COPY seed ./seed
+COPY eval/page_keys.yaml ./eval/page_keys.yaml
 
 RUN useradd --system --uid 1000 --no-create-home app
 USER app

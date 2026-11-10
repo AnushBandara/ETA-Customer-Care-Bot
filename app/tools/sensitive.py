@@ -26,6 +26,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.dashboard.common import audit
+from app.dashboard.settings_ui import MAX_TERM
 from app.db.models.messages import SensitiveTerm
 from app.db.models.users import User
 from app.db.session import transaction
@@ -33,7 +34,6 @@ from app.messages.validate import LANGUAGES
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN
 
-MAX_TERM = 100  # as in the dashboard
 TOPIC_RE = re.compile(r"[a-z][a-z_]{1,39}")
 ANY = "any"
 

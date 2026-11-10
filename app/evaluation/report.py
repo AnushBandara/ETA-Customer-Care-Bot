@@ -17,6 +17,7 @@ a label is needed; unlabeled ones show in their own count. Aggregates only, no c
 import argparse
 import csv
 import html
+import math
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -34,7 +35,8 @@ from app.evaluation.run_eval import HANDOFF
 OUT = Path("eval/data/reports")
 FIELDS = ("group", "cases", "labeled", "sent", "coverage", "precision", "precision_n",
           "wrong_language", "wrong_language_n", "handoff_recall", "handoff_required",
-          "latency_p50_ms", "latency_p95_ms", "model_calls", "cost_usd")  # fmt: skip
+          "latency_p50_ms", "latency_p95_ms", "model_calls", "cost_unknown", "model_failures",
+          "errors", "cost_usd")  # fmt: skip
 RATES = {"coverage", "precision", "wrong_language", "handoff_recall"}
 
 
@@ -43,6 +45,8 @@ class Row:
     """One result with its case's labels."""
 
     sent: bool
+    path: str | None
+    reason: str | None
     choice: str
     language: str | None
     expected_language: str | None
@@ -61,7 +65,7 @@ def percentile(values: list[int], p: float) -> int | None:
     if not values:
         return None
     ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(p * len(ordered)))]
+    return ordered[max(0, math.ceil(p * len(ordered)) - 1)]  # nearest rank
 
 
 def metrics(name: str, rows: list[Row]) -> dict:
@@ -75,7 +79,8 @@ def metrics(name: str, rows: list[Row]) -> dict:
     wrong = [r for r in with_language if r.language != r.expected_language]
     required = [r for r in rows if r.handoff_required]
     latencies = [r.latency_ms for r in rows if r.latency_ms is not None]
-    costs = [r.cost_micro for r in rows if r.cost_micro is not None]
+    model = [r for r in rows if r.path == "model"]
+    costs = [r.cost_micro for r in model if r.cost_micro is not None]
     return {
         "group": name, "cases": len(rows), "labeled": len(labeled), "sent": len(sent),
         "coverage": share(len(sent), len(rows)),
@@ -85,7 +90,10 @@ def metrics(name: str, rows: list[Row]) -> dict:
         "handoff_recall": share(sum(not r.sent for r in required), len(required)),
         "handoff_required": len(required),
         "latency_p50_ms": percentile(latencies, 0.5), "latency_p95_ms": percentile(latencies, 0.95),
-        "model_calls": len(costs), "cost_usd": sum(costs) / 1_000_000,
+        "model_calls": len(model), "cost_unknown": len(model) - len(costs),
+        "model_failures": sum(bool(r.reason and r.reason.startswith("model_")) for r in model),
+        "errors": sum(bool(r.reason and r.reason.startswith("eval_error")) for r in rows),
+        "cost_usd": sum(costs) / 1_000_000,
     }  # fmt: skip
 
 
@@ -112,7 +120,8 @@ def load(session: Session, run_id: int) -> tuple[EvalRun, list[Row]]:
     ).all()
     rows = [
         Row(
-            sent=result.choice != HANDOFF, choice=result.choice, language=result.language,
+            sent=result.choice != HANDOFF, path=result.path, reason=result.reason,
+            choice=result.choice, language=result.language,
             expected_language=case.expected_language, acceptable_keys=case.acceptable_keys,
             handoff_required=case.handoff_required, opener=case.opener,
             latency_ms=result.latency_ms, cost_micro=result.cost_micro,

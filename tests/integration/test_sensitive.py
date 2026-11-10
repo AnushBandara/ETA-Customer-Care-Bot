@@ -57,3 +57,5 @@ def test_the_money_switch(monkeypatch, on):
         session.rollback()
     for text_ in ("මේකෙන් සල්ලි හොයන්නේ කොහොමද?", "how to make money", "mudal hoyanne"):
         assert match(normalize(text_), terms) == (MONEY if on else None), text_
+    if on:  # a sensitive topic wins over a request for a person, as always
+        assert match(normalize("admin salli danne kohomada"), terms) == MONEY

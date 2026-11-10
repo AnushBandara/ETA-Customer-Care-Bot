@@ -57,9 +57,17 @@ def fix(text: str) -> str:
     return unicodedata.normalize("NFC", text).translate(NOISE)
 
 
+# Name words that are also everyday words: masking them would corrupt the customer's text.
+COMMON = frozenset({"ok", "sri", "mr", "mrs", "miss", "dr", "the", "and", "hi", "boy", "girl"})
+
+
 def name_tokens(names: list[str]) -> list[str]:
-    """Each word of each participant name, longest first, so 'Kamala' goes before 'Kamal'."""
-    tokens = {t for name in names for t in re.split(r"[\s.,]+", name) if len(t) >= 2}
+    """Each word of each participant name (3 characters or more, not an everyday word),
+    longest first, so 'Kamala' goes before 'Kamal'."""
+    tokens = {
+        t for name in names for t in re.split(r"[\s.,]+", name)
+        if len(t) >= 3 and t.lower() not in COMMON
+    }  # fmt: skip
     return sorted(tokens, key=lambda t: (-len(t), t))
 
 

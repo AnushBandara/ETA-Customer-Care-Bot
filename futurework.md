@@ -19,6 +19,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Live USD cap, evaluation cap, and the admin who monitors and resumes | The system stays blocked (`NO_CAP`) until a cap is set. | BUD-01, requirements §12 | 2026-11-09 |
 | Pilot model choice (Jev or a cheaper challenger) and final quality thresholds | Decided after evaluation in step 4. | RPL-04, EVAL-03 | 2026-11-09 |
 | Staff coverage hours and the outage procedure | Not set. | Requirements §12 | 2026-11-09 |
+| Sinhala and Singlish wording of the first messages, and the real download link | Working drafts in `seed/messages.yaml` with a dummy link (`app.example.com`). Change any time in the dashboard. | User, B2 | 2026-11-10 |
 
 ## Do later
 
@@ -28,6 +29,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Automatic Gateway spend reconciliation via API | If Vercel offers a usable usage API. V1 uses a manual weekly entry. | BUD-07, design §15.4 | 2026-11-09 |
 | Evaluations screen in the dashboard | If staff start reviewing evaluations regularly. V1 uses an offline report. | Requirements §7 | 2026-11-09 |
 | Self-hosted Langfuse (LLM tracing) | Deferred since v1.0. | Requirements v1.0 decisions | 2026-11-09 |
+| A fluent person reviews the 400-case label sheet (`eval/data/labels.csv`); then tune language thresholds on the `tune` split and add synthetic edge cases (injection, payment, language switches, captions) | Before the model is tested in S21. The baseline so far uses automatic labels. | S17 | 2026-11-10 |
 | More placeholders beyond `{first_name}` | Not in V1. | NAME-01 | 2026-11-09 |
 | Name transliteration (for example, a Sinhala-script name in a Singlish reply) | Not in V1. Names are inserted as written. | NAME-02 | 2026-11-09 |
 | Fluent-speaker review of the Singlish and English word lists (`app/routing/data/singlish.txt`, 521 tokens; then rerun `scripts/make_english_list.py`) and of the language thresholds | Before the rules-only pilot (step 3). | Design §9.4, §25, S7 | 2026-11-09 |

@@ -2,14 +2,14 @@
 
 A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, Singlish, or English using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap stops all automated replies when reached.
 
-**Stage:** S0 to S16 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling). Next: plan stage **S17** (evaluation tooling), with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
+**Stage:** S0 to S17 and B2 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling, evaluation tooling). Next: plan stage **S18** (full stack and hardening), with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
 
 ## Read first
 
 | File | What it is |
 | --- | --- |
 | [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.2. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
-| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.17. Source of truth for *how*: stack, schema, flows, tests. |
+| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.18. Source of truth for *how*: stack, schema, flows, tests. |
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
@@ -38,7 +38,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 - **When the user says something can be done or decided later, add it to `futurework.md`**, with the date and source. Remove it when it's done or decided, and log that in `backlog.md`.
 - Keep the requirements and the technical design consistent. If a decision changes one, update the other, bump its version, and add a line to its change list (requirements §13, design §24).
 - Before rewriting a document heavily, save a copy as `<name>.v<old-version>.md`. This folder is **not a git repository**, so there is no other undo.
-- Write documents in plain, short sentences. The user prefers simple explanations in chat, with details only when asked.
+- Write documents in plain, short sentences. **In chat, always explain things very simply** (the user asked for this for the whole project): short sentences, plain words, no code terms unless asked. Details go in the docs and backlog.
 - Ask the user before choices that change the design. Use sensible defaults for the rest, and say what was assumed.
 
 ## Customer data (`Data/`)

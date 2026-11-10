@@ -39,6 +39,7 @@ from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide
 from app.routing.language import detect, resolve
 
 ROUTES = tuple(EVALUATION_MODES)
+STOPS_RUN = "budget_rejected"  # the evaluation key's Gateway budget is spent
 PAGE_KEYS = Path("eval/page_keys.yaml")
 PAGE = "eval"
 HANDOFF = "HANDOFF"
@@ -103,13 +104,14 @@ def evaluate(case: EvalCase, route: str, page_keys: dict[str, list[str]] | None 
             event = stage(session, case, page_keys)
             started = time.monotonic()
             outcome = decide(session, event.id, evaluation=route)
-            cost = suitability = None
+            cost = suitability = failure = None
             if isinstance(outcome, ModelCall):
                 result = model_client.select(
                     outcome.content, outcome.keys, "eval", outcome.request_id, outcome.max_tokens
                 )
                 cost, suitability = result.cost_micro, result.suitability
                 act(session, outcome.decision_id, result, evaluation=True)
+                failure = None if result.status == "ok" else f"model_{result.status}"
             latency_ms = round((time.monotonic() - started) * 1000)
             decision = session.scalars(
                 select(Decision).where(Decision.trigger_event_id == event.id)
@@ -119,7 +121,8 @@ def evaluate(case: EvalCase, route: str, page_keys: dict[str, list[str]] | None 
                 key = session.scalar(select(Message.key).where(Message.id == decision.message_id))
             return {
                 "path": decision.path, "language": decision.language, "choice": key or HANDOFF,
-                "reason": decision.handoff_reason, "suitability": suitability,
+                # A failed model call is not the model's choice: the report counts it apart.
+                "reason": failure or decision.handoff_reason, "suitability": suitability,
                 "latency_ms": latency_ms, "cost_micro": cost,
             }  # fmt: skip
         finally:
@@ -148,12 +151,28 @@ def run(route: str, split: str | None = None, limit: int | None = None,
         session.flush()
         run_id = run_row.id
     keys = load_page_keys(page_keys)
-    for case in cases:
-        values = evaluate(case, route, keys)
+    stopped = None
+    try:
+        for case in cases:
+            try:
+                values = evaluate(case, route, keys)
+            except Exception as exc:  # one broken case is recorded, the run goes on
+                values = {"path": None, "language": None, "choice": HANDOFF, "suitability": None,
+                          "reason": f"eval_error:{type(exc).__name__}", "latency_ms": None,
+                          "cost_micro": None}  # fmt: skip
+            with transaction() as session:
+                session.add(EvalResult(run_id=run_id, case_id=case.id, **values))
+            if values["reason"] == f"model_{STOPS_RUN}":
+                stopped = "stopped early: the evaluation key's Gateway budget is spent"
+                break
+    finally:
         with transaction() as session:
-            session.add(EvalResult(run_id=run_id, case_id=case.id, **values))
-    with transaction() as session:
-        session.get(EvalRun, run_id).finished_at = func.now()
+            run_row = session.get(EvalRun, run_id)
+            run_row.finished_at = func.now()
+            if stopped:
+                run_row.note = f"{run_row.note or ''} ({stopped})".strip()
+    if stopped:
+        print(f"Run {run_id} {stopped}.", file=sys.stderr)
     return run_id
 
 

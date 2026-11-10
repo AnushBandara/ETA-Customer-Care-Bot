@@ -124,6 +124,8 @@ def test_anonymize(text, tokens, result):
 
 def test_name_tokens_longest_first():
     assert prepare.name_tokens(["Kamala Perera", "K. Kamal"]) == ["Kamala", "Perera", "Kamal"]
+    # Short pieces and everyday words are not masked: they would corrupt the text.
+    assert prepare.name_tokens(["Ok Boy", "Sri Lal", "Mr Bo"]) == ["Lal"]
 
 
 def test_fix_leaves_proper_text_alone():

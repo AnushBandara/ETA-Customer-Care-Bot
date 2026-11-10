@@ -40,10 +40,12 @@ def load_terms(session: Session) -> tuple[Term, ...]:
             SensitiveTerm.normalized_term,
         )
     ).all()
-    terms = tuple(Term(*row) for row in rows)
+    terms = [Term(*row) for row in rows]
     if get_settings().money_mentions_to_staff:
-        terms += tuple(Term(normalize(word), MONEY) for word in MONEY_WORDS)
-    return terms
+        # Before the `human` terms, like every sensitive topic.
+        first_human = next((i for i, t in enumerate(terms) if t.topic == HUMAN), len(terms))
+        terms[first_human:first_human] = [Term(normalize(w), MONEY) for w in MONEY_WORDS]
+    return tuple(terms)
 
 
 def match(normalized: str, terms: Iterable[Term]) -> str | None:

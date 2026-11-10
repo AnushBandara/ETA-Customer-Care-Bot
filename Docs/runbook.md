@@ -104,7 +104,12 @@ The developer usually does this with you.
    ```
 8. In the Meta app settings, set the webhook address to `https://hooks.<your domain>/webhooks/meta`, verify it, and subscribe the Page.
 9. On each staff computer, install Caddy's root certificate once, so the browser trusts the dashboard. The developer shows you where it is.
-10. Log in to the dashboard. On **Spend**, set the monthly budget cap. Then add and enable the first messages. The bot does not reply to anyone until a cap is set.
+10. Load the first messages and the list of sensitive words (use your admin email). The messages arrive switched off:
+    ```
+    docker compose exec dashboard python -m app.tools.messages import seed/messages.yaml --user you@example.com
+    docker compose exec dashboard python -m app.tools.sensitive import seed/sensitive_terms.yaml --user you@example.com
+    ```
+11. Log in to the dashboard. On **Spend**, set the monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
 
 ---
 
@@ -265,6 +270,8 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 | Tunnel credentials (`deploy/cloudflared/`) | The developer creates new credentials with `cloudflared` and replaces the file. Run `docker compose up -d`. |
 | Backup key | Make a new key pair (section 4, step 3) and put the new public key in `.env`. **Keep the old private key** for as long as old backups exist (about 2 months). |
 | Staff dashboard passwords | Each person changes their own. Administrators manage users on the **Users** page. |
+
+**Money questions.** By default, only messages about putting money in or taking money out go to staff. To send *every* message that mentions money to staff, set `MONEY_MENTIONS_TO_STAFF=true` in `.env` and run `docker compose up -d`. Note: the ad's opening question mentions money, so with this on, every new customer goes to staff.
 
 ---
 

@@ -288,3 +288,26 @@ def test_page_wording_counts_as_the_earlier_message(tmp_path):
     assert found["t9"][2] == "T_NEXT"  # "ow" after the mapped Page reply
     assert results(run_eval.run("rules", limit=limit, page_keys=None))["t9"][2] == "HANDOFF"
     assert run_eval.load_page_keys(tmp_path / "missing.yaml") == {}
+
+
+def test_a_broken_case_is_recorded_and_the_run_goes_on(cases, monkeypatch):
+    real = run_eval.evaluate
+
+    def flaky(case, route, keys):
+        if case.thread_id == "t2":
+            raise ValueError("broken")
+        return real(case, route, keys)
+
+    monkeypatch.setattr(run_eval, "evaluate", flaky)
+    found = results(run_eval.run("rules"))
+    assert found["t2"][3] == "eval_error:ValueError" and found["t1"][2] == "T_PLAIN"
+
+
+def test_a_spent_evaluation_budget_stops_the_run(cases, gateway, capsys):
+    gateway.script({"status": 402})
+    run_id = run_eval.run("rules+model")
+    assert "stopped early" in capsys.readouterr().err
+    found = results(run_id)
+    assert found["t2"][3] == "model_budget_rejected"
+    run = sql("SELECT * FROM eval.runs WHERE id = :r", r=run_id).one()
+    assert "stopped early" in run.note and run.finished_at is not None
