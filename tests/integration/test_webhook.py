@@ -185,7 +185,9 @@ def test_text_is_saved_with_decide_and_profile_jobs(published):
         "profile",
         f"profile:{c.id}",
     )
-    assert published == [(decide.id, "inbound", 0), (profile.id, "profile", 0)]
+    # The decide job is published with the debounce delay, so a worker never gets it early
+    # and drops it until the 10-second sweep (found by the S18 load test).
+    assert published == [(decide.id, "inbound", 1.5), (profile.id, "profile", 0)]
 
 
 def test_batch_with_duplicate_and_new_event():
