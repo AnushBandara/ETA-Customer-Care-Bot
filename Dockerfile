@@ -1,4 +1,4 @@
-# Debian trixie ships postgresql-client 17, which can dump the PostgreSQL 16 server.
+# Debian trixie ships postgresql-client 17, the same major version as the server.
 FROM python:3.12-slim-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv

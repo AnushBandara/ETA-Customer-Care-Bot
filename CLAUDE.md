@@ -9,7 +9,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 | File | What it is |
 | --- | --- |
 | [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.2. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
-| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.16. Source of truth for *how*: stack, schema, flows, tests. |
+| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.17. Source of truth for *how*: stack, schema, flows, tests. |
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
