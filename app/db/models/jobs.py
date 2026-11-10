@@ -11,7 +11,9 @@ from app.db.base import Base, CreatedAt, IdPk, UpdatedAt
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
-        CheckConstraint("kind IN ('decide','send','label_sync','profile_fetch')", name="kind"),
+        CheckConstraint(
+            "kind IN ('decide','send','label_sync','profile_fetch','blocker_handoff')", name="kind"
+        ),
         CheckConstraint(
             "status IN ('pending','claimed','done','cancelled','failed')", name="status"
         ),

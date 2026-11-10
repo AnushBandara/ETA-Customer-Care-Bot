@@ -33,29 +33,33 @@ def sql(statement: str, **params):
 
 @contextmanager
 def cleaned() -> Iterator[None]:
-    """Run with no active blocker, then remove the test rows and restore the blockers."""
+    """Run with no active blocker, then remove the test rows and restore the blockers and the
+    budget periods."""
     blockers = sql("SELECT id FROM automation_blockers WHERE resolved_at IS NULL").scalars().all()
     sql("UPDATE automation_blockers SET resolved_at = now() WHERE resolved_at IS NULL")
+    last = {table: _max_id(table) for table in BUDGET_TABLES}
+    periods = sql("SELECT * FROM budget_periods").mappings().all()
     try:
         yield
     finally:
+        # Every row these tables gained during the test. Audit rows first: they point to users.
+        sql("DELETE FROM audit_log WHERE id > :i", i=last["audit_log"])
         sql(
-            "DELETE FROM audit_log a USING handoffs h, conversations c "
-            "WHERE a.target_type = 'handoff' AND a.target_id = h.id::text "
-            "AND c.id = h.conversation_id AND c.page_id = :p",
-            p=PAGE,
+            "DELETE FROM jobs WHERE kind = 'blocker_handoff' AND ref_id > :i",
+            i=last["automation_blockers"],
         )
-        sql(
-            "DELETE FROM audit_log a USING messages m WHERE a.target_type = 'message' "
-            "AND a.target_id = m.id::text AND m.key LIKE 'T\\_%'"
-        )
+        for table in BUDGET_TABLES[1:]:
+            sql(f"DELETE FROM {table} WHERE id > :i", i=last[table])  # noqa: S608
+        sql("DELETE FROM model_prices WHERE price_version LIKE 'test%'")
+        for period in periods:
+            sql(
+                "UPDATE budget_periods SET period_start = :period_start, period_end = "
+                ":period_end, cap_micro = :cap_micro, settled_micro = "
+                ":settled_micro, reserved_micro = :reserved_micro, gateway_micro = "
+                ":gateway_micro, gateway_checked_at = :gateway_checked_at WHERE id = :id",
+                **period,
+            )
         convs = "SELECT id FROM conversations WHERE page_id = :p"
-        sql(
-            "DELETE FROM audit_log a USING review_items r, outbound_messages o, conversations c "
-            "WHERE a.target_type = 'review_item' AND a.target_id = r.id::text "
-            "AND o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
-            p=PAGE,
-        )
         sql(
             "DELETE FROM review_items r USING outbound_messages o, conversations c "
             "WHERE o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = :p",
@@ -81,10 +85,23 @@ def cleaned() -> Iterator[None]:
         sql("DELETE FROM users WHERE email = :e", e=EMAIL)
         sql("DELETE FROM sensitive_terms WHERE normalized_term LIKE 'zz %'")
         sql("DELETE FROM settings WHERE key = 'start_message_key'")
-        sql(
-            "DELETE FROM automation_blockers WHERE details LIKE 'test%' OR details LIKE 'Send API%'"
-        )
         sql("UPDATE automation_blockers SET resolved_at = NULL WHERE id = ANY(:ids)", ids=blockers)
+
+
+# Cleaned by id: rows with a higher id than before the test are the test's. The order is
+# safe for foreign keys (attempts point to periods).
+BUDGET_TABLES = (
+    "audit_log",
+    "automation_blockers",
+    "model_attempts",
+    "cap_changes",
+    "reconciliations",
+    "budget_periods",
+)
+
+
+def _max_id(table: str) -> int:
+    return sql(f"SELECT coalesce(max(id), 0) FROM {table}").scalar()  # noqa: S608
 
 
 def make_catalog(specs: dict[str, dict]) -> dict[str, int]:

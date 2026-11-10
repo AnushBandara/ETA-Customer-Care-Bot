@@ -27,6 +27,8 @@ app = Celery(
     include=[
         "app.jobs.tasks",
         "app.jobs.sweeper",
+        "app.budget.blockers",
+        "app.budget.periods",
         "app.routing.decide",
         "app.handoff.labels",
         "app.sending.dispatch",
@@ -66,6 +68,11 @@ app.conf.update(
             "task": "app.handoff.labels.reconcile_labels",
             "schedule": 60.0,
             "options": {"queue": "labels", "expires": 60},
+        },
+        "budget_period_rollover": {
+            "task": "app.budget.periods.budget_period_rollover",
+            "schedule": 300.0,
+            "options": {"queue": "maintenance", "expires": 300},
         },
         "refresh_profiles": {
             "task": "app.sending.profile.refresh_profiles",

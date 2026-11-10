@@ -54,7 +54,11 @@ def test_beat_schedule():
         "resolve_dispatching_sends",
         "reconcile_labels",
         "refresh_profiles",
+        "budget_period_rollover",
     }
+    rollover = schedule["budget_period_rollover"]
+    assert rollover["task"] == "app.budget.periods.budget_period_rollover"
+    assert (rollover["schedule"], rollover["options"]["queue"]) == (300.0, "maintenance")
     labels = schedule["reconcile_labels"]
     assert (labels["schedule"], labels["options"]["queue"]) == (60.0, "labels")
     resolve = schedule["resolve_dispatching_sends"]
