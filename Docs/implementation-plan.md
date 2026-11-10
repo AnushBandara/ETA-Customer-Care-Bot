@@ -3,7 +3,7 @@
 **Version** 1.2 · **Date** 9 November 2026  
 **Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
 **Changes in 1.1:** every module needs unit tests, integration tests wherever it touches a real service, and a local CI/CD pipeline (`make ci`, pre-commit hook, `make release`).  
-**Builds** [technical-design.md](technical-design.md) v1.9, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.2  
+**Builds** [technical-design.md](technical-design.md) v1.10, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.2  
 **Builder** Claude (Claude Code), stage by stage. Human tasks are marked **[HUMAN]**.
 
 ---
@@ -26,7 +26,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S7 | Text and language tools | M | S0 | done |
 | S8 | Rules routing | M | S5, S6, S7 | done |
 | S9 | Sending | L | S8 | done |
-| S10 | Label sync, review, return to bot | M | S9 | todo |
+| S10 | Label sync, review, return to bot | M | S9 | done |
 | S11 | Budget and blockers | M | S8 | todo |
 | S12 | Model selection | M | S9, S11 | todo |
 | S13 | Dashboard foundation | M | S1 | todo |
