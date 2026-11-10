@@ -13,7 +13,7 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.budget.blockers import active_blocker, pause_reason
+from app.budget.blockers import paused
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
@@ -73,9 +73,8 @@ def decide(session: Session, event_id: int) -> str:
     turn = Turn(session, conv, event)
     if event.kind == "attachment" or conv.pending_attachment:
         return turn.handoff(attachment_reason(session, conv, event))
-    blocker = active_blocker(session)
-    if blocker is not None:
-        return turn.handoff(pause_reason(blocker))
+    if (reason := paused(session)) is not None:
+        return turn.handoff(reason)
     if session.scalar(select(func.now())) - event.meta_ts > reply_deadline(session):
         return turn.handoff("STALE_MESSAGE")
 

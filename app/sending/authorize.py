@@ -11,7 +11,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.budget.blockers import active_blocker, pause_reason
+from app.budget.blockers import paused
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.messages import Message, MessageVersion
@@ -68,8 +68,8 @@ def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
 
 def _gate(session: Session, conv: Conversation, event: Event, message: Message) -> str | None:
     """The handoff reason of the first gate that fails, or None."""
-    if (blocker := active_blocker(session)) is not None:
-        return pause_reason(blocker)
+    if (reason := paused(session)) is not None:
+        return reason
     if message.status != "enabled":
         return "MESSAGE_DISABLED"
     now = session.scalar(select(func.now()))

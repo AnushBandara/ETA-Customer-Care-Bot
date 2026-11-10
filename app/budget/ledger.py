@@ -52,8 +52,8 @@ def admit(
     settings = get_settings()
     price = session.get(ModelPrice, settings.ai_price_version or "")
     if price is None or price.model != settings.ai_model:
-        # No conservative bound can be set, so pause for review (BUD-04).
-        open_blocker(session, "LEDGER_DRIFT", "No price row for the configured model.")
+        if live:  # no conservative bound can be set, so pause for review (BUD-04)
+            open_blocker(session, "LEDGER_DRIFT", "No price row for the configured model.")
         return None
     bound = cost_bound(
         get_int_setting(session, "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS),
@@ -109,7 +109,8 @@ def settle(
         return False
     attempt.outcome, attempt.tokens_in, attempt.tokens_out = outcome, tokens_in, tokens_out
     if outcome == "budget_rejected":
-        open_blocker(session, "BUDGET", "The AI Gateway rejected a call for budget or credit.")
+        if period is not None:  # a shadow rejection is the evaluation key's own budget
+            open_blocker(session, "BUDGET", "The AI Gateway rejected a call for budget or credit.")
         cost = None
     elif cost_micro is not None:
         cost, attempt.cost_source = cost_micro, "confirmed"

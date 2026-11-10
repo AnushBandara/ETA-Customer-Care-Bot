@@ -26,13 +26,17 @@ ENSURE_CURRENT = text(
 def current_period(session: Session, lock: bool = False) -> BudgetPeriod:
     """This month's period, created if missing. lock=True takes the row lock that serializes
     admission, settlement, cap changes, and reconciliation (design §15.2)."""
-    session.execute(ENSURE_CURRENT)
     query = select(BudgetPeriod).where(
         BudgetPeriod.period_start <= func.now(), BudgetPeriod.period_end > func.now()
     )
     if lock:
         query = query.with_for_update()
-    return session.scalars(query.execution_options(populate_existing=True)).one()
+    query = query.execution_options(populate_existing=True)
+    period = session.scalars(query).one_or_none()
+    if period is None:  # the first call of a new month
+        session.execute(ENSURE_CURRENT)
+        period = session.scalars(query).one()
+    return period
 
 
 def lock_period(session: Session, period_id: int) -> BudgetPeriod:
@@ -47,6 +51,12 @@ def spent(period: BudgetPeriod) -> int:
 
 def headroom(period: BudgetPeriod) -> int:
     return period.cap_micro - spent(period) - period.reserved_micro
+
+
+def full(period: BudgetPeriod) -> bool:
+    """Spend plus outstanding reservations reached the cap: no automated dispatch (BUD-05).
+    Unlike at_cap this does not latch. It clears when reservations settle or are released."""
+    return spent(period) + period.reserved_micro >= period.cap_micro
 
 
 def at_cap(period: BudgetPeriod) -> bool:

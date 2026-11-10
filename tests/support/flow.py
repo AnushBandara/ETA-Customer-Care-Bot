@@ -33,12 +33,15 @@ def sql(statement: str, **params):
 
 @contextmanager
 def cleaned() -> Iterator[None]:
-    """Run with no active blocker, then remove the test rows and restore the blockers and the
-    budget periods."""
+    """Run with no active blocker and budget to spare, then remove the test rows and restore
+    the blockers and the budget periods."""
     blockers = sql("SELECT id FROM automation_blockers WHERE resolved_at IS NULL").scalars().all()
     sql("UPDATE automation_blockers SET resolved_at = now() WHERE resolved_at IS NULL")
     last = {table: _max_id(table) for table in BUDGET_TABLES}
     periods = sql("SELECT * FROM budget_periods").mappings().all()
+    # A cap of 0 or a full budget stops every reply (BUD-01, BUD-05). Tests start with room.
+    sql("UPDATE budget_periods SET cap_micro = :c, settled_micro = 0, reserved_micro = 0, "
+        "gateway_micro = NULL", c=FLOW_CAP)  # fmt: skip
     try:
         yield
     finally:
@@ -87,6 +90,8 @@ def cleaned() -> Iterator[None]:
         sql("DELETE FROM settings WHERE key = 'start_message_key'")
         sql("UPDATE automation_blockers SET resolved_at = NULL WHERE id = ANY(:ids)", ids=blockers)
 
+
+FLOW_CAP = 1_000_000_000  # $1,000
 
 # Cleaned by id: rows with a higher id than before the test are the test's. The order is
 # safe for foreign keys (attempts point to periods).

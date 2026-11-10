@@ -1,8 +1,9 @@
 """Automation blockers (design §6.6, §15.6, BUD-05, BUD-06).
 
-Automation runs only while no blocker is active. Opening one queues a `blocker_handoff`
-job that hands off every queued reply. Intake, labels, review, and the dashboard keep
-working. Resolving one never touches handoffs: resume applies to new turns only.
+Automation runs only while no blocker is active and the budget is not full. Opening one
+queues a `blocker_handoff` job that hands off every queued reply. Intake, labels, review,
+and the dashboard keep working. Resolving one never touches handoffs: resume applies to
+new turns only.
 """
 
 import logging
@@ -11,15 +12,16 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.budget.periods import current_period, headroom
+from app.budget.periods import current_period, full, headroom
 from app.db.models.budget import AutomationBlocker
-from app.db.models.decisions import OutboundMessage
+from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.system import AuditLog
 from app.db.session import transaction
 from app.jobs.claims import complete, create_job
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, publish_after_commit
+from app.messages.versions import UNSENT
 from app.sending.reconcile import hand_off
 
 log = logging.getLogger(__name__)
@@ -28,7 +30,6 @@ log = logging.getLogger(__name__)
 BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
 # These resolve only while the current period has budget left (plan S11.5).
 NEEDS_HEADROOM = frozenset({"BUDGET", "MANUAL_PAUSE"})
-QUEUED = ("queued", "authorized")
 
 
 class CannotResolve(Exception):
@@ -59,6 +60,16 @@ def active_blocker(session: Session) -> str | None:
 def pause_reason(kind: str) -> str:
     """The handoff reason for turns that a blocker of this kind stops."""
     return "BUDGET_PAUSED" if kind in BUDGET_BLOCKERS else "MANUAL_PAUSE"
+
+
+def paused(session: Session) -> str | None:
+    """The handoff reason if automation must stop now, else None. Checked by decide and
+    again just before each send (BUD-05)."""
+    if (kind := active_blocker(session)) is not None:
+        return pause_reason(kind)
+    if full(current_period(session)):
+        return "BUDGET_PAUSED"  # spend plus reservations reached the cap (BUD-05)
+    return None
 
 
 def open_blocker(session: Session, kind: str, details: str, user_id: int | None = None) -> bool:
@@ -111,26 +122,30 @@ def resolve_blocker(session: Session, kind: str, user_id: int) -> bool:
 
 
 def handle_blocker_handoff(job: Job) -> None:
-    """Hand off every queued reply while a blocker is active (design §15.6).
+    """Hand off every reply prepared before the blocker opened and not sent yet (design
+    §15.6, BUD-05), even if an admin resumed meanwhile: resume is for new turns only.
 
     One transaction per conversation, under its lock. The send gate also checks blockers,
-    so a reply this job misses still goes to staff instead of Meta.
+    so a reply this job has not reached yet still goes to staff instead of Meta.
     """
     with transaction() as session:
+        blocker = session.get(AutomationBlocker, job.ref_id)
+        reason = pause_reason(blocker.kind)
         queued = session.execute(
             select(OutboundMessage.id, OutboundMessage.conversation_id)
-            .where(OutboundMessage.status.in_(QUEUED))
+            .join(Decision, Decision.id == OutboundMessage.decision_id)
+            .where(
+                OutboundMessage.status.in_(UNSENT),
+                Decision.created_at <= blocker.started_at,
+            )
             .order_by(OutboundMessage.id)
         ).all()
     for outbound_id, conversation_id in queued:
         with transaction() as session:
             conversation_lock(session, conversation_id, wait=True)
-            kind = active_blocker(session)
-            if kind is None:
-                break  # resumed meanwhile: the rest may send
             outbound = session.get(OutboundMessage, outbound_id, populate_existing=True)
-            if outbound.status in QUEUED:
-                hand_off(session, outbound, pause_reason(kind))
+            if outbound.status in UNSENT:
+                hand_off(session, outbound, reason)
     with transaction() as session:
         complete(session, job)
 

@@ -167,6 +167,20 @@ def test_shadow_attempts_never_touch_the_live_budget():
     assert attempt(attempt_id).cost_micro == 1040
 
 
+def test_shadow_budget_rejection_leaves_live_replies_alone():
+    set_period(cap_micro=10 * BOUND)
+    attempt_id = admit("shadow")
+    assert settle(attempt_id, "budget_rejected")
+    assert attempt(attempt_id).state == "uncertain"
+    assert active() == []
+
+
+def test_shadow_without_a_price_leaves_live_replies_alone(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_price_version", "test-missing")
+    assert admit("shadow") is None
+    assert active() == []
+
+
 def test_settle_with_a_reported_cost():
     set_period(cap_micro=10 * BOUND)
     attempt_id = admit()
@@ -251,6 +265,37 @@ def test_at_the_cap_rule_replies_stop_and_intake_continues(user):
     assert open_handoff_reasons() == ["BUDGET_PAUSED"]
     assert outbound() is None
     assert sql("SELECT count(*) FROM events WHERE conversation_id = :c", c=conv().id).scalar()
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"cap_micro": 0},  # a cap of 0 stops replies even without the NO_CAP row (BUD-01)
+        {"cap_micro": 10_000, "settled_micro": 6_000, "reserved_micro": 4_000},
+        {"cap_micro": 10_000, "gateway_micro": 7_000, "reserved_micro": 3_000},
+    ],
+)
+def test_full_budget_stops_rule_replies_without_a_blocker(user, values):
+    set_period(**values)
+    post(wh.text("u1", "plain please"))
+    flow.run_jobs("decide")
+    assert decisions()[-1].handoff_reason == "BUDGET_PAUSED"
+    assert active() == []  # not latched: it clears when the reservations settle
+
+
+def test_full_budget_stops_a_queued_reply_at_the_send_gate(user):
+    set_period(cap_micro=10_000)
+    outbound_id = queued_reply()
+    set_period(settled_micro=6_000, reserved_micro=4_000)
+    flow.run_jobs("send")
+    row = sql("SELECT status FROM outbound_messages WHERE id = :i", i=outbound_id).scalar()
+    assert row == "cancelled"
+    assert open_handoff_reasons() == ["BUDGET_PAUSED"]
+
+
+def test_room_left_after_reservations_lets_rule_replies_through(user):
+    set_period(cap_micro=10_000, settled_micro=6_000, reserved_micro=3_999)
+    queued_reply()
 
 
 # --- T08: billing errors and reset ---------------------------------------------------------
@@ -365,6 +410,18 @@ def test_reconciliation_releases_included_uncertain_attempts(user):
     assert period().reserved_micro == BOUND
 
 
+def test_released_attempts_explain_a_higher_gateway_total(user):
+    set_period(cap_micro=10_000_000)
+    ids = [admit() for _ in range(300)]
+    for attempt_id in ids:
+        settle(attempt_id, "timeout")
+    # Their real cost is in the Gateway total (up to 300 × 2,175 = 652,500), not in local.
+    with transaction() as session:
+        assert not reconcile.record_gateway_total(session, 600_000, user, release_ids=ids)
+    assert active() == []
+    assert period().reserved_micro == 0
+
+
 def test_reconciliation_drift_pauses_for_review(user):
     set_period(cap_micro=10_000_000, settled_micro=1_000_000)
     with transaction() as session:
@@ -436,18 +493,23 @@ def test_opening_a_blocker_hands_off_queued_replies(user, kind, reason):
     assert (audit.actor_id, audit.details) == (user, {"kind": kind})
 
 
-def test_blocker_resolved_before_the_job_runs_leaves_replies_alone(user):
+def test_replies_prepared_before_the_pause_go_to_staff_even_after_resume(user):
     set_period(cap_micro=10 * BOUND)
-    outbound_id = queued_reply()
+    before = queued_reply()
     with transaction() as session:
         blockers.open_blocker(session, "MANUAL_PAUSE", "test", user)
     with transaction() as session:
         blockers.resolve_blocker(session, "MANUAL_PAUSE", user)
+    # A new turn after the resume, in another conversation, may still be answered.
+    post(wh.text("u2", "plain please"))
+    flow.run_jobs("decide")
+    after = outbound("u2").id
     run_blocker_jobs()
-    assert sql("SELECT status FROM outbound_messages WHERE id = :i", i=outbound_id).scalar() == (
-        "queued"
-    )
-    assert open_handoff_reasons() == []
+    status = "SELECT status FROM outbound_messages WHERE id = :i"
+    assert sql(status, i=before).scalar() == "cancelled"
+    assert open_handoff_reasons() == ["MANUAL_PAUSE"]
+    assert sql(status, i=after).scalar() == "queued"
+    assert open_handoff_reasons("u2") == []
 
 
 def test_resume_never_touches_handoffs(user):

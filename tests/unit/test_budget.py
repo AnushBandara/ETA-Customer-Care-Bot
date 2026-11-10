@@ -103,6 +103,32 @@ def test_drift_threshold(gateway, local, drift):
 
 
 @pytest.mark.parametrize(
+    ("gateway", "local", "unknown", "drift"),
+    [
+        (1_500_000, 0, 1_000_000, False),  # within the unknown bounds plus 0.50 USD
+        (1_500_001, 0, 1_000_000, True),
+        (0, 0, 1_000_000, False),  # the unknown attempts may have cost nothing
+        (0, 500_001, 1_000_000, True),  # local is settled: the Gateway cannot be lower
+    ],
+)
+def test_drift_allows_for_unknown_costs(gateway, local, unknown, drift):
+    assert reconcile.drifted(gateway, local, unknown) == drift
+
+
+@pytest.mark.parametrize(
+    ("p", "full"),
+    [
+        (period(cap=1000, settled=500, reserved=499), False),
+        (period(cap=1000, settled=500, reserved=500), True),
+        (period(cap=1000, gateway=600, settled=100, reserved=400), True),
+        (period(cap=0), True),
+    ],
+)
+def test_full(p, full):
+    assert periods.full(p) == full
+
+
+@pytest.mark.parametrize(
     ("kind", "reason"),
     [
         ("NO_CAP", "BUDGET_PAUSED"),

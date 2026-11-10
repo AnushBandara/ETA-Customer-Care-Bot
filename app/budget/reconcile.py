@@ -15,10 +15,14 @@ DRIFT_FLOOR_MICRO = 500_000  # 0.50 USD
 DRIFT_PERCENT = 10  # of the Gateway total
 
 
-def drifted(gateway_micro: int, local_micro: int) -> bool:
-    """Material unexplained drift: more than max(0.50 USD, 10% of the Gateway total)."""
+def drifted(gateway_micro: int, local_micro: int, unknown_micro: int = 0) -> bool:
+    """Material unexplained drift: the Gateway total is more than max(0.50 USD, 10% of it)
+    outside what the ledger explains. Attempts with an unknown cost (uncertain or released)
+    may add anything up to their bounds, `unknown_micro` in total."""
     limit = max(DRIFT_FLOOR_MICRO, gateway_micro * DRIFT_PERCENT // 100)
-    return abs(gateway_micro - local_micro) > limit
+    return (
+        gateway_micro < local_micro - limit or gateway_micro > local_micro + unknown_micro + limit
+    )
 
 
 def record_gateway_total(
@@ -62,7 +66,14 @@ def record_gateway_total(
             note=note,
         )
     )
-    drift = drifted(gateway_micro, local)
+    unknown = session.scalar(
+        select(func.coalesce(func.sum(ModelAttempt.reserved_micro), 0)).where(
+            ModelAttempt.period_id == period.id,
+            ModelAttempt.purpose == "live",
+            ModelAttempt.state.in_(("uncertain", "released")),
+        )
+    )
+    drift = drifted(gateway_micro, local, unknown)
     if drift:
         details = f"Gateway total {gateway_micro} vs local {local} micro-USD."
         open_blocker(session, "LEDGER_DRIFT", details, user_id)
