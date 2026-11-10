@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Settings · ETA Support{% endblock %}
+{% block content %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">{% endmacro %}
+<section class="card">
+  <h1>Settings</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+  <p class="muted">Changes apply to the next message, without a restart. Every change is recorded with your name.</p>
+</section>
+
+<section class="card" id="terms">
+  <h2>Sensitive terms</h2>
+  <p class="muted">A message containing one of these goes to staff. "human" terms are requests for a person.</p>
+  <table>
+    <thead><tr><th>Topic</th><th>Term</th><th>Language</th><th></th></tr></thead>
+    <tbody>
+      {% for t in terms %}
+      <tr><td>{{ t.topic }}</td><td>{{ t.normalized_term }}</td><td>{{ t.language or "any" }}</td>
+        <td><form method="post" action="/settings/terms/{{ t.id }}/delete" class="inline">{{ csrf() }}<button type="submit">Delete</button></form></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="/settings/terms" class="filters spaced">{{ csrf() }}
+    <label>Term <input name="term" maxlength="100" required></label>
+    <label>Topic <select name="topic">{% for t in topics %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></label>
+    <label>Language <select name="language"><option value="">any</option>{% for l in languages %}<option value="{{ l }}">{{ l }}</option>{% endfor %}</select></label>
+    <button type="submit">Add term</button>
+  </form>
+</section>
+
+<section class="card" id="domains">
+  <h2>Allowed link domains</h2>
+  <ul>
+    {% for d in domains %}
+    <li>{{ d }} <form method="post" action="/settings/domains/delete" class="inline">{{ csrf() }}<input type="hidden" name="domain" value="{{ d }}"><button type="submit">Remove</button></form></li>
+    {% else %}<li>None yet.</li>{% endfor %}
+  </ul>
+  <form method="post" action="/settings/domains" class="filters">{{ csrf() }}
+    <label>Domain <input name="domain" placeholder="example.com" required></label>
+    <button type="submit">Add domain</button>
+  </form>
+</section>
+
+<section class="card narrow" id="review">
+  <h2>Review mode</h2>
+  <form method="post" action="/settings/review">{{ csrf() }}
+    <label>Review
+      <select name="mode">
+        <option value="all"{% if review_mode != "sample" %} selected{% endif %}>Every reply</option>
+        <option value="sample"{% if review_mode == "sample" %} selected{% endif %}>A sample</option>
+      </select>
+    </label>
+    <label>Sample percent <input name="percent" inputmode="numeric" value="{{ review_percent }}"></label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<section class="card narrow" id="thresholds">
+  <h2>Thresholds</h2>
+  <form method="post" action="/settings/thresholds">{{ csrf() }}
+    <label>Lowest model suitability that may send
+      <select name="model_suitability_min">{% for s in suitabilities %}<option value="{{ s }}"{% if s == suitability %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    {% for name, value in numbers.items() %}
+    <label>{{ name }} ({{ limits[name][0] }} to {{ limits[name][1] }}) <input name="{{ name }}" inputmode="numeric" value="{{ value }}" required></label>
+    {% endfor %}
+    <button type="submit">Save thresholds</button>
+  </form>
+</section>
+
+<section class="card" id="labels">
+  <h2>Page labels</h2>
+  <table>
+    <thead><tr><th>Label</th><th>Page label</th><th>Mapped</th><th>Enabled</th><th>Contacts by sync status</th></tr></thead>
+    <tbody>
+      {% for l in labels %}
+      <tr><td>{{ l.key }}</td><td>{{ l.page_label_name }}</td><td>{{ "Yes" if l.graph_label_id else "No" }}</td><td>{{ "Yes" if l.enabled else "No" }}</td>
+        <td>{% for status, count in (label_counts.get(l.key) or {}).items() %}<span class="tag">{{ status }} {{ count }}</span>{% else %}—{% endfor %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="/settings/labels/sync" class="spaced">{{ csrf() }}<button type="submit">Sync labels</button></form>
+</section>
+
+<section class="card" id="profile">
+  <h2>Messenger menu and ice breakers</h2>
+  <form method="post" action="/settings/profile">{{ csrf() }}
+    <div class="grid">
+      {% for key, label in menu.items() %}
+      <label>Menu: {{ key }} <input name="menu.{{ key }}" value="{{ label }}" maxlength="30" required></label>
+      {% endfor %}
+    </div>
+    <table>
+      <thead><tr><th>Ice breaker question</th><th>Payload (BTN:&lt;id&gt; or GET_STARTED)</th></tr></thead>
+      <tbody>
+        {% for i in range(max_ice_breakers) %}{% set b = ice_breakers[i] if i < ice_breakers|length else {} %}
+        <tr>
+          <td><input name="ib{{ i }}.question" value="{{ b.question or "" }}" maxlength="80" aria-label="Question {{ i + 1 }}"></td>
+          <td><input name="ib{{ i }}.payload" value="{{ b.payload or "" }}" aria-label="Payload {{ i + 1 }}"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit">Save</button>
+  </form>
+  <form method="post" action="/settings/profile/push" class="spaced">{{ csrf() }}<button type="submit">Push to Meta</button></form>
+</section>
+
+<section class="card narrow" id="start">
+  <h2>Start message</h2>
+  <form method="post" action="/settings/start">{{ csrf() }}
+    <label>Sent when a customer taps Get Started
+      <select name="key"><option value="">None (staff answer)</option>
+        {% for k in enabled_keys %}<option value="{{ k }}"{% if k == start_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<section class="card narrow" id="hours">
+  <h2>Active hours (Asia/Colombo)</h2>
+  <p class="muted">Used by the webhook-silence alert.</p>
+  <form method="post" action="/settings/hours">{{ csrf() }}
+    <label>Start <input name="start" value="{{ hours.start }}" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
+    <label>End <input name="end" value="{{ hours.end }}" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+{% endblock %}

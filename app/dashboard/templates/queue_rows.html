@@ -1,0 +1,23 @@
+{% for row in rows %}
+<tr>
+  <td><a href="/conversations/{{ row.conversation_id }}">C{{ row.conversation_id }}</a></td>
+  <td>{{ row.name or "Unknown name" }}</td>
+  <td>{{ row.reason }}{% if row.reasons|length > 1 %} <span class="muted">(+{{ row.reasons|length - 1 }})</span>{% endif %}</td>
+  <td>{{ row.age|age }}</td>
+  <td>{% if row.window is none %}Unknown{% elif row.window.total_seconds() <= 0 %}<span class="error">Closed</span>{% else %}{{ row.window|age }}{% endif %}</td>
+  <td>{{ "You" if row.mine else (row.assignee or "Unclaimed") }}</td>
+  <td class="actions">
+    {% for action, label in (("claim", "Claim"), ("resolve", "Resolve"), ("return", "Return to bot")) %}
+    {% if action != "claim" or not row.mine %}
+    <form method="post" action="/handoffs/{{ row.id }}/{{ action }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+      <input type="hidden" name="next" value="/queue">
+      <button type="submit">{{ label }}</button>
+    </form>
+    {% endif %}
+    {% endfor %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="7">No open cases.</td></tr>
+{% endfor %}

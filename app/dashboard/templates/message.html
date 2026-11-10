@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ message.key }} · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ message.key }} · {{ message.name }}</h1>
+  {% include "message_errors.html" %}
+  <dl class="facts">
+    <dt>Status</dt><dd>{{ message.status }}</dd>
+    <dt>Model may choose</dt><dd>{{ "Yes" if message.model_available else "No" }}</dd>
+    <dt>Current version</dt><dd>{{ "v" ~ current.version if current else "None saved" }}</dd>
+    {% if current %}
+    <dt>Description</dt><dd>{{ current.description or "—" }}</dd>
+    <dt>Sets Link Sent</dt><dd>{{ "Yes" if current.link_message else "No" }}</dd>
+    {% for lang in languages %}{% set v = current.variants.get(lang) %}
+    <dt>{{ lang }}</dt>
+    <dd>{% if v %}<div class="text">{{ v.text }}</div>{% if v.text_no_name %}<div class="text muted">No name: {{ v.text_no_name }}</div>{% endif %}{% else %}<span class="muted">No variant</span>{% endif %}</dd>
+    {% endfor %}
+    <dt>Buttons</dt>
+    <dd>{% for b in current.buttons %}<span class="tag">{{ b.button_id }} → {{ b.target_key }}</span>{% else %}None{% endfor %}</dd>
+    <dt>Triggers</dt>
+    <dd>{% for t in current.triggers %}<span class="tag">{{ t.phrase }}{% if t.language %} ({{ t.language }}){% endif %}{% if t.after_key %} after {{ t.after_key }} within {{ t.window_min }} min{% endif %}</span>{% else %}None{% endfor %}</dd>
+    <dt>Links</dt><dd>{% for l in current.links %}<div>{{ l }}</div>{% else %}None{% endfor %}</dd>
+    {% endif %}
+  </dl>
+  <p>
+    {% if current %}<a href="/messages/{{ message.id }}/preview">Preview</a>{% endif %}
+    {% if staff.role == "admin" and message.status != "archived" %} · <a href="/messages/{{ message.id }}/edit">Edit</a>{% endif %}
+  </p>
+  {% if staff.role == "admin" %}
+  <div>
+    {% if message.status == "disabled" and current %}
+    <form method="post" action="/messages/{{ message.id }}/enable" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit">Enable</button>
+    </form>
+    {% endif %}
+    {% if message.status == "enabled" %}
+    <form method="post" action="/messages/{{ message.id }}/disable" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit">Disable</button>
+    </form>
+    {% endif %}
+    {% if message.status == "disabled" %}
+    <form method="post" action="/messages/{{ message.id }}/archive" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit">Archive</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Version history</h2>
+  <table>
+    <thead><tr><th>Version</th><th>Saved</th><th>By</th></tr></thead>
+    <tbody>
+      {% for number, saved, author in history %}
+      <tr><td><a href="/messages/{{ message.id }}/versions/{{ number }}">v{{ number }}</a></td><td>{{ saved|local }}</td><td>{{ author }}</td></tr>
+      {% else %}<tr><td colspan="3">No versions yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}C{{ conv.id }} · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>C{{ conv.id }} · {{ conv.first_name or "Unknown name" }}</h1>
+  <dl class="facts">
+    <dt>Owner</dt><dd>{{ "Staff" if conv.ownership == "human" else "Bot" }}</dd>
+    <dt>Language</dt><dd>{{ conv.language or "—" }}{% if conv.language_reason %} ({{ conv.language_reason }}){% endif %}</dd>
+    <dt>Reply window left</dt>
+    <dd>{% if window is none %}Unknown{% elif window.total_seconds() <= 0 %}Closed{% else %}{{ window|age }}{% endif %}</dd>
+    <dt>First ad</dt><dd>{{ (conv.first_referral or {}).get("ad_id") or "Unknown source" }}</dd>
+    <dt>Labels</dt>
+    <dd>
+      {% for label, name in labels %}
+      <span class="tag">{{ name }}: {{ "on" if label.desired else "off" }}, {{ label.sync_status }}</span>
+      {% else %}None{% endfor %}
+    </dd>
+  </dl>
+  {% if handoff %}
+  <p><strong>Open handoff:</strong> {{ handoff.reasons|join(", ") }}, since {{ handoff.opened_at|local }}</p>
+  <div>
+    {% for action, label in (("claim", "Claim"), ("resolve", "Resolve"), ("return", "Return to bot")) %}
+    <form method="post" action="/handoffs/{{ handoff.id }}/{{ action }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+      <input type="hidden" name="next" value="/conversations/{{ conv.id }}">
+      <button type="submit">{{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <p class="muted">Reply in Meta Business Suite: find the customer by name and the Human Needed label. Staff replies show here only when Meta reports them, so this history can be partial.</p>
+</section>
+
+<section class="card">
+  <h2>Timeline</h2>
+  <ol class="timeline">
+    {% for item in items %}
+    <li class="t-{{ item.type }}">
+      <span class="when">{{ item.at|local("%Y-%m-%d %H:%M:%S") }}</span>
+      {% if item.type == "event" %}{% set e = item.e %}
+        {% if e.kind == "text" %}<strong>Customer:</strong> <span class="text">{{ e.text if e.text is not none else "(text removed)" }}</span>
+        {% elif e.kind == "attachment" %}<strong>Customer sent:</strong> {{ (e.attachment_types or [])|join(", ") }}{% if e.text %} <span class="text">{{ e.text }}</span>{% endif %}
+        {% elif e.kind in ("quick_reply", "postback") %}<strong>Customer tapped:</strong> {{ e.text or "" }} <code>{{ e.payload }}</code>
+        {% elif e.kind == "referral" %}<strong>Came from:</strong> {{ e.payload or "a link or ad" }}
+        {% elif e.kind == "echo_staff" %}<strong>Staff:</strong> <span class="text">{{ e.text or "" }}</span>
+        {% elif e.kind == "echo_other" %}<strong>Other app:</strong> <span class="text">{{ e.text or "" }}</span>
+        {% else %}<strong>{{ e.kind }}</strong>{% endif %}
+      {% elif item.type == "decision" %}{% set d = item.d %}
+        <strong>Decision</strong> {{ d.path }} → {{ d.status }}
+        {% if item.key %} · {{ item.key }}{% endif %}
+        {% if d.handoff_reason %} · reason {{ d.handoff_reason }}{% endif %}
+        {% if d.language %} · language {{ d.language }} ({{ d.language_reason }}){% endif %}
+        {% if d.suitability %} · suitability {{ d.suitability }}{% endif %}
+      {% elif item.type == "reply" %}{% set o = item.o %}
+        <strong>Bot reply</strong> {{ item.key }}{% if item.version %} v{{ item.version }}{% endif %} · {{ o.status }}{% if o.language %} · {{ o.language }}{% endif %}{% if o.used_name %} · with name{% endif %}
+        {% if o.rendered_text %}<div class="text">{{ o.rendered_text }}</div>{% endif %}
+      {% elif item.type == "handoff" %}
+        <strong>Handed to staff:</strong> {{ item.h.reasons|join(", ") }}
+      {% elif item.type == "resolved" %}
+        <strong>{{ "Returned to bot" if item.h.resolution == "returned_to_bot" else "Resolved" }}</strong>{% if item.by %} by {{ item.by }}{% endif %}
+      {% elif item.type == "milestone" %}
+        <strong>Milestone {{ item.m.kind }}</strong>{% if item.by %} by {{ item.by }}{% endif %}: {{ item.m.evidence }}
+      {% endif %}
+    </li>
+    {% else %}
+    <li>Nothing yet.</li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="card narrow">
+  <h2>Record a milestone</h2>
+  {% if kinds %}
+  <form method="post" action="/conversations/{{ conv.id }}/milestones">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <label>Milestone
+      <select name="kind">{% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    </label>
+    <label>Evidence <input name="evidence" maxlength="500" required placeholder="What showed it, for example a screenshot in chat"></label>
+    <button type="submit">Record</button>
+  </form>
+  {% else %}<p>No milestones can be recorded by staff.</p>{% endif %}
+  <form method="post" action="/conversations/{{ conv.id }}/refresh-name" class="spaced">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <button type="submit">Refresh name from Meta</button>
+  </form>
+</section>
+{% endblock %}

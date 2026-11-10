@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ message.key }} · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Edit {{ message.key }}</h1>
+  <p class="muted">Saving makes a new version and takes effect at once. Use <code>{first_name}</code> for the customer's first name; each variant that uses it needs a no-name version. Links must be on an allowed domain: {{ domains|join(", ") or "none yet (add them in Settings)" }}.</p>
+  <form method="post" action="/messages/{{ message.id }}"
+        hx-post="/messages/{{ message.id }}/validate" hx-trigger="change delay:400ms" hx-target="#errors" hx-swap="innerHTML">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <div id="errors">{% include "message_errors.html" %}</div>
+
+    <label>Name for staff <input name="name" value="{{ data.name }}" maxlength="100" required></label>
+    <label>Description (what this message answers; the model reads it)
+      <textarea name="description" maxlength="500">{{ data.description }}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="model_available"{% if data.model_available %} checked{% endif %}> The model may choose this message</label>
+    <label class="check"><input type="checkbox" name="link_message"{% if data.link_message %} checked{% endif %}> Sending it sets the Link Sent label</label>
+
+    {% for lang in languages %}{% set v = data.variants.get(lang) or {} %}
+    <fieldset>
+      <legend>{{ lang }}</legend>
+      <label>Text <textarea name="v.{{ lang }}.text" maxlength="2000">{{ v.text or "" }}</textarea></label>
+      <label>Without a name <textarea name="v.{{ lang }}.text_no_name" maxlength="2000">{{ v.text_no_name or "" }}</textarea></label>
+    </fieldset>
+    {% endfor %}
+
+    <fieldset>
+      <legend>Buttons (quick replies)</legend>
+      {% set rows = data.buttons|length + blank %}
+      <input type="hidden" name="button_rows" value="{{ rows }}">
+      <table>
+        <thead><tr><th>Button id</th><th>Opens message</th>{% for lang in languages %}<th>Label {{ lang }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for i in range(rows) %}{% set b = data.buttons[i] if i < data.buttons|length else {} %}
+          <tr>
+            <td><input name="b{{ i }}.button_id" value="{{ b.button_id or "" }}" aria-label="Button {{ i + 1 }} id"></td>
+            <td>
+              <select name="b{{ i }}.target_key" aria-label="Button {{ i + 1 }} target">
+                <option value=""></option>
+                {% for k in keys %}<option value="{{ k }}"{% if k == b.target_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
+              </select>
+            </td>
+            {% for lang in languages %}
+            <td><input name="b{{ i }}.label.{{ lang }}" value="{{ (b.labels or {}).get(lang, "") }}" maxlength="20" aria-label="Button {{ i + 1 }} label {{ lang }}"></td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </fieldset>
+
+    <fieldset>
+      <legend>Triggers (exact phrases that send this message)</legend>
+      {% set rows = data.triggers|length + blank %}
+      <input type="hidden" name="trigger_rows" value="{{ rows }}">
+      <table>
+        <thead><tr><th>Phrase</th><th>Language</th><th>Only after message</th><th>Within minutes</th></tr></thead>
+        <tbody>
+          {% for i in range(rows) %}{% set t = data.triggers[i] if i < data.triggers|length else {} %}
+          <tr>
+            <td><input name="t{{ i }}.phrase" value="{{ t.phrase or "" }}" aria-label="Trigger {{ i + 1 }} phrase"></td>
+            <td>
+              <select name="t{{ i }}.language" aria-label="Trigger {{ i + 1 }} language">
+                <option value="">Any</option>
+                {% for lang in languages %}<option value="{{ lang }}"{% if lang == t.language %} selected{% endif %}>{{ lang }}</option>{% endfor %}
+              </select>
+            </td>
+            <td>
+              <select name="t{{ i }}.after_key" aria-label="Trigger {{ i + 1 }} after message">
+                <option value=""></option>
+                {% for k in keys %}<option value="{{ k }}"{% if k == t.after_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
+              </select>
+            </td>
+            <td><input name="t{{ i }}.window_min" value="{{ t.window_min if t.window_min is not none else "" }}" inputmode="numeric" aria-label="Trigger {{ i + 1 }} minutes"></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </fieldset>
+    <button type="submit">Save new version</button>
+    <a href="/messages/{{ message.id }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

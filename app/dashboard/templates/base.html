@@ -13,8 +13,14 @@
   {% if staff %}
   <header class="bar">
     <nav aria-label="Main">
-      <a href="/">Home</a>
-      {% if staff.role == "admin" %}<a href="/users">Users</a>{% endif %}
+      <a href="/">Overview</a>
+      <a href="/queue">Queue</a>
+      <a href="/conversations">Conversations</a>
+      <a href="/reviews">Reviews</a>
+      <a href="/messages">Messages</a>
+      <a href="/spend">Spend</a>
+      {% if staff.role == "admin" %}<a href="/settings">Settings</a>
+      <a href="/users">Users</a>{% endif %}
     </nav>
     <form method="post" action="/logout" class="who">
       <span>{{ staff.name }} ({{ staff.role }})</span>

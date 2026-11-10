@@ -1,0 +1,554 @@
+"""Every dashboard screen against the test database (plan S14.7): one render and the main
+actions per page, with a role check, plus the message editor round trip. Data comes from the
+demo seeder (app.tools.demo), which these tests also cover.
+"""
+
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.dashboard.main import app
+from app.dashboard.users import create_user
+from app.db.session import transaction
+from app.jobs import tasks
+from app.tools import demo, messenger_profile
+from app.tools import labels as label_tool
+from tests.support import flow
+from tests.support.flow import sql
+
+PASSWORD = "a long screen password"
+MINE = "(SELECT id FROM users WHERE email LIKE '%@screens.test')"
+
+
+@pytest.fixture(autouse=True)
+def screens(monkeypatch):
+    monkeypatch.setattr(tasks, "publish", lambda *args: True)
+    settings = sql("SELECT key, value FROM settings").all()
+    had_domain = sql("SELECT 1 FROM allowed_link_domains WHERE domain = 'example.com'").scalar()
+    with flow.cleaned():
+        try:
+            admin = make_user("admin@screens.test", "admin")
+            make_user("rep@screens.test", "rep")
+            with transaction() as session:
+                demo.seed(session, admin)
+            yield admin
+        finally:
+            with transaction() as session:
+                demo.clear(session)
+            sql(f"DELETE FROM sessions WHERE user_id IN {MINE}")  # noqa: S608
+            sql(f"DELETE FROM review_items WHERE reviewer_id IN {MINE}")  # noqa: S608
+            sql("DELETE FROM sensitive_terms WHERE normalized_term LIKE 'zz screen%'")
+            sql("DELETE FROM allowed_link_domains WHERE domain = 'screens.example'")
+            if not had_domain:
+                sql("DELETE FROM allowed_link_domains WHERE domain = 'example.com'")
+            sql("DELETE FROM settings")
+            for key, value in settings:
+                sql(
+                    "INSERT INTO settings (key, value) VALUES (:k, CAST(:v AS jsonb))",
+                    k=key, v=json.dumps(value),
+                )  # fmt: skip
+    sql("DELETE FROM users WHERE email LIKE '%@screens.test'")
+
+
+def make_user(email: str, role: str) -> int:
+    with transaction() as session:
+        return create_user(session, email, role.title(), role, PASSWORD, None).id
+
+
+def signed_in(role: str = "admin") -> TestClient:
+    c = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    response = c.post("/login", data={"email": f"{role}@screens.test", "password": PASSWORD})
+    assert response.status_code == 303
+    return c
+
+
+def token(c: TestClient) -> str:
+    return re.search(r'name="csrf_token" value="([^"]+)"', c.get("/").text).group(1)
+
+
+def post(c: TestClient, path: str, **data):
+    return c.post(path, data={"csrf_token": token(c), **data})
+
+
+def demo_conv(psid: str) -> int:
+    return sql(
+        "SELECT id FROM conversations WHERE page_id = 'demo-page' AND psid = :p", p=psid
+    ).scalar()
+
+
+def handoff_of(psid: str) -> int:
+    return sql(
+        "SELECT h.id FROM handoffs h JOIN conversations c ON c.id = h.conversation_id "
+        "WHERE c.page_id = 'demo-page' AND c.psid = :p",
+        p=psid,
+    ).scalar()
+
+
+# --- Overview ------------------------------------------------------------------------------
+
+
+def test_overview_shows_metrics_and_health():
+    page = signed_in("rep").get("/")
+    assert page.status_code == 200
+    for words in ("New conversations", "Automation rate", "Handoffs by reason", "Health",
+                  "SENSITIVE_TOPIC", "120000000000001", "LINK_SENT"):  # fmt: skip
+        assert words in page.text, words
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["language=si", "source=unknown", "source=120000000000001", "outcome=automated",
+     "outcome=handed_off", "start=2026-01-05&end=2026-01-01", "start=bad&end=worse"],
+)  # fmt: skip
+def test_overview_filters(query):
+    assert signed_in("rep").get(f"/?{query}").status_code == 200
+
+
+def test_overview_alert_and_blocker_banners():
+    sql(
+        "INSERT INTO alerts (key, status, summary, first_at) "
+        "VALUES ('worker_down', 'firing', 'No worker heartbeat', now())"
+    )
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'test')")
+    try:
+        page = signed_in("rep").get("/").text
+        assert "No worker heartbeat" in page and "Automation is stopped" in page
+    finally:
+        sql("DELETE FROM alerts WHERE key = 'worker_down'")
+
+
+# --- Queue and conversations ---------------------------------------------------------------
+
+
+def test_queue_lists_open_cases_oldest_first_and_filters():
+    c = signed_in("rep")
+    page = c.get("/queue").text
+    assert page.index("Ruwan") < page.index("නිමල්")  # waiting 24 h, then 12 h
+    assert "Dilini" not in page  # resolved
+    assert "Ruwan" in c.get("/queue?owner=all&reason=SENSITIVE_TOPIC").text
+    assert "Ruwan" not in c.get("/queue?owner=unclaimed").text
+    rows = c.get("/queue?partial=1")
+    assert "<html" not in rows.text and "නිමල්" in rows.text
+
+
+def test_claim_resolve_and_return_from_the_queue():
+    c = signed_in("rep")
+    handoff = handoff_of("demo-2")
+    assert post(c, f"/handoffs/{handoff}/claim", next="/queue").headers["location"] == "/queue"
+    rep = sql("SELECT id FROM users WHERE email = 'rep@screens.test'").scalar()
+    assert sql("SELECT assignee_id FROM handoffs WHERE id = :i", i=handoff).scalar() == rep
+    assert "You" in c.get("/queue?owner=me").text
+    response = post(c, f"/handoffs/{handoff}/return", next="https://evil.example/")
+    assert response.headers["location"] == "/queue"  # never off-site
+    row = sql("SELECT status, resolution FROM handoffs WHERE id = :i", i=handoff).one()
+    assert tuple(row) == ("resolved", "returned_to_bot")
+    other = handoff_of("demo-4")
+    post(c, f"/handoffs/{other}/resolve")
+    resolution = sql("SELECT resolution FROM handoffs WHERE id = :i", i=other).scalar()
+    assert resolution == "resolved_paused"
+
+
+@pytest.mark.parametrize(("q", "psid"), [("Kamal", "demo-1"), ("kam", "demo-1"), ("නිමල්", "demo-2")])
+def test_conversation_search_by_name(q, psid):
+    page = signed_in("rep").get("/conversations", params={"q": q}).text
+    assert f'href="/conversations/{demo_conv(psid)}"' in page
+
+
+def test_conversation_search_by_reference_and_wildcards():
+    c = signed_in("rep")
+    conv = demo_conv("demo-3")
+    for q in (str(conv), f"C{conv}", f"#{conv}"):
+        assert f'href="/conversations/{conv}"' in c.get("/conversations", params={"q": q}).text
+    assert "No conversations found" in c.get("/conversations", params={"q": "%_"}).text
+
+
+def test_conversation_timeline():
+    c = signed_in("rep")
+    page = c.get(f"/conversations/{demo_conv('demo-1')}").text
+    for words in ("hello demo", "Hari Kamal, app eka ona da?", "DEMO_WELCOME v1", "LINK_SENT",
+                  "Decision</strong> rule", "can be partial"):  # fmt: skip
+        assert words in page, words
+    page = c.get(f"/conversations/{demo_conv('demo-2')}").text
+    assert "Staff will help you here." in page and "image" in page and "SENSITIVE_TOPIC" in page
+    assert c.get("/conversations/999999999").status_code == 404
+
+
+def test_record_a_milestone_and_refresh_the_name():
+    c = signed_in("rep")
+    conv = demo_conv("demo-3")
+    response = post(c, f"/conversations/{conv}/milestones", kind="DOWNLOAD_REPORTED",
+                    evidence="Screenshot of the installed app")  # fmt: skip
+    assert response.status_code == 303
+    row = sql(
+        "SELECT * FROM milestones WHERE conversation_id = :c AND kind = 'DOWNLOAD_REPORTED'", c=conv
+    ).one()
+    assert row.evidence == "Screenshot of the installed app" and row.recorded_by
+    path = f"/conversations/{conv}/milestones"
+    assert post(c, path, kind="LINK_SENT", evidence="x").status_code == 400  # system-set
+    assert post(c, path, kind="DOWNLOAD_REPORTED").status_code == 400  # no evidence
+    missing = "/conversations/999999999/milestones"
+    assert post(c, missing, kind="APP_DOWNLOADED", evidence="x").status_code == 404
+    assert post(c, f"/conversations/{conv}/refresh-name").status_code == 303
+    jobs = sql(
+        "SELECT count(*) FROM jobs WHERE kind = 'profile_fetch' AND conversation_id = :c", c=conv
+    )
+    assert jobs.scalar() == 1
+    assert post(c, "/conversations/999999999/refresh-name").status_code == 404
+
+
+# --- Reviews -------------------------------------------------------------------------------
+
+
+def review_of(psid: str) -> int:
+    return sql(
+        "SELECT r.id FROM review_items r JOIN outbound_messages o ON o.id = r.outbound_id "
+        "JOIN conversations c ON c.id = o.conversation_id "
+        "WHERE c.page_id = 'demo-page' AND c.psid = :p",
+        p=psid,
+    ).scalar()
+
+
+def test_review_queue_and_verdicts():
+    c = signed_in("rep")
+    page = c.get("/reviews").text
+    assert "Hari Kamal, app eka ona da?" in page
+    assert "Hi, would you like the app?" not in page  # demo-3 is already reviewed
+    assert "Hi, would you like the app?" in c.get("/reviews?status=done").text
+    for query in ("message=DEMO_WELCOME", "language=si-Latn", "path=rule", "verdict=correct"):
+        assert c.get(f"/reviews?{query}").status_code == 200
+    item = review_of("demo-1")
+    response = post(c, f"/reviews/{item}/verdict", verdict="wrong_language", note="Should be si")
+    assert response.status_code == 303
+    row = sql("SELECT status, verdict, note FROM review_items WHERE id = :i", i=item).one()
+    assert tuple(row) == ("done", "wrong_language", "Should be si")
+    assert post(c, f"/reviews/{item}/handoff").status_code == 303
+    reasons = sql(
+        "SELECT reasons FROM handoffs WHERE conversation_id = :c AND status = 'open'",
+        c=demo_conv("demo-1"),
+    ).scalar()
+    assert "REVIEW_FLAGGED" in reasons
+
+
+def test_bad_reviews_are_refused():
+    c = signed_in("rep")
+    item = review_of("demo-1")
+    assert post(c, f"/reviews/{item}/verdict", verdict="great").status_code == 400
+    assert (
+        post(c, f"/reviews/{item}/verdict", verdict="correct", note="x" * 1001).status_code == 400
+    )
+    assert post(c, f"/reviews/{review_of('demo-3')}/handoff").status_code == 400  # it was correct
+    assert post(c, "/reviews/999999999/handoff").status_code == 400
+
+
+# --- Messages ------------------------------------------------------------------------------
+
+
+def test_message_list_and_read_only_view_for_reps():
+    c = signed_in("rep")
+    page = c.get("/messages").text
+    assert "DEMO_WELCOME" in page and "DEMO_LINK" in page and "Add a message" not in page
+    welcome = sql("SELECT id FROM messages WHERE key = 'DEMO_WELCOME'").scalar()
+    view = c.get(f"/messages/{welcome}").text
+    assert "Hari {first_name}, app eka ona da?" in view and "/edit" not in view
+    preview = c.get(f"/messages/{welcome}/preview").text
+    assert "Hari Nimal, app eka ona da?" in preview and "Hari, app eka ona da?" in preview
+    assert c.get(f"/messages/{welcome}/versions/1").status_code == 200
+    for path in (f"/messages/{welcome}/edit", "/messages/new"):
+        assert c.get(path).status_code == 403
+    assert post(c, f"/messages/{welcome}/disable").status_code == 403
+
+
+def editor_form(**changes) -> dict:
+    form = {
+        "name": "Screen test", "description": "", "button_rows": "1", "trigger_rows": "1",
+        "v.en.text": "Hello {first_name}, see https://example.com/start",
+        "v.en.text_no_name": "Hello, see https://example.com/start",
+        "t0.phrase": "screen test please", "t0.language": "", "t0.after_key": "",
+        "t0.window_min": "", "b0.button_id": "", "b0.target_key": "",
+    }  # fmt: skip
+    form.update(changes)
+    return form
+
+
+def message_id(response) -> int:
+    return int(response.headers["location"].split("/")[2])
+
+
+def test_message_editor_round_trip():
+    c = signed_in("admin")
+    assert c.get("/messages/new").status_code == 200
+    bad = post(c, "/messages", key="lower case", name="X")
+    assert bad.status_code == 400 and "Please fix" in bad.text
+    message = message_id(post(c, "/messages", key="T_SCREEN", name="Screen test"))
+    assert c.get(f"/messages/{message}/edit").status_code == 200
+
+    # A placeholder without a no-name version is refused, and what was typed stays.
+    error = post(c, f"/messages/{message}", **editor_form(**{"v.en.text_no_name": ""}))
+    assert error.status_code == 400 and "Please fix" in error.text
+    assert "Hello {first_name}, see https://example.com/start" in error.text
+    live = post(c, f"/messages/{message}/validate", **editor_form(**{"v.en.text_no_name": ""}))
+    assert "Please fix" in live.text and "<html" not in live.text
+    assert "No problems found" in post(c, f"/messages/{message}/validate", **editor_form()).text
+
+    assert post(c, f"/messages/{message}", **editor_form()).status_code == 303
+    assert post(c, f"/messages/{message}/enable").status_code == 303
+    assert sql("SELECT status FROM messages WHERE id = :i", i=message).scalar() == "enabled"
+    preview = c.get(f"/messages/{message}/preview").text
+    assert "Hello Nimal, see https://example.com/start" in preview
+    assert "Hello, see https://example.com/start" in preview
+
+    changed = editor_form(**{
+        "trigger_rows": "2", "t1.phrase": "screen two", "t1.window_min": "x",
+        "b0.button_id": "T_SCR", "b0.target_key": "DEMO_LINK", "b0.label.en": "Link",
+    })  # fmt: skip
+    assert post(c, f"/messages/{message}", **changed).status_code == 400  # minutes: a number
+    changed["t1.window_min"] = ""
+    assert post(c, f"/messages/{message}", **changed).status_code == 303
+    diff = c.get(f"/messages/{message}/versions/2").text
+    assert "screen two" in diff and "diff-add" in diff
+    assert c.get(f"/messages/{message}/versions/9").status_code == 404
+    assert c.get(f"/messages/{message}/preview?version=9").status_code == 404
+    assert c.get(f"/messages/{message}/preview?version=1").status_code == 200
+
+    assert post(c, f"/messages/{message}/archive").status_code == 400  # still enabled
+    assert post(c, f"/messages/{message}/disable").status_code == 303
+    assert post(c, f"/messages/{message}/archive").status_code == 303
+    assert sql("SELECT status FROM messages WHERE id = :i", i=message).scalar() == "archived"
+    assert c.get("/messages/999999999").status_code == 404
+
+
+def test_a_message_needs_a_saved_version_before_enabling():
+    c = signed_in("admin")
+    message = message_id(post(c, "/messages", key="T_EMPTY", name="Empty"))
+    edit = c.get(f"/messages/{message}/edit")
+    assert edit.status_code == 200 and 'name="v.si.text"' in edit.text
+    response = post(c, f"/messages/{message}/enable")
+    assert response.status_code == 400 and "save a version" in response.text
+
+
+def test_odd_row_counts_are_ignored():
+    c = signed_in("admin")
+    message = message_id(post(c, "/messages", key="T_ROWS", name="Rows"))
+    form = editor_form(button_rows="many", trigger_rows="-3")
+    assert post(c, f"/messages/{message}/validate", **form).status_code == 200
+
+
+# --- Spend ---------------------------------------------------------------------------------
+
+
+def period_cap() -> int:
+    return sql(
+        "SELECT cap_micro FROM budget_periods WHERE period_start <= now() AND period_end > now()"
+    ).scalar()
+
+
+def test_spend_page_for_reps_shows_values_but_no_controls():
+    c = signed_in("rep")
+    page = c.get("/spend").text
+    for words in ("Recorded, confirmed", "$0.000420", "$0.000310", "Pending", "$0.002175",
+                  "demo/model", "includes estimates", "Running"):  # fmt: skip
+        assert words in page, words
+    assert "Set cap" not in page and "Pause all automation" not in page
+    assert post(c, "/spend/cap", cap_usd="1").status_code == 403
+
+
+def test_cap_pause_resume_and_blockers():
+    c = signed_in("admin")
+    assert post(c, "/spend/cap", cap_usd="$12.50").status_code == 303
+    assert period_cap() == 12_500_000
+    bad = post(c, "/spend/cap", cap_usd="lots")
+    assert bad.status_code == 400 and "US dollars" in bad.text
+    assert post(c, "/automation/pause").status_code == 303
+    assert "Paused by staff" in c.get("/spend").text
+    assert post(c, "/automation/resume").status_code == 303
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('META_AUTH', 'test')")
+    blocker = sql(
+        "SELECT id FROM automation_blockers WHERE kind = 'META_AUTH' AND resolved_at IS NULL"
+    ).scalar()
+    assert "Blocked by an operational issue" in c.get("/spend").text
+    assert post(c, f"/blockers/{blocker}/resolve").status_code == 303
+    assert sql("SELECT resolved_at FROM automation_blockers WHERE id = :i", i=blocker).scalar()
+    # Above recorded spend, but not above spend plus the open reservation: full, not latched.
+    assert post(c, "/spend/cap", cap_usd="0.002").status_code == 303
+    assert "Paused for budget" in c.get("/spend").text and "% of the cap" in c.get("/spend").text
+    post(c, "/automation/pause")
+    refused = post(c, "/automation/resume")
+    assert refused.status_code == 400 and "No budget left" in refused.text
+
+
+def test_record_the_gateway_total_and_release_a_call():
+    c = signed_in("admin")
+    uncertain = sql(
+        "SELECT id FROM model_attempts WHERE model = 'demo/model' AND state = 'uncertain'"
+    ).scalar()
+    form = {"csrf_token": token(c), "gateway_usd": "0.001", "release": str(uncertain),
+            "note": "weekly"}  # fmt: skip
+    assert c.post("/spend/reconcile", data=form).status_code == 303
+    assert sql("SELECT state FROM model_attempts WHERE id = :i", i=uncertain).scalar() == "released"
+    assert "weekly" in c.get("/spend").text
+    assert post(c, "/spend/reconcile", gateway_usd="-1").status_code == 400
+    assert post(c, "/spend/reconcile", gateway_usd="1", note="x" * 501).status_code == 400
+
+
+# --- Settings ------------------------------------------------------------------------------
+
+
+def setting(key: str):
+    return sql("SELECT value FROM settings WHERE key = :k", k=key).scalar()
+
+
+def test_settings_are_for_admins_only():
+    c = signed_in("rep")
+    assert c.get("/settings").status_code == 403
+    assert post(c, "/settings/review", mode="sample", percent="5").status_code == 403
+
+
+def test_settings_page_terms_and_domains():
+    c = signed_in("admin")
+    page = c.get("/settings").text
+    for words in ("Sensitive terms", "example.com", "HUMAN_NEEDED", "Push to Meta", "Thresholds"):
+        assert words in page, words
+    added = post(c, "/settings/terms", term="ZZ Screen  Term", topic="payment", language="en")
+    assert added.status_code == 303
+    term = sql("SELECT id FROM sensitive_terms WHERE normalized_term = 'zz screen term'").scalar()
+    assert term
+    assert post(c, "/settings/terms", term=" ", topic="payment").status_code == 400
+    assert post(c, "/settings/terms", term="zz screen x", topic="nope").status_code == 400
+    bad_language = post(c, "/settings/terms", term="zz screen x", topic="payment", language="fr")
+    assert bad_language.status_code == 400
+    assert post(c, f"/settings/terms/{term}/delete").status_code == 303
+    assert not sql("SELECT 1 FROM sensitive_terms WHERE id = :i", i=term).scalar()
+    assert post(c, "/settings/domains", domain="Screens.Example").status_code == 303
+    assert post(c, "/settings/domains", domain="not a domain").status_code == 400
+    assert post(c, "/settings/domains/delete", domain="screens.example").status_code == 303
+    in_use = post(c, "/settings/domains/delete", domain="example.com")
+    assert in_use.status_code == 400 and "still links" in in_use.text
+
+
+def test_review_mode_thresholds_start_and_hours():
+    c = signed_in("admin")
+    sampled = post(c, "/settings/review", mode="sample", percent="30", next="/spend")
+    assert sampled.headers["location"] == "/spend"
+    assert (setting("review_mode"), setting("review_sample_percent")) == ("sample", 30)
+    assert post(c, "/settings/review", mode="sample", percent="0").status_code == 400
+    assert post(c, "/settings/review", mode="some").status_code == 400
+    numbers = {"reply_deadline_seconds": "240", "debounce_ms": "1000",
+               "near_cap_warning_percent": "75", "model_context_turns": "3",
+               "model_max_input_tokens": "1200", "model_max_output_tokens": "50"}  # fmt: skip
+    saved = post(c, "/settings/thresholds", model_suitability_min="medium", **numbers)
+    assert saved.status_code == 303
+    assert (setting("model_suitability_min"), setting("debounce_ms")) == ("medium", 1000)
+    too_big = {**numbers, "debounce_ms": "99999"}
+    assert (
+        post(c, "/settings/thresholds", model_suitability_min="medium", **too_big).status_code
+        == 400
+    )
+    assert (
+        post(c, "/settings/thresholds", model_suitability_min="best", **numbers).status_code == 400
+    )
+    assert post(c, "/settings/start", key="DEMO_WELCOME").status_code == 303
+    assert setting("start_message_key") == "DEMO_WELCOME"
+    assert post(c, "/settings/start", key="NOPE").status_code == 400
+    assert post(c, "/settings/hours", start="09:00", end="22:30").status_code == 303
+    assert setting("active_hours") == {"start": "09:00", "end": "22:30", "tz": "Asia/Colombo"}
+    assert post(c, "/settings/hours", start="9am", end="22:30").status_code == 400
+    changes = sql("SELECT count(*) FROM audit_log WHERE action = 'setting_change'").scalar()
+    assert changes >= 10
+
+
+def test_messenger_profile_save_and_push(monkeypatch):
+    c = signed_in("admin")
+    form = {"menu.human": "Talk to us", "menu.si": "සිංහල", "menu.si-Latn": "Singlish",
+            "menu.en": "English", "ib0.question": "How do I get the app?",
+            "ib0.payload": "BTN:DEMO_YES"}  # fmt: skip
+    assert post(c, "/settings/profile", **form).status_code == 303
+    assert setting("menu_labels")["human"] == "Talk to us"
+    breakers = [{"question": "How do I get the app?", "payload": "BTN:DEMO_YES"}]
+    assert setting("ice_breakers") == breakers
+    assert post(c, "/settings/profile", **{**form, "ib0.payload": "anything"}).status_code == 400
+    pushed = {"ice_breakers": [{"call_to_actions": [{}]}]}
+    monkeypatch.setattr(messenger_profile, "push", lambda: pushed)
+    assert "Pushed the menu and 1 ice breakers" in post(c, "/settings/profile/push").text
+
+    def refuse():
+        raise messenger_profile.ProfileError("Graph call failed: auth code=190")
+
+    monkeypatch.setattr(messenger_profile, "push", refuse)
+    failed = post(c, "/settings/profile/push")
+    assert failed.status_code == 400 and "code=190" in failed.text
+
+
+def test_label_sync_button(monkeypatch):
+    c = signed_in("admin")
+    monkeypatch.setattr(label_tool, "sync", lambda: {"mapped": 4, "created": 1})
+    assert "Labels synced: mapped 4, created 1." in post(c, "/settings/labels/sync").text
+
+    def refuse():
+        raise label_tool.SyncError("Graph call failed: permission code=200")
+
+    monkeypatch.setattr(label_tool, "sync", refuse)
+    failed = post(c, "/settings/labels/sync")
+    assert failed.status_code == 400 and "permission" in failed.text
+
+
+# --- Demo tool -----------------------------------------------------------------------------
+
+
+def test_demo_tool_refuses_outside_dev(capsys):
+    assert demo.main(["clear"]) == 1
+    assert "development only" in capsys.readouterr().err
+
+
+def test_demo_tool_in_dev(monkeypatch, capsys):
+    monkeypatch.setattr(get_settings(), "app_env", "dev")
+    assert demo.main(["seed", "--user", "admin@screens.test"]) == 1  # already seeded
+    assert "already exists" in capsys.readouterr().err
+    assert demo.main(["seed", "--user", "nobody@screens.test"]) == 1
+    assert demo.main(["clear"]) == 0
+    assert "Removed 5 demo conversations." in capsys.readouterr().out
+    assert demo.main(["seed", "--user", "admin@screens.test"]) == 0
+    assert "Seeded 2 messages and 5 conversations." in capsys.readouterr().out
+    count = sql("SELECT count(*) FROM conversations WHERE page_id = 'demo-page'").scalar()
+    assert count == 5
+
+
+def test_edge_paths_across_screens(monkeypatch):
+    """Repeats and no-ops: nothing breaks and nothing is recorded twice."""
+    from app.dashboard import conversations
+
+    c = signed_in("admin")
+    assert "Kamal" in c.get("/conversations").text  # no search: most recent first
+    conv = demo_conv("demo-1")
+    sql(
+        "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts, text)"
+        " VALUES ('demo-page', 'demo-echo', :c, 'echo_bot', 'out', now(), 'BOT ECHO TEXT')",
+        c=conv,
+    )
+    assert "BOT ECHO TEXT" not in c.get(f"/conversations/{conv}").text  # shown as the reply
+    assert "Returned to bot" in c.get(f"/conversations/{demo_conv('demo-5')}").text
+
+    path = f"/conversations/{conv}/milestones"
+    post(c, path, kind="APP_DOWNLOADED", evidence="first")
+    post(c, path, kind="APP_DOWNLOADED", evidence="second")
+    rows = sql("SELECT evidence FROM milestones WHERE conversation_id = :c "
+               "AND kind = 'APP_DOWNLOADED'", c=conv).scalars().all()  # fmt: skip
+    assert rows == ["first"]  # once per contact
+    monkeypatch.setattr(conversations, "create_job", lambda *args: None)  # already queued
+    assert post(c, f"/conversations/{conv}/refresh-name").status_code == 303
+
+    sql("UPDATE conversations SET last_inbound_at = NULL WHERE id = :c", c=demo_conv("demo-2"))
+    assert "Unknown" in c.get("/queue").text
+    resolved = handoff_of("demo-5")
+    post(c, f"/handoffs/{resolved}/claim")  # not open: nothing changes
+    assert sql("SELECT status FROM handoffs WHERE id = :i", i=resolved).scalar() == "resolved"
+
+    sql("INSERT INTO contact_labels (conversation_id, label_key, desired, desired_seq, "
+        "sync_status) VALUES (:c, 'HUMAN_NEEDED', true, 1, 'pending')", c=conv)  # fmt: skip
+    assert "pending 1" in c.get("/settings").text
+    assert post(c, "/settings/terms/999999999/delete").status_code == 303
+    assert post(c, "/settings/review", mode="all").status_code == 303
+    assert setting("review_mode") == "all"
+    assert post(c, "/blockers/999999999/resolve").status_code == 303

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Preview {{ message.key }} · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Preview {{ message.key }} v{{ shown.version }}</h1>
+  <p><a href="/messages/{{ message.id }}">Back to the message</a></p>
+  {% for lang, named, unnamed in previews %}
+  <h2>{{ lang }}</h2>
+  <div class="grid">
+    <div class="stat"><span class="muted">With the name {{ sample }}</span><div class="text">{{ named.text }}</div></div>
+    <div class="stat"><span class="muted">With no name</span><div class="text">{{ unnamed.text }}</div></div>
+  </div>
+  {% if named.quick_replies %}
+  <p>Buttons: {% for qr in named.quick_replies %}<span class="tag">{{ qr.title }}</span>{% endfor %}</p>
+  {% endif %}
+  {% else %}
+  <p>This version has no variants.</p>
+  {% endfor %}
+</section>
+{% endblock %}

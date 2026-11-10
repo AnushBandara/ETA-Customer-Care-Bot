@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}New message · ETA Support{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Add a message</h1>
+  {% include "message_errors.html" %}
+  <form method="post" action="/messages">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <label>Key (capital letters, digits, and _; it never changes)
+      <input name="key" value="{{ key }}" required pattern="[A-Z][A-Z0-9_]{1,49}" placeholder="SEND_LINK">
+    </label>
+    <label>Name for staff <input name="name" value="{{ name }}" maxlength="100" required></label>
+    <button type="submit">Create and edit</button>
+  </form>
+</section>
+{% endblock %}

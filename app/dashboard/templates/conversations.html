@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Conversations · ETA Support{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Conversations</h1>
+  <form method="get" action="/conversations" class="filters">
+    <label>Reference or name <input name="q" value="{{ q }}" placeholder="C123 or a first name"></label>
+    <button type="submit">Search</button>
+  </form>
+  <table>
+    <thead><tr><th>Ref</th><th>Name</th><th>Language</th><th>Owner</th><th>Last message</th></tr></thead>
+    <tbody>
+      {% for c in conversations %}
+      <tr>
+        <td><a href="/conversations/{{ c.id }}">C{{ c.id }}</a></td>
+        <td>{{ c.first_name or "Unknown name" }}</td>
+        <td>{{ c.language or "—" }}</td>
+        <td>{{ "Staff" if c.ownership == "human" else "Bot" }}</td>
+        <td>{{ c.last_inbound_at|local }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">No conversations found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
