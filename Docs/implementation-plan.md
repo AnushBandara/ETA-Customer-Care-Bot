@@ -33,10 +33,10 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S14 | Dashboard screens | L | S10, S11, S12, S13 | done |
 | S15 | Logging, alerts, watchdog | M | S3, S13 | done |
 | S16 | Ops tooling | M | S14 | done |
-| S17 | Evaluation tooling | M | S7, S12 | todo |
+| S17 | Evaluation tooling | M | S7, S12 | in progress (tools done; baseline waits for B2 approval) |
 | S18 | Full stack and hardening | L | S14–S17 | todo |
 | B1 | **[HUMAN]** Accounts and host setup | | none | todo |
-| B2 | Initial message drafts | S | S6 | todo |
+| B2 | Initial message drafts | S | S6 | in progress (drafts in `seed/`, awaiting approval) |
 | B3 | Meta feasibility on a test Page | M | B1, S9 | todo |
 | S19 | End-to-end on the test Page | M | S18, B3 | todo |
 | S20 | Production install and rules-only pilot | M | S19 | todo |

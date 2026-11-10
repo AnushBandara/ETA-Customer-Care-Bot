@@ -1,0 +1,54 @@
+# Sensitive terms (plan B2.4). DRAFT: a fluent reviewer checks every term before import:
+#   python -m app.tools.sensitive import seed/sensitive_terms.yaml --user <admin email>
+# The import replaces the whole list. A turn containing any term, as whole words after
+# normalization, goes silently to staff: topic "human" as HUMAN_REQUESTED, every other
+# topic as SENSITIVE_TOPIC. Languages: si, si-Latn, en, or any.
+#
+# Changed from the first seed: the bare word for money ("salli", "සල්ලි", "මුදල්") is
+# gone. It matched 3,145 of 7,745 customer text turns in the export, including the ad's
+# opening question, so every new customer would have gone to staff. Money now counts when
+# it is put in or taken out ("salli danna", "සල්ලි ගන්න"), which the export shows is how
+# customers write it.
+
+topics:
+  human:
+    any: [admin, agent, customer service, customer care]
+    en: [human, real person, talk to a person, call me]
+    si-Latn: [manussayek, manusayek, kenek ekka, katha karanna, call karanna]
+    si: [මනුස්සයෙක්, මනුස්සයෙකු, කෙනෙක්, කෙනෙකු, කතා කරන්න, ඇඩ්මින්]
+  payment:
+    any: [payment, bank transfer, card payment, bank details]
+    en: [paid, pay]
+    si-Latn: [salli danna, salli danne, salli dala, salli dalada, salli damma, salli daganne,
+              salli diposit, salli awe na, gewwa, gewala, gewanna]
+    si: [සල්ලි දාන්න, සල්ලි දාන්නේ, සල්ලි දැම්මා, සල්ලි දාලා, සල්ලි ආවේ නෑ, මුදල් දාන්න,
+         ගෙවීම, ගෙව්වා, ගෙවන්න]
+  deposit:
+    any: [deposit, top up, topup, reload]
+    si: [තැන්පතු, ඩිපොසිට්, රීලෝඩ්]
+  withdrawal:
+    any: [withdraw, withdrawal, withdrawl, widraw, cash out, cashout]
+    si-Latn: [salli ganna, salli gannay, salli gaththe]
+    si: [සල්ලි ගන්න, සල්ලි ගත්තේ, මුදල් ගන්න, විත්ඩ්‍රෝ]
+  refund:
+    any: [refund, money back]
+    si-Latn: [apahu denna, apahu ganna, aapahu]
+    si: [ආපසු දෙන්න, ආපසු ගන්න]
+  complaint:
+    any: [complaint, complain]
+    en: [not fair, unfair, worst, unacceptable]
+    si-Latn: [paminilla, boru, asadharana]
+    si: [පැමිණිල්ල, පැමිණිලි, බොරු, අසාධාරණ]
+  fraud:
+    any: [scam, fraud, fake]
+    en: [cheat, cheated, stolen, stole]
+    si-Latn: [horu, horakam, wanchawa, rawattuwa]
+    si: [හොරු, හොරකම, වංචා, වංචාව, රැවට්ටුවා]
+  account_security:
+    any: [password, otp, hack, hacked, pin]
+    si-Latn: [lock wela, block wela, block karala]
+    si: [මුරපදය, හැක්, ලොක්, බ්ලොක්]
+  age:
+    en: [age, under 18, years old, minor, underage, old enough]
+    si-Latn: [wayasa, wayase, awurudu]
+    si: [වයස, අවුරුදු, වයසින්]

@@ -51,6 +51,9 @@ def export(tmp_path):
         message("Kamal Perera", 3500, "kamal@example.com ekata ewanna"),
         message(PAGE, 4000, "Hari"),
         message("Kamal Perera", 5000, "Kamal Perera sent a photo.", photos=[{"uri": "x.jpg"}]),
+        message(PAGE, 5100, "Kamal Perera replied to an ad."),
+        message("Kamal Perera", 5200, "You missed a call from ETA Games."),
+        message(PAGE, 5300, "Auto-label added: Lead stage set to intake."),
     ], parts=2)  # fmt: skip
     write_thread(root, "nimal_2", "නිමල් Silva", [
         message("නිමල් Silva", 1000, OPENER),

@@ -12,7 +12,8 @@ HMAC with a secret salt kept next to the output), and whole threads go to `tune`
 One line per actionable turn goes to `<out>/turns.jsonl`: the customer's last message
 before the Page answered (earlier messages of the burst are context). It prints counts only,
 never text. Names that are not participants (a friend mentioned in a message) are not
-caught; the reviewer removes any they see.
+caught; the reviewer removes any they see. Facebook's own notices (ad replies, call notices,
+auto-labels) are dropped.
 """
 
 import argparse
@@ -33,6 +34,11 @@ MEDIA = {"photos": "image", "videos": "video", "audio_files": "audio", "files": 
          "gifs": "gif", "sticker": "sticker", "share": "share"}  # fmt: skip
 # Facebook's own words for a media message, not the customer's.
 MEDIA_NOTES = ("sent an attachment.", "sent a photo.", "sent a video.", "sent a voice message.")
+# Facebook's own notices in the thread, from neither side: dropped.
+SYSTEM = re.compile(
+    r"replied to an ad\.$|^Auto-label added|^You missed a call from|^You can call .* within the "
+    r"next 7 days\.$|^You are responding to a user comment"
+)
 NOISE = dict.fromkeys((0x200B, 0xFEFF))  # zero-width space and BOM; ZWJ shapes Sinhala
 ZERO_WIDTH = dict.fromkeys((0x200B, 0x200C, 0x200D, 0xFEFF))
 URL = re.compile(r"(?i)\b(?:https?://|www\.)\S+|\b[\w.-]+\.(?:com|lk|net|org|io|app|me|ly)\b\S*")
@@ -106,6 +112,8 @@ def turns_of(names: list[str], messages: list[dict], page: str) -> list[dict]:
         text = anonymize(fix(m.get("content", "")), tokens)
         if media and text.endswith(MEDIA_NOTES):
             text = ""
+        if SYSTEM.search(text):
+            continue
         if text or media:
             kept.append({"from": "page" if fix(m.get("sender_name", "")) == page else "customer",
                          "text": text, "media": media})  # fmt: skip

@@ -512,6 +512,24 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 30. Stage S17 (in progress) and B2 drafts
+
+- **Asked (2026-11-10):** "do it and start s17". Answers to two questions: pre-labels are made **locally** (Claude reads no turn text, only counts), and **B2 drafts come first**, so labels and the rules baseline use real message keys.
+- **Built so far (branch `stage/s17-eval-tooling`):**
+  - `eval/prepare.py` (standard library, runs with `python -I`): export to anonymized turns in git-ignored `eval/data/turns.jsonl`. Encoding fixed, names, phones (also when glued to a word), emails, and links masked, Facebook notices dropped, a stable secret thread id, a 50/50 split by thread, the opener tagged. Real export: 2,857 threads, 8,148 turns, 4,000 held out, 2,951 opener turns, 456 media turns. No phone-length digit runs, emails, or links remain (counted).
+  - `app/evaluation/labels.py`: a balanced sample (openers and media capped at 1 in 10, the rest spread over languages) as an Excel-friendly CSV with local pre-labels (language; handoff for media and sensitive terms), and an all-or-nothing import into `eval.cases`.
+  - `app/evaluation/run_eval.py`: the real `decide` in a new evaluation mode, per case in a rolled-back transaction (nothing kept in live tables); the model through the evaluation key. `app/evaluation/report.py`: HTML and CSV with the EVAL-02 metrics by language and opener, with counts.
+  - Migration 0005: `eval.cases.attachment_types`, and `synthetic` as a case source.
+  - `app/tools/sensitive.py`: replaces the sensitive-term list from YAML (audited).
+- **B2 drafts (awaiting approval):** `seed/messages.yaml` (OPENER_ANSWER, OFFER_LINK, SEND_LINK, REGISTRATION_STEPS in si, si-Latn, and en, with names, buttons, and triggers from the most repeated customer phrases) and `seed/sensitive_terms.yaml`. Drawn from counts only (Page replies and customer phrases seen in 10 or more threads).
+  - **Found:** the first sensitive-term seed had the bare word for money. It matched 3,145 of 7,745 customer text turns, including the ad's opening question, so every new customer would have gone to staff. The draft list uses money-in and money-out phrases instead.
+  - **Kept out on purpose:** money-making claims, deposits, top-ups, bank details, bonuses, and winnings (MSG-CAT-03 and the product-neutral rule). Those go to staff. WhatsApp choices go to staff.
+  - **Open:** the real download link (placeholder `app.example.com`), every translation, and the tone, for the client to approve.
+- **Next:** after approval: import the seeds into the dev database, export the label CSV for the fluent reviewer, add synthetic edge cases (injection, payment, language switches, media with captions) with a known previous message, run the rules baseline (17.5), then the stage gate.
+- **Tests:** 1,573 in total, 100% coverage of `app/` and `eval/`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -527,6 +545,6 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S17: evaluation tooling**, then S18 (full stack and hardening). Try the dashboard yourself: `make up`, then `docker compose exec dashboard python -m app.tools.users create-admin`, `docker compose exec dashboard python -m app.tools.demo seed --user <email>`, open `https://localhost`, and `docker compose exec dashboard python -m app.tools.demo clear` afterwards. B2 (message drafts) can start now.
+1. **Approve the B2 drafts** in `seed/messages.yaml` and `seed/sensitive_terms.yaml` (translations, tone, the real download link). Then S17 finishes: labels for the fluent reviewer, synthetic cases, the rules baseline, the stage gate.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
 3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.
