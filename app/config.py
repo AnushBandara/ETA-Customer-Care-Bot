@@ -13,7 +13,8 @@ SECRETS_DIR = "/run/secrets"
 # Needed in every environment.
 _ALWAYS_REQUIRED = ("database_url", "redis_url")
 
-# Needed in prod. Model settings are added when MODE is not rules_only.
+# Needed in prod. Model settings are added when MODE is not rules_only: live calls use the
+# live key, shadow calls the separate evaluation key (BUD-07).
 _PROD_REQUIRED = (
     "meta_app_id",
     "meta_app_secret",
@@ -27,7 +28,10 @@ _PROD_REQUIRED = (
     "lan_ip",
     "dashboard_host",
 )
-_MODEL_REQUIRED = ("ai_gateway_key_live", "ai_model", "ai_price_version")
+_MODEL_REQUIRED = {
+    "live": ("ai_gateway_key_live", "ai_model", "ai_price_version"),
+    "shadow": ("ai_gateway_key_eval", "ai_model", "ai_price_version"),
+}
 
 
 def with_password(url: str, password: SecretStr | None) -> str:
@@ -96,8 +100,7 @@ class Settings(BaseSettings):
         required = list(_ALWAYS_REQUIRED)
         if self.app_env == "prod":
             required += _PROD_REQUIRED
-            if self.mode != "rules_only":
-                required += _MODEL_REQUIRED
+            required += _MODEL_REQUIRED.get(self.mode, ())
         missing = [name.upper() for name in required if _is_empty(getattr(self, name))]
         if missing:
             raise ValueError(

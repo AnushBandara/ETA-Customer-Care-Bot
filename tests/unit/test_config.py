@@ -82,12 +82,14 @@ def test_empty_secret_counts_as_missing(env):
         make()
 
 
-@pytest.mark.parametrize("mode", ["shadow", "live"])
-def test_model_settings_required_outside_rules_only(env, mode):
+@pytest.mark.parametrize(
+    ("mode", "key"), [("shadow", "AI_GATEWAY_KEY_EVAL"), ("live", "AI_GATEWAY_KEY_LIVE")]
+)
+def test_model_settings_required_outside_rules_only(env, mode, key):
     env(PROD_ENV | {"MODE": mode})
-    with pytest.raises(ValidationError, match="AI_GATEWAY_KEY_LIVE, AI_MODEL, AI_PRICE_VERSION"):
+    with pytest.raises(ValidationError, match=f"{key}, AI_MODEL, AI_PRICE_VERSION"):
         make()
-    env({"AI_GATEWAY_KEY_LIVE": "k", "AI_MODEL": "m", "AI_PRICE_VERSION": "p1"})
+    env({key: "k", "AI_MODEL": "m", "AI_PRICE_VERSION": "p1"})
     assert make().mode == mode
 
 

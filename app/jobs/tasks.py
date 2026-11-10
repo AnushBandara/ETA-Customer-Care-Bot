@@ -82,15 +82,20 @@ _PENDING = "publish_after_commit"
 
 def publish_after_commit(session: Session, job_id: int, queue: str, countdown: float = 0) -> None:
     """Publish once the session's transaction commits. A rollback drops it."""
+    call_after_commit(session, publish, job_id, queue, countdown)
+
+
+def call_after_commit(session: Session, fn: Callable[..., object], *args) -> None:
+    """Call fn(*args) once the session's transaction commits. A rollback drops it."""
     if not event.contains(session, "after_commit", _publish_pending):
         event.listen(session, "after_commit", _publish_pending)
         event.listen(session, "after_rollback", _drop_pending)
-    session.info.setdefault(_PENDING, []).append((job_id, queue, countdown))
+    session.info.setdefault(_PENDING, []).append((fn, args))
 
 
 def _publish_pending(session: Session) -> None:
-    for args in session.info.pop(_PENDING, []):
-        publish(*args)
+    for fn, args in session.info.pop(_PENDING, []):
+        fn(*args)
 
 
 def _drop_pending(session: Session) -> None:

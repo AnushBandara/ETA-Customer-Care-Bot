@@ -30,6 +30,7 @@ app = Celery(
         "app.budget.blockers",
         "app.budget.periods",
         "app.routing.decide",
+        "app.routing.shadow",
         "app.handoff.labels",
         "app.sending.dispatch",
         "app.sending.profile",
