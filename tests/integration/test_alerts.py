@@ -285,10 +285,33 @@ def test_an_undelivered_notification_is_retried(db, tg, fake_rule):
     assert alert.last_notified_at is not None and len(sent(tg)) == 2
 
 
+def test_an_undelivered_resolve_is_retried(db, tg, fake_rule):
+    evaluate.evaluate_one(db, "t_rule")
+    fake_rule["summary"] = None
+    tg.script({"status": 429})
+    evaluate.evaluate_one(db, "t_rule")
+    alert = db.get(Alert, "t_rule")
+    assert alert.status == "resolved" and alert.last_notified_at is not None  # owed
+    evaluate.evaluate_one(db, "t_rule")
+    assert alert.last_notified_at is None
+    assert [m.split(":")[0] for m in sent(tg)] == ["[LOW] t_rule"] + ["[RESOLVED] t_rule"] * 2
+    evaluate.evaluate_one(db, "t_rule")
+    assert len(sent(tg)) == 3
+
+
+def test_an_alert_nobody_heard_about_resolves_quietly(db, tg, fake_rule):
+    tg.script({"status": 500})
+    evaluate.evaluate_one(db, "t_rule")
+    fake_rule["summary"] = None
+    evaluate.evaluate_one(db, "t_rule")
+    assert db.get(Alert, "t_rule").status == "resolved"
+    assert len(tg.calls("/sendMessage")) == 1  # only the failed firing notice
+
+
 def test_without_telegram_the_banner_still_updates(db, fake_rule):
     evaluate.evaluate_one(db, "t_rule")
     alert = db.get(Alert, "t_rule")
-    assert alert.status == "firing" and alert.last_notified_at is None
+    assert alert.status == "firing" and alert.summary == "3 things wrong"
 
 
 # --- committed runs: evaluate_alerts and the watchdog -----------------------------------------

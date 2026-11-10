@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.alerts import telegram
 from app.alerts.health import RULES
-from app.dashboard.templating import local
 from app.db.models.system import Alert
 from app.db.session import transaction
+from app.display import local
 from app.jobs.celery_app import app
 
 log = logging.getLogger(__name__)
@@ -37,12 +37,14 @@ def resolved_text(key: str, since: datetime, now: datetime) -> str:
 
 
 def notify(text: str) -> bool:
-    """True when Telegram took the message. A failure is logged and retried on the next run."""
+    """False when Telegram is configured but did not take the message, so the caller tries
+    again on its next run. Without Telegram (development) there is nothing to deliver."""
     try:
-        return telegram.send(text)
+        telegram.send(text)
     except telegram.TelegramError as exc:
         log.warning("alert notification failed: %s", exc)
         return False
+    return True
 
 
 def evaluate(keys: Iterable[str] = RULES) -> None:
@@ -61,9 +63,14 @@ def evaluate_one(session: Session, key: str) -> None:
     summary = rule(session, now)
     alert = session.get(Alert, key, with_for_update=True)
     if summary is None:
-        if alert is not None and alert.status == "firing":
-            alert.status = "resolved"
-            notify(resolved_text(key, alert.first_at, now))
+        if alert is None:
+            return
+        if alert.status == "firing":
+            alert.status = "resolved"  # the banner clears at once
+        # On a resolved row, last_notified_at set means staff were told it fired and the
+        # resolved notice is still owed. An alert nobody heard about resolves quietly.
+        if alert.last_notified_at is not None and notify(resolved_text(key, alert.first_at, now)):
+            alert.last_notified_at = None
         return
     if alert is None:
         values = {"key": key, "status": "resolved", "summary": summary, "first_at": now}

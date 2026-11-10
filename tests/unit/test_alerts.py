@@ -46,6 +46,9 @@ def lines(buffer: io.StringIO) -> list[dict]:
      ("?access_token=EAAB12&x=1", "?[redacted]&x=1"), ("Bearer abc.def", "[redacted]"),
      ("https://api.telegram.org/bot123:AA-b_c/sendMessage", "https://api.telegram.org/[redacted]"),
      ("key " + "k" * 40, "key [redacted]"),
+     ("No profile for 24681357924681357.", "No profile for [redacted]."),
+     ("psid:24681357924681357", "psid:[redacted]"), ("call +94 77 123 4567.", "call [redacted]."),
+     ("task 550e8400-e29b-41d4-a716-446655440000 ok",) * 2, ("12.3456789012",) * 2,
      ("DETAIL:  Failing row contains (7, Nimal, hello).\n[SQL: INSERT]",
       "DETAIL: [redacted]\n[SQL: INSERT]"),
      # Internal ids, dates, times, and durations stay readable.
@@ -62,6 +65,19 @@ def test_scrub_drops_customer_and_secret_keys():
     }  # fmt: skip
     assert app_logging.scrub(None, "info", event) == {
         "event": "sent to [redacted]", "conversation_id": 7, "status": "sent",
+    }  # fmt: skip
+
+
+def test_scrub_reaches_nested_values_and_long_numbers():
+    event = {
+        "event": "Task received",
+        "data": {"args": ("2468013579112233", 5), "kwargs": {"text": "hi", "job_id": 5}},
+        "psid": 2468013579112233, "ok": True, "attempts": 3, "ids": (7, 8),
+    }  # fmt: skip
+    assert app_logging.scrub(None, "info", event) == {
+        "event": "Task received",
+        "data": {"args": ["[redacted]", 5], "kwargs": {"job_id": 5}},
+        "psid": "[redacted]", "ok": True, "attempts": 3, "ids": [7, 8],
     }  # fmt: skip
 
 
@@ -174,6 +190,8 @@ def test_notify_logs_a_failure(monkeypatch, caplog):
     assert "alert notification failed: Telegram answered HTTP 500" in caplog.text
     monkeypatch.setattr(telegram, "send", lambda text: True)
     assert evaluate.notify("x") is True
+    monkeypatch.setattr(telegram, "send", lambda text: False)  # not configured
+    assert evaluate.notify("x") is True  # nothing to deliver, nothing to retry
 
 
 # --- watchdog ------------------------------------------------------------------------------
@@ -199,33 +217,67 @@ def dog(monkeypatch):
     return watchdog.Watchdog(), state
 
 
+START = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)  # 10:30 in Colombo
+
+
+def minutes(n: int) -> datetime:
+    return START + timedelta(minutes=n)
+
+
 def test_watchdog_reports_an_unreachable_database_every_30_minutes(dog):
     wd, state = dog
-    start = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)
-    wd.check(start)
+    wd.check(START)
+    assert state["sent"] == []  # one failed check may be a slow connection
+    wd.check(minutes(1))
     assert state["sent"] == [
         "[HIGH] database_down: the dashboard cannot reach the database. "
         "Since 2026-11-10 10:30. Check the machine and Docker."
     ]
-    wd.check(start + timedelta(minutes=29))
+    wd.check(minutes(30))
     assert len(state["sent"]) == 1 and state["evaluated"] == []
-    wd.check(start + timedelta(minutes=30))
+    wd.check(minutes(31))
     assert len(state["sent"]) == 2 and "Since 2026-11-10 10:30" in state["sent"][1]
     state["up"] = True
-    wd.check(start + timedelta(minutes=31))
-    assert state["sent"][2] == "[RESOLVED] database_down: reachable again at 2026-11-10 11:01."
+    wd.check(minutes(32))
+    assert state["sent"][2] == "[RESOLVED] database_down: reachable again at 2026-11-10 11:02."
     assert state["evaluated"] == [watchdog.WATCHED]
-    wd.check(start + timedelta(minutes=32))
+    wd.check(minutes(33))
     assert len(state["sent"]) == 3 and wd.db_down_since is None
 
 
-def test_watchdog_retries_an_undelivered_database_alert(dog):
+def test_watchdog_one_failed_check_alerts_nobody(dog):
+    wd, state = dog
+    wd.check(START)
+    state["up"] = True
+    wd.check(minutes(1))
+    assert state["sent"] == [] and wd.db_down_since is None
+    assert state["evaluated"] == [watchdog.WATCHED]
+
+
+def test_watchdog_retries_undelivered_database_notices(dog):
     wd, state = dog
     state["deliver"] = False
-    start = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)
-    wd.check(start)
-    wd.check(start + timedelta(minutes=1))
+    wd.check(START)
+    wd.check(minutes(1))
+    wd.check(minutes(2))
     assert len(state["sent"]) == 2 and wd.db_notified_at is None
+    state["up"] = True
+    wd.check(minutes(3))
+    assert len(state["sent"]) == 2  # staff never heard of it, so no resolved notice
+    assert wd.db_down_since is None
+
+    state["up"] = False
+    state["deliver"] = True
+    wd.check(minutes(10))
+    wd.check(minutes(11))
+    assert wd.db_notified_at == minutes(11)
+    state["up"], state["deliver"] = True, False
+    wd.check(minutes(12))
+    assert state["sent"][-1].startswith("[RESOLVED]") and wd.db_notified_at == minutes(11)
+    state["deliver"] = True
+    wd.check(minutes(13))
+    assert state["sent"][-1].startswith("[RESOLVED]") and wd.db_notified_at is None
+    assert len(state["sent"]) == 5
 
 
 def test_watchdog_watches_beat_workers_and_the_queue():

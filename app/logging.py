@@ -7,7 +7,7 @@ sends every record through structlog's formatter, so all lines are JSON and pass
 import logging
 import re
 import sys
-from typing import IO
+from typing import IO, Any
 
 import structlog
 
@@ -16,12 +16,15 @@ DROP = frozenset(
     {"text", "name", "first_name", "payload", "token", "authorization", "body", "prompt", "url"}
 )
 REDACTED = "[redacted]"
+_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![\w-])"
 _SECRET = re.compile(
     r"(?i)(?:access_token=|bearer\s+|bot\d+:)[^\s&'\"]+"  # tokens in URLs and headers
-    r"|(?<![\w-])[A-Za-z0-9_-]{32,}(?![\w-])"  # long opaque strings: tokens, keys, mids
+    # Long opaque strings: tokens, keys, mids. UUIDs (task and request ids) stay readable.
+    rf"|(?<![\w-])(?!{_UUID})[A-Za-z0-9_-]{{32,}}(?![\w-])"
 )
-# 9 to 20 digits, maybe spaced: phone numbers and PSIDs. Dates and small ids stay readable.
-_PHONE = re.compile(r"(?<![\w.:-])\+?\d(?:[ -]?\d){8,19}(?![\w.:-])")
+# 9 to 20 digits, maybe spaced: phone numbers and PSIDs. Decimals, dates, times, and small
+# ids stay readable; a full stop or colon next to the number still counts as its edge.
+_PHONE = re.compile(r"(?<![\w-])(?<!\d[.:])\+?\d(?:[ -]?\d){8,19}(?![\w-])(?![.:]\d)")
 # PostgreSQL error details quote row values ("Failing row contains (...)", "Key (...)=(...)").
 _DETAIL = re.compile(r"DETAIL:[^\n]*")
 # Libraries whose INFO lines carry URLs with tokens or PSIDs, request paths with queries, or
@@ -34,14 +37,22 @@ def redact(value: str) -> str:
     return _PHONE.sub(REDACTED, _SECRET.sub(REDACTED, value))
 
 
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items() if str(k).lower() not in DROP}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [_clean(v) for v in value]
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10**8:
+        return REDACTED  # a PSID or phone number as a number
+    return value
+
+
 def scrub(_logger, _method: str, event: dict) -> dict:
-    """The last processor before rendering: drop listed keys, redact token- and phone-like
-    values (the message and any traceback included)."""
-    return {
-        key: redact(value) if isinstance(value, str) else value
-        for key, value in event.items()
-        if key.lower() not in DROP
-    }
+    """The last processor before rendering: drop listed keys and redact token- and phone-like
+    values, at any depth (the message, `extra` values, and any traceback included)."""
+    return _clean(event)
 
 
 def configure(level: int = logging.INFO, stream: IO[str] | None = None) -> logging.Handler:

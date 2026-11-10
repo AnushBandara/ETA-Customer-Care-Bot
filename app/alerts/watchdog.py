@@ -6,24 +6,25 @@ When the database is unreachable it tells Telegram directly, keeping its state i
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import OperationalError
 
 from app.alerts.evaluate import REPEAT, evaluate, notify
-from app.dashboard.templating import local
+from app.display import local
 from app.jobs.heartbeats import record_heartbeat
 
 log = logging.getLogger(__name__)
 
 INTERVAL = 60.0
+CONFIRM = timedelta(minutes=1)  # the database must fail two checks in a row
 WATCHED = ("beat_down", "worker_down", "queue_stuck")
 
 
 class Watchdog:
     def __init__(self) -> None:
         self.db_down_since: datetime | None = None
-        self.db_notified_at: datetime | None = None
+        self.db_notified_at: datetime | None = None  # set: staff were told, a resolve is owed
 
     def check(self, now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
@@ -32,8 +33,9 @@ class Watchdog:
         except OperationalError:
             self.database_down(now)
             return
-        if self.db_down_since is not None:
-            notify(f"[RESOLVED] database_down: reachable again at {local(now)}.")
+        if self.db_notified_at is None or notify(
+            f"[RESOLVED] database_down: reachable again at {local(now)}."
+        ):
             self.db_down_since = self.db_notified_at = None
         evaluate(WATCHED)
 
@@ -41,6 +43,8 @@ class Watchdog:
         log.warning("watchdog: database unreachable")
         if self.db_down_since is None:
             self.db_down_since = now
+        if now - self.db_down_since < CONFIRM:
+            return  # one slow connection is not an outage
         if self.db_notified_at is not None and now - self.db_notified_at < REPEAT:
             return
         text = (

@@ -13,13 +13,13 @@ from sqlalchemy.orm import Session
 from app.budget.blockers import active_blockers
 from app.budget.periods import current_period, spent
 from app.config import get_settings
-from app.dashboard.templating import age
 from app.db.models.conversations import Event
 from app.db.models.decisions import OutboundMessage, ReviewItem
 from app.db.models.handoffs import ContactLabel
 from app.db.models.jobs import Job
 from app.db.models.system import Heartbeat
 from app.db.settings import get_int_setting, get_setting, reply_deadline
+from app.display import age
 
 STALE = timedelta(minutes=2)  # a heartbeat older than this is down
 SILENT = timedelta(minutes=30)
@@ -50,7 +50,8 @@ def webhook_silent(session: Session, now: datetime) -> str | None:
     opened = window_start(now.astimezone(tz), hours["start"], hours["end"])
     if opened is None:
         return None
-    last = session.scalar(select(func.max(Event.received_at)))
+    # The newest row by primary key: one index lookup, not a scan of every event.
+    last = session.scalar(select(Event.received_at).order_by(Event.id.desc()).limit(1))
     # Silence counts from the later of the last event and the start of active hours.
     if now - max(filter(None, (last, opened))) < SILENT:
         return None
