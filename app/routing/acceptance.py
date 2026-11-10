@@ -13,9 +13,7 @@ from app.db.settings import get_setting
 from app.messages.validate import LANGUAGES
 from app.routing.model_client import HANDOFF, ModelOutcome
 
-DEFAULT_MAX_OUTPUT_TOKENS = 60
 SUITABILITY_RANK = {"low": 0, "medium": 1, "high": 2}
-DEFAULT_MAX_OUTPUT_TOKENS = 60
 # Decision reasons for a model turn that goes to staff, and the HND-01 reason (§10.4).
 STATUS_REASONS = {
     "invalid": "MODEL_INVALID",
@@ -66,10 +64,12 @@ def judge(session: Session, result: ModelOutcome, rule_language: str | None,
     ).one_or_none()
     if message is None or not message.model_available:
         return Judgement("MODEL_INVALID")  # no longer a candidate
-    if result.language in LANGUAGES:
-        language, reason = result.language, "model"
-    else:
+    # A clear detection or a menu choice wins (LANG-02, LANG-03). The model's language
+    # fills in only where the rules had context or nothing (design §9.4).
+    if rule_reason in ("detected", "menu") or result.language not in LANGUAGES:
         language, reason = rule_language, rule_reason
+    else:
+        language, reason = result.language, "model"
     if (problem := unsendable(session, message.id, language)) is not None:
         return Judgement(problem, message.id, language, reason)
     return Judgement(None, message.id, language, reason)

@@ -11,15 +11,15 @@ from math import ceil
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.budget.ledger import DEFAULT_MAX_INPUT_TOKENS
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import OutboundMessage
 from app.db.models.messages import Message, MessageVersion
 from app.db.settings import get_int_setting
-from app.routing.model_client import SYSTEM_PROMPT
+from app.routing.model_client import SYSTEM_PROMPT, response_schema
 from app.routing.redact import redact
 
 DEFAULT_CONTEXT_TURNS = 4
-DEFAULT_MAX_INPUT_TOKENS = 1500
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,16 @@ def estimate_tokens(text: str) -> int:
     ponytail: an estimate, replace with the real tokenizer if step S21 shows drift.
     """
     return ceil(len(text.encode("utf-8")) / 3)
+
+
+def estimate_request(content: dict, keys: list[str]) -> int:
+    """The input the Gateway bills: system prompt, user content, and the answer schema,
+    which repeats every candidate key."""
+    return estimate_tokens(
+        SYSTEM_PROMPT
+        + json.dumps(content, ensure_ascii=False)
+        + json.dumps(response_schema(keys), ensure_ascii=False)
+    )
 
 
 def candidates(session: Session) -> list[Candidate]:
@@ -67,9 +77,8 @@ def build(
         "turns": [*earlier_turns(session, conv, event, context_turns), latest],
         "candidates": [{"key": c.key, "description": c.description} for c in found],
     }
-    while estimate_tokens(SYSTEM_PROMPT + json.dumps(content, ensure_ascii=False)) > (
-        max_input_tokens
-    ):
+    keys = [c.key for c in found]
+    while estimate_request(content, keys) > max_input_tokens:
         if len(content["turns"]) == 1:
             return None
         content["turns"].pop(0)

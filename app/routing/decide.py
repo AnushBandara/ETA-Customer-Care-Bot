@@ -14,12 +14,13 @@ The model is called at most once per turn: a job that finds its decision still
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.budget.blockers import paused
-from app.budget.ledger import admit, settle
+from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
 from app.config import get_settings
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
@@ -28,12 +29,13 @@ from app.db.models.messages import ButtonPayload, Message, MessageVersion
 from app.db.session import transaction
 from app.db.settings import get_int_setting, get_setting, reply_deadline
 from app.handoff.handoff import open_handoff
+from app.jobs.celery_app import app
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, call_after_commit, publish_after_commit
 from app.messages.validate import LANGUAGES
 from app.routing import context, model_client, shadow
-from app.routing.acceptance import DEFAULT_MAX_OUTPUT_TOKENS, judge, unsendable
+from app.routing.acceptance import judge, unsendable
 from app.routing.language import Detection, Resolution, detect, resolve
 from app.routing.model_client import ModelOutcome
 from app.routing.normalize import normalize
@@ -305,6 +307,37 @@ def recover(session: Session, decision: Decision) -> str:
     cost stays uncertain, and the turn is not sent to the model again (RPL-03)."""
     settle(session, decision.model_attempt_id, "timeout")
     return act(session, decision.id, ModelOutcome(status="timeout"))
+
+
+STUCK_AFTER = timedelta(minutes=2)  # far longer than phases A to C take
+
+
+@app.task(ignore_result=True)
+def resolve_stuck_model_turns() -> int:
+    """Beat task: a model turn whose decide job is gone (failed or lost) goes to staff, with
+    its cost kept uncertain. Without this the customer and staff would both wait forever."""
+    live_job = exists().where(
+        Job.kind == "decide",
+        Job.ref_id == Decision.trigger_event_id,
+        Job.status.in_(("pending", "claimed")),
+    )
+    with transaction() as session:
+        stuck = session.execute(
+            select(Decision.id, Decision.conversation_id).where(
+                Decision.status == "awaiting_model",
+                Decision.created_at < func.now() - STUCK_AFTER,
+                ~live_job,
+            )
+        ).all()
+    for decision_id, conversation_id in stuck:
+        with transaction() as session:
+            conversation_lock(session, conversation_id, wait=True)
+            decision = session.get(Decision, decision_id, populate_existing=True)
+            if decision.status == "awaiting_model":
+                recover(session, decision)
+    if stuck:
+        log.warning("resolve_stuck_model_turns: %s", len(stuck))
+    return len(stuck)
 
 
 def _model_handoff(session: Session, conv: Conversation, decision: Decision, reason: str) -> str:

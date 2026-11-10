@@ -11,7 +11,7 @@ import time
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.budget.ledger import admit, settle
+from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
 from app.config import get_settings
 from app.db.models.budget import ModelAttempt
 from app.db.models.conversations import Conversation, Event
@@ -21,7 +21,7 @@ from app.db.session import transaction
 from app.db.settings import get_int_setting
 from app.jobs.celery_app import app
 from app.routing import context, model_client
-from app.routing.acceptance import DEFAULT_MAX_OUTPUT_TOKENS, judge
+from app.routing.acceptance import judge
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +66,8 @@ def current_run(session: Session) -> int:
     return run_id
 
 
-@app.task(ignore_result=True)
+# At most once: a redelivery would pay for a second call and add a duplicate result.
+@app.task(ignore_result=True, acks_late=False, reject_on_worker_lost=False)
 def shadow_select(decision_id: int) -> str:
     with transaction() as session:
         decision = session.get(Decision, decision_id)

@@ -127,7 +127,7 @@ def test_model_selection_queues_the_reply(catalog, fake_gateway):
     say(LINK_TEXT)
     d = decisions(PSID)[-1]
     assert (d.path, d.status, d.message_key, d.language, d.language_reason, d.suitability) == (
-        "model", "selected", "T_LINK", "si-Latn", "model", "high",
+        "model", "selected", "T_LINK", "si-Latn", "detected", "high",
     )  # fmt: skip
     out = outbound(PSID)
     assert (out.status, out.language, out.message_id) == ("queued", "si-Latn", catalog["T_LINK"])
@@ -236,12 +236,36 @@ def test_lower_suitability_threshold(catalog, fake_gateway):
 # --- Language ------------------------------------------------------------------------------
 
 
-def test_model_language_is_used_when_valid(catalog, fake_gateway):
+def unclear_turn_in(language: str, reason: str) -> None:
+    """An unclear turn in a conversation whose language came from `reason`."""
+    post(wh.text(PSID, "qwrt zxcv"))
+    sql(
+        "UPDATE conversations SET language = :l, language_reason = :r WHERE psid = :u",
+        l=language, r=reason, u=PSID,
+    )  # fmt: skip
+    flow.run_jobs("decide")
+
+
+def test_model_language_fills_in_for_a_context_language(catalog, fake_gateway):
+    fake_gateway.script({"language": "en", "choice": "T_LINK", "suitability": "high"})
+    unclear_turn_in("si-Latn", "detected")
+    d = decisions(PSID)[-1]
+    assert (d.status, d.language, d.language_reason) == ("selected", "en", "model")
+    assert conv(PSID).language == "si-Latn"  # the model never changes the remembered language
+
+
+def test_a_menu_choice_beats_the_model_language(catalog, fake_gateway):
+    fake_gateway.script({"language": "si-Latn", "choice": "T_LINK", "suitability": "high"})
+    unclear_turn_in("en", "menu")
+    d = decisions(PSID)[-1]
+    assert (d.status, d.language, d.language_reason) == ("selected", "en", "menu")
+
+
+def test_a_clear_detection_beats_the_model_language(catalog, fake_gateway):
     fake_gateway.script({"language": "en", "choice": "T_LINK", "suitability": "high"})
     say(LINK_TEXT)
     d = decisions(PSID)[-1]
-    assert (d.language, d.language_reason) == ("en", "model")
-    assert conv(PSID).language == "si-Latn"  # the model never changes the remembered language
+    assert (d.status, d.language, d.language_reason) == ("selected", "si-Latn", "detected")
 
 
 def test_unknown_model_language_falls_back_to_the_rule_language(catalog, fake_gateway):
@@ -429,6 +453,46 @@ def test_lost_after_settling_keeps_the_real_cost(catalog, fake_gateway, monkeypa
     assert len(calls(fake_gateway)) == 1
 
 
+def test_a_model_turn_whose_job_is_gone_goes_to_staff(catalog, fake_gateway, monkeypatch):
+    good_answer(fake_gateway)
+    crash_once(monkeypatch, "finish")
+    post(wh.text(PSID, LINK_TEXT))
+    job = sql("SELECT id FROM jobs WHERE kind = 'decide'").scalar()
+    sql("UPDATE jobs SET due_at = now() WHERE id = :i", i=job)
+    tasks.run_job(job)  # runs once and crashes: the job waits to retry
+    d = decisions(PSID)[-1]
+    assert d.status == "awaiting_model"
+    assert decide.resolve_stuck_model_turns() == 0  # its job is still alive
+    sql("UPDATE jobs SET status = 'failed' WHERE kind = 'decide'")
+    assert decide.resolve_stuck_model_turns() == 0  # too new
+    sql("UPDATE decisions SET created_at = now() - interval '3 minutes' WHERE id = :i", i=d.id)
+    assert decide.resolve_stuck_model_turns() == 1
+    d = model_handoff("MODEL_TIMEOUT", "MODEL_ERROR")
+    assert attempt(d).state == "uncertain"
+    assert decide.resolve_stuck_model_turns() == 0
+
+
+def test_stuck_sweep_skips_a_turn_resolved_meanwhile(catalog, fake_gateway, monkeypatch):
+    good_answer(fake_gateway)
+    crash_once(monkeypatch, "finish")
+    post(wh.text(PSID, LINK_TEXT))
+    job = sql("SELECT id FROM jobs WHERE kind = 'decide'").scalar()
+    sql("UPDATE jobs SET due_at = now() WHERE id = :i", i=job)
+    tasks.run_job(job)
+    sql("UPDATE jobs SET status = 'failed' WHERE kind = 'decide'")
+    sql("UPDATE decisions SET created_at = now() - interval '3 minutes'")
+    real_lock = decide.conversation_lock
+
+    def resolved_first(session, conversation_id, wait=False):
+        sql("UPDATE decisions SET status = 'cancelled' WHERE status = 'awaiting_model'")
+        return real_lock(session, conversation_id, wait)
+
+    monkeypatch.setattr(decide, "conversation_lock", resolved_first)
+    assert decide.resolve_stuck_model_turns() == 1  # found, then left alone
+    assert decisions(PSID)[-1].status == "cancelled"
+    assert open_handoff_reasons(PSID) == []
+
+
 # --- Context -------------------------------------------------------------------------------
 
 
@@ -465,9 +529,7 @@ def test_context_turns_keys_redaction_and_trimming(catalog):
     ]  # four earlier turns: the oldest customer turn and the staff echo are not there
     for keep in range(1, 5):
         trimmed = {**full, "turns": full["turns"][-keep:]}
-        limit = context.estimate_tokens(
-            model_client.SYSTEM_PROMPT + json.dumps(trimmed, ensure_ascii=False)
-        )
+        limit = context.estimate_request(trimmed, ["T_LINK"])
         sql("UPDATE settings SET value = :v WHERE key = 'model_max_input_tokens'", v=str(limit))
         assert build()["turns"] == trimmed["turns"]
     sql("UPDATE settings SET value = '1500' WHERE key = 'model_max_input_tokens'")

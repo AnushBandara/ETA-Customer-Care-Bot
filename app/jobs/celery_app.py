@@ -65,6 +65,11 @@ app.conf.update(
             "schedule": 30.0,
             "options": {"queue": "maintenance", "expires": 30},
         },
+        "resolve_stuck_model_turns": {
+            "task": "app.routing.decide.resolve_stuck_model_turns",
+            "schedule": 60.0,
+            "options": {"queue": "maintenance", "expires": 60},
+        },
         "reconcile_labels": {
             "task": "app.handoff.labels.reconcile_labels",
             "schedule": 60.0,

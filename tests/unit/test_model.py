@@ -4,7 +4,9 @@ The decide flow with the fake Gateway is in tests/integration/test_model.py.
 
 import json
 import logging
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -12,7 +14,7 @@ from pydantic import SecretStr
 
 from app.config import get_settings
 from app.jobs.celery_app import app as celery
-from app.routing import context, model_client, shadow
+from app.routing import acceptance, context, model_client, shadow
 from app.routing.model_client import ModelOutcome, parse
 
 KEYS = ["SEND_LINK", "STEPS"]
@@ -164,9 +166,29 @@ def test_select_gives_up_after_the_total_timeout(gateway_settings, monkeypatch, 
     assert str(RID) in caplog.text and "TimeoutError" in caplog.text
 
 
-def test_select_connection_loss_counts_as_timeout(monkeypatch):
+def test_select_without_a_connection_is_rejected_at_no_cost(monkeypatch):
     monkeypatch.setattr(get_settings(), "ai_gateway_base_url", "http://127.0.0.1:9")
+    got = model_client.select({}, KEYS, "live", RID, 60)
+    assert (got.status, got.tokens_in, got.tokens_out) == ("rejected", 0, 0)
+
+
+def test_a_call_still_queued_at_the_timeout_is_never_sent(gateway_settings, monkeypatch):
+    busy = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1)
+    pool.submit(busy.wait, 5)  # the only thread is taken
+    monkeypatch.setattr(model_client, "CALLS", pool)
+    monkeypatch.setattr(model_client, "TIMEOUT", 0.2)
     assert model_client.select({}, KEYS, "live", RID, 60).status == "timeout"
+    busy.set()
+    pool.shutdown(wait=True)
+    assert gateway_settings.calls() == []
+
+
+def test_estimate_request_counts_the_schema_keys():
+    content = {"turns": []}
+    few = context.estimate_request(content, ["A"])
+    many = context.estimate_request(content, [f"KEY_{i:03}" for i in range(40)])
+    assert many - few >= 40 * 3  # each key adds at least three tokens
 
 
 @pytest.mark.parametrize(
@@ -190,6 +212,49 @@ def test_shadow_enqueue_is_best_effort(monkeypatch, caplog):
     assert "shadow 8: not queued (ConnectionError)" in caplog.text
 
 
-def test_shadow_task_is_registered():
+def test_shadow_task_is_registered_and_runs_at_most_once():
     assert shadow.shadow_select.name in celery.tasks
     assert "app.routing.shadow" in celery.conf.include
+    assert (shadow.shadow_select.acks_late, shadow.shadow_select.reject_on_worker_lost) == (
+        False, False,
+    )  # fmt: skip
+
+
+# --- Acceptance rules (design §10.4) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        (ModelOutcome(status="invalid"), "MODEL_INVALID"),
+        (ModelOutcome(status="timeout"), "MODEL_TIMEOUT"),
+        (ModelOutcome(status="rejected"), "MODEL_REJECTED"),
+        (ModelOutcome(status="budget_rejected"), "MODEL_REJECTED"),
+        (ModelOutcome(status="ok", choice="HANDOFF", suitability="high"), "MODEL_HANDOFF"),
+        (ModelOutcome(status="ok", choice="SEND_LINK", suitability="medium"), "MODEL_WEAK"),
+        (ModelOutcome(status="ok", choice="SEND_LINK", suitability="low"), "MODEL_WEAK"),
+    ],
+)
+def test_judge_reasons_before_any_lookup(monkeypatch, result, reason):
+    monkeypatch.setattr(acceptance, "get_setting", lambda *_: "high")
+    assert acceptance.judge(None, result, "si", "detected").reason == reason
+
+
+@pytest.mark.parametrize(
+    ("minimum", "suitability", "weak"),
+    [("medium", "medium", False), ("medium", "low", True), ("low", "low", False),
+     ("nonsense", "medium", True)],  # an unknown setting means the strictest, high
+)  # fmt: skip
+def test_judge_threshold(monkeypatch, minimum, suitability, weak):
+    monkeypatch.setattr(acceptance, "get_setting", lambda *_: minimum)
+
+    class NoMessage:
+        def execute(self, *_):
+            return self
+
+        def one_or_none(self):
+            return None
+
+    result = ModelOutcome(status="ok", choice="SEND_LINK", suitability=suitability)
+    reason = acceptance.judge(NoMessage(), result, "si", "detected").reason
+    assert reason == ("MODEL_WEAK" if weak else "MODEL_INVALID")

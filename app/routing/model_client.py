@@ -36,6 +36,7 @@ Return the language of the latest customer turn, your choice, and your suitabili
 
 # Calls run here so the caller can stop waiting after TIMEOUT; a late one ends on its own.
 CALLS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="model")
+CLIENT = httpx.Client(timeout=TIMEOUT)  # shared, so connections to the Gateway are reused
 
 
 class ModelOutcome(BaseModel):
@@ -61,10 +62,9 @@ class _Answer(BaseModel):
     suitability: Literal["high", "medium", "low"]
 
 
-def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
-                 max_tokens: int) -> dict:  # fmt: skip
-    """The OpenAI-compatible request (design §10.1)."""
-    schema = {
+def response_schema(keys: list[str]) -> dict:
+    """The strict answer schema: `choice` is one of the candidate keys or HANDOFF."""
+    return {
         "type": "object",
         "properties": {
             "language": {"type": "string", "enum": list(LANGUAGE_CODES)},
@@ -74,6 +74,11 @@ def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.
         "required": ["language", "choice", "suitability"],
         "additionalProperties": False,
     }
+
+
+def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
+                 max_tokens: int) -> dict:  # fmt: skip
+    """The OpenAI-compatible request (design §10.1)."""
     return {
         "model": get_settings().ai_model,
         "temperature": 0,
@@ -84,7 +89,7 @@ def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.
         ],
         "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": "selection", "strict": True, "schema": schema},
+            "json_schema": {"name": "selection", "strict": True, "schema": response_schema(keys)},
         },
         # ponytail: tag field unverified; step 4 checks the real Gateway (design §24).
         "providerOptions": {"gateway": {"tags": [f"env:{purpose}", f"request:{request_id}"]}},
@@ -100,7 +105,12 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
     future = CALLS.submit(_post, settings.ai_gateway_base_url, key, body)
     try:
         response = future.result(timeout=TIMEOUT)
-    except Exception as exc:  # timeout or connection loss: billing is unknown (BUD-04)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        # No connection, so nothing was sent or billed: the cost is known to be 0.
+        log.info("model call %s: %s", request_id, type(exc).__name__)
+        return ModelOutcome(status="rejected", tokens_in=0, tokens_out=0)
+    except Exception as exc:  # timeout or a lost connection: billing is unknown (BUD-04)
+        future.cancel()  # a call still waiting for a thread is never sent
         log.info("model call %s: %s", request_id, type(exc).__name__)
         return ModelOutcome(status="timeout")
     return parse(response, keys)
@@ -109,9 +119,7 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
 def _post(base_url: str, key, body: dict) -> httpx.Response:
     token = key.get_secret_value() if key is not None else ""
     headers = {"Authorization": f"Bearer {token}"} if token else {}  # no key: the Gateway says 401
-    return httpx.post(
-        f"{base_url.rstrip('/')}/chat/completions", json=body, headers=headers, timeout=TIMEOUT
-    )
+    return CLIENT.post(f"{base_url.rstrip('/')}/chat/completions", json=body, headers=headers)
 
 
 def parse(response: httpx.Response, keys: list[str]) -> ModelOutcome:
