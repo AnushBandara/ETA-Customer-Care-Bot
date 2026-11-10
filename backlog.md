@@ -508,7 +508,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Dev database moved** with the S16 tools: a labelled backup, a new `pgdata` volume, `restore load`, then the stack restarted. Before and after: the same counts of settings, messages, users, audit rows, blockers, and labels, at migration `0004`, now on PostgreSQL 17.11. The smoke check passed. The move's key and backup were deleted afterwards.
 - **Tests:** `make ci` on a PostgreSQL 17 test stack, including the backup-and-restore drill with the real tools.
 - **Decisions:** removed from `futurework.md`. Design v1.17 (§3, §4, and a §24 row).
-- **Files:** `docker-compose.yml`, `docker-compose.test.yml`, `Dockerfile`, `app/tools/restore.py`, `tests/unit/test_ops.py`, `Docs/technical-design.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+- **Files:** `docker-compose.yml`, `docker-compose.test.yml`, `Dockerfile`, `app/tools/restore.py`, `tests/unit/test_ops.py`, `tests/integration/test_smoke.py`, `Docs/technical-design.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
 
 ---
 
