@@ -1,0 +1,17 @@
+# Evaluation only (plan S17.3): the Page's usual wording for each predefined message, so a
+# case's earlier Page reply counts as that message and context triggers ("ow" after
+# OFFER_LINK) can fire. Matched case-insensitively as a substring of the reply, first match
+# wins. The Page's own phrases; no customer data.
+OPENER_ANSWER:
+  - "messenger එකෙන් කියලා දෙන්නද"
+  - "messenger eken kiyala dennada"
+  - "whatsapp ද, messenger ද"
+OFFER_LINK:
+  - "ලින්ක් එක එවන්නද"
+  - "link eka dnnd"
+  - "link eka ewannada"
+SEND_LINK:
+  - "download now"
+REGISTRATION_STEPS:
+  - "join කියලා"
+  - "join button"

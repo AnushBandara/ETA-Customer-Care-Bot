@@ -45,6 +45,7 @@ from app.routing.triggers import AMBIGUOUS, find_trigger
 log = logging.getLogger(__name__)
 
 PAYLOAD_KINDS = ("quick_reply", "postback")
+EVALUATION_MODES = {"rules": "rules_only", "rules+model": "live"}
 LOCK_WAIT = 0.5  # seconds before retrying a busy conversation
 MODEL_HANDOFF_REASONS = {
     "MODEL_HANDOFF": "NO_MATCH",
@@ -60,7 +61,7 @@ class ModelCall:
     """Phase A's hand-over to phases B and C."""
 
     decision_id: int
-    attempt_id: int
+    attempt_id: int | None  # None in evaluation: no live ledger entry
     request_id: uuid.UUID
     content: dict
     keys: list[str]
@@ -103,9 +104,14 @@ def finish(job: Job, call: ModelCall, result: ModelOutcome) -> str:
     return outcome
 
 
-def decide(session: Session, event_id: int) -> "str | ModelCall":
+def decide(session: Session, event_id: int, evaluation: str | None = None) -> "str | ModelCall":
     """Phase A for one event, in design §9.1 order. Returns a short outcome code, or the
-    model call to make."""
+    model call to make.
+
+    `evaluation` ("rules" or "rules+model") is for app.evaluation.run_eval only, inside a
+    transaction it rolls back: the route replaces MODE, and the live budget pause and ledger
+    are skipped, since the evaluation key has its own budget (plan S17.3).
+    """
     event = session.get(Event, event_id)
     if event is None:
         return "missing"
@@ -130,10 +136,10 @@ def decide(session: Session, event_id: int) -> "str | ModelCall":
     if conv.bot_resume_after is not None and event.meta_ts <= conv.bot_resume_after:
         return "before_resume"  # backlog from before a return to bot (HND-02)
 
-    turn = Turn(session, conv, event)
+    turn = Turn(session, conv, event, evaluation)
     if event.kind == "attachment" or conv.pending_attachment:
         return turn.handoff(attachment_reason(session, conv, event))
-    if (reason := paused(session)) is not None:
+    if evaluation is None and (reason := paused(session)) is not None:
         return turn.handoff(reason)
     if session.scalar(select(func.now())) - event.meta_ts > reply_deadline(session):
         return turn.handoff("STALE_MESSAGE")
@@ -157,8 +163,11 @@ def decide(session: Session, event_id: int) -> "str | ModelCall":
 class Turn:
     """One customer turn being decided: its language and the ways it can end."""
 
-    def __init__(self, session: Session, conv: Conversation, event: Event):
+    def __init__(
+        self, session: Session, conv: Conversation, event: Event, evaluation: str | None = None
+    ):
         self.session, self.conv, self.event = session, conv, event
+        self.evaluation = evaluation
         self.detection = detect(event.text or "")
         resolution = resolve(self.detection, conv)
         if event.kind in PAYLOAD_KINDS:
@@ -208,7 +217,7 @@ class Turn:
 
     def model(self) -> "str | ModelCall":
         """No rule matched: the model may choose, depending on MODE (plan S12.4)."""
-        mode = get_settings().mode
+        mode = EVALUATION_MODES.get(self.evaluation, get_settings().mode)
         found = context.candidates(self.session) if mode != "rules_only" else []
         if not found:
             return self.handoff("NO_MATCH")  # rules only, or nothing the model may choose
@@ -222,15 +231,18 @@ class Turn:
         content = context.build(self.session, self.conv, self.event, found)
         if content is None:
             return self.handoff("NO_MATCH")  # too long for the model's input limit
+        max_tokens = get_int_setting(
+            self.session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS
+        )
+        keys = [c.key for c in found]
+        if self.evaluation is not None:
+            decision = self._decision("model", "awaiting_model")
+            return ModelCall(decision.id, None, uuid.uuid4(), content, keys, max_tokens)
         attempt = admit(self.session)
         if attempt is None:
             return self.handoff("BUDGET_PAUSED")  # no budget for the call (BUD-03)
         decision = self._decision("model", "awaiting_model", model_attempt_id=attempt.id)
         attempt.decision_id = decision.id
-        max_tokens = get_int_setting(
-            self.session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS
-        )
-        keys = [c.key for c in found]
         return ModelCall(decision.id, attempt.id, attempt.request_id, content, keys, max_tokens)
 
     def select(self, path: str, message_id: int) -> str:
@@ -281,8 +293,9 @@ def queue_reply(session: Session, decision: Decision, message_id: int, language:
     publish_after_commit(session, job_id, "send")
 
 
-def act(session: Session, decision_id: int, result: ModelOutcome) -> str:
-    """Phase C under the lock: send the model's choice only if the turn is still current."""
+def act(session: Session, decision_id: int, result: ModelOutcome, evaluation: bool = False) -> str:
+    """Phase C under the lock: send the model's choice only if the turn is still current.
+    In evaluation the live budget pause does not apply (see `decide`)."""
     decision = session.get(Decision, decision_id, populate_existing=True)
     if decision.status != "awaiting_model":
         return "model:cancelled"  # a handoff cancelled it, even if staff returned the chat
@@ -291,7 +304,7 @@ def act(session: Session, decision_id: int, result: ModelOutcome) -> str:
         decision.status = "superseded"
         return "model:superseded"
     decision.suitability = result.suitability
-    if (reason := paused(session)) is not None:
+    if not evaluation and (reason := paused(session)) is not None:
         return _model_handoff(session, conv, decision, reason)  # includes the cap just reached
     verdict = judge(session, result, decision.language, decision.language_reason)
     if verdict.reason is not None:

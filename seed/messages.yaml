@@ -1,0 +1,135 @@
+# Initial predefined messages (plan B2). Working drafts: change any of them at any time in
+# the dashboard. The download link is a dummy (app.example.com) until the real one is set.
+# The Sinhala and Singlish wording is still to be checked by the owner.
+# Import (created disabled; enable them in the dashboard):
+#   python -m app.tools.messages import seed/messages.yaml --user <admin email>
+#
+# Drawn from the Page's own most repeated replies (counts only, from local anonymized data).
+# Kept out on purpose (MSG-CAT-03 and the product-neutral rule): money, deposits, top-ups,
+# bank details, bonuses, and winnings. Those questions go to staff. A customer who picks
+# WhatsApp also goes to staff, who have the number.
+
+link_domains:
+  - app.example.com
+
+messages:
+  - key: OPENER_ANSWER
+    name: Answer the opening question
+    model_available: true
+    description: >-
+      Answers a customer who asks what this is or how it works, usually the opening
+      question from the ad. Says it is for playing games on the phone and asks whether to
+      explain the steps here on Messenger or on WhatsApp.
+    variants:
+      si:
+        text: "හායි {first_name} 😊 මේකේ තියෙන්නේ ෆෝන් එකෙන් ගේම් ගහන්න. කරන විදිහ Messenger එකෙන් කියලා දෙන්නද, WhatsApp එකෙන් කියලා දෙන්නද?"
+        text_no_name: "හායි 😊 මේකේ තියෙන්නේ ෆෝන් එකෙන් ගේම් ගහන්න. කරන විදිහ Messenger එකෙන් කියලා දෙන්නද, WhatsApp එකෙන් කියලා දෙන්නද?"
+      si-Latn:
+        text: "Hi {first_name} 😊 Meke thiyenne phone eken games gahanna. Karana widiha Messenger eken kiyala dennada, WhatsApp eken kiyala dennada?"
+        text_no_name: "Hi 😊 Meke thiyenne phone eken games gahanna. Karana widiha Messenger eken kiyala dennada, WhatsApp eken kiyala dennada?"
+      en:
+        text: "Hi {first_name} 😊 This is for playing games on your phone. Shall I explain how to start here on Messenger, or on WhatsApp?"
+        text_no_name: "Hi 😊 This is for playing games on your phone. Shall I explain how to start here on Messenger, or on WhatsApp?"
+    buttons:
+      - button_id: CHOOSE_MESSENGER
+        labels: {si: "Messenger", si-Latn: "Messenger", en: "Messenger"}
+        target_key: OFFER_LINK
+    triggers:
+      - phrase: "මේකෙන් සල්ලි හොයන්නේ කොහොමද?"  # the ad's opening question
+        language: si
+      - phrase: "meken salli hoyanne kohomada"
+        language: si-Latn
+
+  - key: OFFER_LINK
+    name: Offer the app link
+    model_available: true
+    description: >-
+      For a customer who chose to continue on Messenger, or who wants to start. Asks
+      whether they already have the app or would like the download link.
+    variants:
+      si:
+        text: "හරි {first_name} 😊 ඇප් එක දාගෙන ඉමු. ඔයා ගාව ඇප් එක තියෙනවද? නැත්නම් මම ලින්ක් එක එවන්නද?"
+        text_no_name: "හරි 😊 ඇප් එක දාගෙන ඉමු. ඔයා ගාව ඇප් එක තියෙනවද? නැත්නම් මම ලින්ක් එක එවන්නද?"
+      si-Latn:
+        text: "Hari {first_name} 😊 App eka dagena imu. Oya gawa app eka thiyenawada? Nathnam mama link eka ewannada?"
+        text_no_name: "Hari 😊 App eka dagena imu. Oya gawa app eka thiyenawada? Nathnam mama link eka ewannada?"
+      en:
+        text: "Great {first_name} 😊 Let's get the app. Do you have it already, or shall I send you the link?"
+        text_no_name: "Great 😊 Let's get the app. Do you have it already, or shall I send you the link?"
+    buttons:
+      - button_id: SEND_THE_LINK
+        labels: {si: "ලින්ක් එක එවන්න", si-Latn: "Link eka ewanna", en: "Send the link"}
+        target_key: SEND_LINK
+      - button_id: HAVE_THE_APP
+        labels: {si: "ඇප් එක තියෙනවා", si-Latn: "App eka thiyenawa", en: "I have the app"}
+        target_key: REGISTRATION_STEPS
+    triggers:  # the customer's choice of Messenger, after the opening answer
+      - {phrase: "messenger", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "massenger", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "messager", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "messenger eken", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "messenger eken kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "messenger eken kiyanna", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "messenger kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "meken kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
+      - {phrase: "මැසෙන්ජර්", after_key: OPENER_ANSWER, window_min: 1440}
+
+  - key: SEND_LINK
+    name: Send the download link
+    model_available: true
+    link_message: true
+    description: >-
+      Sends the app download link with short instructions: tap Download Now, install the
+      app, then message the Page for the next steps. For a customer who asks for the link.
+    variants:
+      si:
+        text: "මෙන්න ලින්ක් එක 👉 https://app.example.com/download එකට ගිහින් Download Now ඔබලා ඇප් එක දාගන්න, ඊට පස්සේ මට msg එකක් දාන්න. ඉතුරු ටික මම කියලා දෙන්නම්. ලින්ක් එක open වෙන්නේ නැත්නම් Google එකේ https://app.example.com කියලා type කරලා යන්න."
+      si-Latn:
+        text: "Menna link eka 👉 https://app.example.com/download ekata gihin Download Now obala app eka dagena mata msg ekak danna. Ithuru tika mama kiyala dennam. Link eka open wenne nathnam Google eke https://app.example.com kiyala type karala yanna."
+      en:
+        text: "Here's the link 👉 https://app.example.com/download Tap Download Now, install the app, then send me a message and I'll help with the rest. If the link doesn't open, type https://app.example.com into Google."
+    triggers:
+      - phrase: "link eka ewanna"
+      - phrase: "link eka danna"
+      - phrase: "link ewanna"
+      - phrase: "ha ewanna"
+      - phrase: "ලින්ක් එක එවන්න"
+      # A short yes after the link offer
+      - {phrase: "ewanna", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "awanna", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "danna", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "ow", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "ou", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "ha", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "hari", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "ok", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "yes", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "එවන්න", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "ඔව්", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "හා", after_key: OFFER_LINK, window_min: 1440}
+      - {phrase: "හරි", after_key: OFFER_LINK, window_min: 1440}
+
+  - key: REGISTRATION_STEPS
+    name: Explain how to register
+    model_available: true
+    description: >-
+      Explains how to register after installing the app: tap the yellow Join button, enter
+      a name and phone number, and try another name if it shows in red.
+    variants:
+      si:
+        text: "හරි {first_name} 😊 ඇප් එක open කරාම උඩින්ම කහ පාට Join බට්න් එකක් තියෙනවා. ඒක ඔබලා නමක් සහ ෆෝන් නම්බර් එක දාලා රෙජිස්ටර් වෙන්න. ඒ නම වෙන කෙනෙක් අරන් නම් රතු පාටින් පෙන්නයි, එතකොට නමට අංක කීපයක් එකතු කරලා බලන්න (උදා: name123)."
+        text_no_name: "හරි 😊 ඇප් එක open කරාම උඩින්ම කහ පාට Join බට්න් එකක් තියෙනවා. ඒක ඔබලා නමක් සහ ෆෝන් නම්බර් එක දාලා රෙජිස්ටර් වෙන්න. ඒ නම වෙන කෙනෙක් අරන් නම් රතු පාටින් පෙන්නයි, එතකොට නමට අංක කීපයක් එකතු කරලා බලන්න (උදා: name123)."
+      si-Latn:
+        text: "Hari {first_name} 😊 App eka open karama udinma kaha pata Join button ekak thiyenawa. Eka obala namak saha phone number eka dala register wenna. E nama wena kenek aran nam rathu paatin pennai, ethakota namata anka kipayak ekathu karala balanna (uda: name123)."
+        text_no_name: "Hari 😊 App eka open karama udinma kaha pata Join button ekak thiyenawa. Eka obala namak saha phone number eka dala register wenna. E nama wena kenek aran nam rathu paatin pennai, ethakota namata anka kipayak ekathu karala balanna (uda: name123)."
+      en:
+        text: "Great {first_name} 😊 When you open the app, there's a yellow Join button at the top. Tap it and register with a name and your phone number. If the name is taken, it shows in red; then add a few numbers to it (for example name123)."
+        text_no_name: "Great 😊 When you open the app, there's a yellow Join button at the top. Tap it and register with a name and your phone number. If the name is taken, it shows in red; then add a few numbers to it (for example name123)."
+    triggers:
+      - {phrase: "damma", after_key: SEND_LINK, window_min: 1440}
+      - {phrase: "download kara", after_key: SEND_LINK, window_min: 1440}
+      - {phrase: "download kala", after_key: SEND_LINK, window_min: 1440}
+      - {phrase: "app eka damma", after_key: SEND_LINK, window_min: 1440}
+      - phrase: "register wenne kohomada"
+      - phrase: "how to register"
+      - phrase: "රෙජිස්ටර් වෙන්නේ කොහොමද"

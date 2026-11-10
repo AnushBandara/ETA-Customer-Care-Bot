@@ -30,16 +30,17 @@ class EvalCase(Base):
     __table_args__ = (
         UniqueConstraint("thread_id", "turn_index"),
         CheckConstraint("split IN ('tune','heldout')", name="split"),
-        CheckConstraint("source IN ('export','review')", name="source"),
+        CheckConstraint("source IN ('export','review','synthetic')", name="source"),
         {"schema": SCHEMA},
     )
 
     id: Mapped[IdPk]
-    thread_id: Mapped[str]  # random id assigned by eval/anonymize.py
+    thread_id: Mapped[str]  # random but stable id assigned by eval/prepare.py
     turn_index: Mapped[int] = mapped_column(Integer)
     split: Mapped[str]
     opener: Mapped[bool] = mapped_column(server_default=false())
-    text: Mapped[str]  # anonymized customer turn
+    text: Mapped[str]  # anonymized customer turn; "" for an attachment without a caption
+    attachment_types: Mapped[list[str] | None] = mapped_column(ARRAY(Text))  # a media turn
     context: Mapped[Any] = mapped_column(server_default=text("'[]'"))  # earlier turns
     expected_language: Mapped[str | None]
     acceptable_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
