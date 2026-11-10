@@ -8,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 
+from app.alerts.health import DEFAULT_NEAR_CAP
 from app.budget import ledger, reconcile
 from app.budget.blockers import (
     BUDGET_BLOCKERS,
@@ -25,7 +26,6 @@ from app.db.models.users import User
 from app.db.session import transaction
 from app.db.settings import get_int_setting, get_setting
 
-DEFAULT_NEAR_CAP = 80
 MAX_NOTE = 500
 HISTORY = 20
 # What an admin does about each blocker (design §15.6).

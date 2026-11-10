@@ -82,6 +82,7 @@ class Settings(BaseSettings):
 
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str = ""
+    telegram_base_url: str = "https://api.telegram.org"  # tests point it at the fake Telegram
 
     backup_age_recipient: str = ""
     lan_ip: str = ""
