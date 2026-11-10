@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.10 draft · **Date** 10 November 2026  
+**Version** 1.11 draft · **Date** 10 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -505,10 +505,11 @@ CREATE INDEX review_open ON review_items (created_at) WHERE status = 'open';
 ```sql
 CREATE TABLE jobs (
   id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  kind             text NOT NULL CHECK (kind IN ('decide','send','label_sync','profile_fetch')),
+  kind             text NOT NULL CHECK (kind IN ('decide','send','label_sync','profile_fetch',
+                                                 'blocker_handoff')),
   queue            text NOT NULL,
   conversation_id  bigint REFERENCES conversations(id),
-  ref_id           bigint,                -- event id, outbound id, or label row id
+  ref_id           bigint,                -- event, outbound, label row, or blocker id
   idempotency_key  text NOT NULL UNIQUE,  -- e.g. 'decide:<event_id>', 'send:<outbound_id>'
   status           text NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending','claimed','done','cancelled','failed')),
@@ -1415,7 +1416,9 @@ If the Gateway later offers a usable usage API, a beat task can fill the same fi
 | `META_AUTH`, `META_PERMISSION` | Send or label result | Admin, after fixing the token or permission |
 | `RESTORED` | Restore procedure | Admin, after the reconciliation checklist |
 
-When any blocker opens, a `maintenance` task cancels queued outbound messages and hands off their conversations with the matching reason [BUD-05]. Intake, labels, review, and the dashboard keep working.
+When any blocker opens, a durable `blocker_handoff` job on the `maintenance` queue hands off every reply prepared before the blocker opened and not yet sent, with the matching reason, even if an admin resumes before the job runs [BUD-05]. Intake, labels, review, and the dashboard keep working.
+
+Decide and the send gate also stop, with `BUDGET_PAUSED`, while settled spend plus outstanding reservations is at or above the cap, including a cap of 0. This does not latch: it clears when reservations settle or are released [BUD-01, BUD-05].
 
 ---
 
@@ -1702,6 +1705,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S8 rules routing (v1.8) | Phase A writes no decision row for a superseded fragment, a human-owned turn, a turn before resume, or a language menu tap (the schema's `superseded` status is used by phase C only). A language menu tap is stored before the gates, so it never opens a handoff. `button_payloads.message_id` is the message that owns the button; decide reads the target from that message's current version. A tapped label never changes the remembered language; with no known language, its language is used for that reply only (reason `button`), because Meta shows Get Started in the user's Facebook language. Context-trigger windows count from the customer's message time, and a bot message sent after the customer wrote is not context. Numeric settings that are missing or not numbers fall back to their defaults. Until S12, a turn that needs the model hands off with `NO_MATCH`. |
 | S9 sending (v1.9) | The send handler goes from `queued` straight to `dispatching` in the authorization transaction (`authorized_at` is set; the separate `authorized` state is not used). The §12.4 table now retries throttle and temporary codes even with a 5xx status, treats code 10 with a subcode as a per-recipient failure (no global pause), retries no-connection errors like code 1200, and treats 200 without `message_id` as uncertain. Rate limits back off by time since the decision and use no attempt. The result transaction is separate from finishing the job. The sweep also hands off orphaned queued replies (§12.5). `button_payloads` is unchanged; `refresh_profiles` covers customers who wrote in the last 30 days. `GRAPH_BASE_URL` (default Graph) lets tests use the fake Meta. |
 | S10 labels and review (v1.10) | `message_versions.link_message` (migration 0003) marks the message whose send sets `LINK_SENT` and its milestone. `mark_sent` creates the review item and applies `LINK_SENT` in the transaction that records a send, for both the Send API response and the echo. Label sync: every write is guarded by sequence, a stale success forces a fresh sync (two jobs for one contact can overlap on two worker slots), per-contact errors end `failed` without an admin alert, transient errors back off up to 1 h using the row's own attempt count, and `reconcile_labels` runs every 60 s. The label setup tool unmaps labels gone from the Page, back-fills `HUMAN_NEEDED`, and requeues permission failures. Review handoff reads the verdict under the conversation lock. Settings `menu_labels` and `ice_breakers` feed the Messenger profile tool. The return-to-bot Meta routing check is still open (Verify in step 1, B3). |
+| S11 budget and blockers (v1.11) | Job kind `blocker_handoff` (migration 0004), keyed by blocker id, so the §15.6 handoff survives a Redis loss. It hands off replies whose decision is older than the blocker, also after a resume. `paused()` adds the BUD-05 check "spend plus reservations at or above the cap" to decide and the send gate, which §15.6 had left to blockers only. Shadow attempts never count against the live cap and never open live blockers; the evaluation key's own Gateway budget is their cap [BUD-07]. A missing or mismatched price row opens `LEDGER_DRIFT` (no conservative bound, BUD-04). A settlement that reaches the cap of a period that has ended does not latch `BUDGET`. Drift is reported when the Gateway total is more than max(0.50 USD, 10% of the Gateway total) outside the range from settled spend to settled spend plus the bounds of uncertain and released attempts. `MANUAL_PAUSE` and `BUDGET` resolve only with headroom, `NO_CAP` only with a cap above 0; setting a cap above 0 resolves `NO_CAP`. Opening and resolving blockers is audited. Admission also creates the month's period if beat has not yet. `cost_bound` takes the two token limits instead of the settings object. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses. Real token counts against the bound. Model ID and version string for Jev. |

@@ -374,20 +374,40 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 23. Stage S11: budget and blockers
+
+- **Asked (2026-11-10):** "lets start s11". No questions were needed. Defaults are listed below.
+- **Built (branch `stage/s11-budget-blockers`, tag `stage-11`):**
+  - `app/budget/blockers.py`: `open_blocker` (audited; queues a durable `blocker_handoff` job), `resolve_blocker` (`BUDGET` and `MANUAL_PAUSE` need headroom, `NO_CAP` needs a cap; raises `CannotResolve` with a message for the admin), `active_blockers`, and `paused()`, which decide and the send gate now use. The `blocker_handoff` handler hands off every reply prepared before the blocker opened, even after a resume. Migration `0004` adds the job kind.
+  - `app/budget/ledger.py`: `cost_bound`, `usage_cost`, `admit` (period row lock, blockers, cap), `settle` (confirmed, estimated, or uncertain; a Gateway budget rejection latches `BUDGET`; the call that reaches the cap latches it), `set_cap` (recorded in `cap_changes`; 0 opens `NO_CAP`; above 0 resolves it; at or below spend latches `BUDGET`).
+  - `app/budget/reconcile.py`: `record_gateway_total` (releases uncertain attempts marked as included, stores the total, opens `LEDGER_DRIFT` on drift, latches `BUDGET` at the cap).
+  - `app/budget/periods.py`: the current period (created when missing), `spent`, `headroom`, `full`, `at_cap`, and the `budget_period_rollover` beat task every 5 minutes.
+- **Tests:** 1,112 in total, 100% coverage of `app/`. T07 (20 concurrent admissions against a cap for 3 give exactly 3; cap below, equal, and above the bound; zero cap; cap lowered under spend latches; a full budget stops rule replies at decide and at the send gate), T08 (timeout keeps the reservation; a Gateway rejection pauses; state survives a restart; rollover keeps the blocker and late settlement keeps its period; reconciliation uses the higher total, never the sum), blocker handoffs, and resume rules. The flow test cleanup now restores budget periods and removes every audit and budget row a test adds, and gives tests a $1,000 cap.
+- **Code review:** 10 findings. Fixed 7: a shadow budget rejection or missing price paused live replies; a quick resume let replies prepared before the pause be sent; the BUD-05 rule "spend plus reservations at the cap stops every reply" was missing (design §15.6 had only blockers); released attempts caused false drift; an insert on every admission; a duplicate unsent-status list. Skipped 2: sharing `_hand_off_once` (it marks the reply `failed`, so it is a different step) and one shared audit helper for four modules (outside this stage). Docs: done at the gate.
+- **Decisions (defaults, not asked), recorded in design §24 (v1.11):** a durable job instead of a plain Celery task for the blocker handoff; shadow attempts use only the evaluation key's Gateway budget; a missing price opens `LEDGER_DRIFT`; a cap of 0 stops replies even without the `NO_CAP` row; the drift range allows for unknown costs; no `BUDGET` latch for a period that has ended.
+- **Notes for later stages:**
+  - S12: call `admit(session, decision_id, purpose)` in phase A (set `decision_id` once the decision exists) and commit before the call; set `dispatched_at`; `settle(session, attempt_id, outcome, cost_micro, tokens_in, tokens_out)` in phase C, then check `paused()`. Add a `model_prices` row for `AI_PRICE_VERSION` before any model call, or live admission opens `LEDGER_DRIFT`.
+  - S14: the Spend screen uses `set_cap`, `record_gateway_total` (with the uncertain attempts to release), pause through `open_blocker(session, "MANUAL_PAUSE", details, user_id)`, and resume through `resolve_blocker`, showing `CannotResolve` messages.
+  - S15: alert on any blocker (`blocker_active`) and on `budget_near_cap`.
+  - Even in `rules_only` mode, an admin must set a cap above 0 before replies go out.
+- **Files:** `app/budget/`, `app/routing/decide.py`, `app/sending/authorize.py`, `app/db/models/jobs.py`, `app/jobs/celery_app.py`, `migrations/versions/0004_blocker_handoff_job.py`, `tests/unit/test_budget.py`, `tests/integration/test_budget.py`, `tests/support/flow.py`, `tests/unit/test_jobs.py`, `Docs/technical-design.md` (v1.11), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.10 draft | `Docs/technical-design.md` |
+| Technical design | 1.11 draft | `Docs/technical-design.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S10 done (tags `stage-0` to `stage-10`) | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S11 done (tags `stage-0` to `stage-11`) | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S11: budget and blockers.** Claude starts with the plan's §0.2 prompt. S13 is also unblocked. B2 (message drafts) can start now; importing it needs S13's admin user.
+1. **S12: model selection** (needs S9 and S11, both done) or **S13: dashboard foundation** (needs S1). Claude starts with the plan's §0.2 prompt. B2 (message drafts) can start now; importing it needs S13's admin user.
 2. **B1 [HUMAN]: accounts and host setup.** Use a temporary Page for UAT (entry 13). Start App Review during UAT; it can take weeks.
-3. Then S12 onward in order. B3 (Meta feasibility) can start once B1 is done, since S9 is done. B2 (message drafts) after S6. B3 (Meta feasibility) once B1 and S9 are done.
+3. Then S14 onward in order. B3 (Meta feasibility) can start once B1 is done.

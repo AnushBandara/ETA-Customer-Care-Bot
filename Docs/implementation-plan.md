@@ -27,7 +27,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S8 | Rules routing | M | S5, S6, S7 | done |
 | S9 | Sending | L | S8 | done |
 | S10 | Label sync, review, return to bot | M | S9 | done |
-| S11 | Budget and blockers | M | S8 | todo |
+| S11 | Budget and blockers | M | S8 | done |
 | S12 | Model selection | M | S9, S11 | todo |
 | S13 | Dashboard foundation | M | S1 | todo |
 | S14 | Dashboard screens | L | S10, S11, S12, S13 | todo |
