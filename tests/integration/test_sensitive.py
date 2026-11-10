@@ -41,3 +41,19 @@ def test_load_terms_puts_sensitive_topics_first(extra_terms):
     assert [len(p) for p in humans] == sorted((len(p) for p in humans), reverse=True)
     assert match("zz pay zz help me now", terms) == "payment"
     assert match("zz help me now", terms) == HUMAN
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_the_money_switch(monkeypatch, on):
+    """MONEY_MENTIONS_TO_STAFF adds the plain money words (design §24, S17)."""
+    from app.config import get_settings
+    from app.routing.sensitive import MONEY
+
+    monkeypatch.setattr(get_settings(), "money_mentions_to_staff", on)
+    with transaction() as session:
+        session.execute(text("DELETE FROM sensitive_terms WHERE normalized_term IN "
+                             "('salli', 'සල්ලි', 'මුදල්', 'money', 'mudal')"))  # fmt: skip
+        terms = load_terms(session)
+        session.rollback()
+    for text_ in ("මේකෙන් සල්ලි හොයන්නේ කොහොමද?", "how to make money", "mudal hoyanne"):
+        assert match(normalize(text_), terms) == (MONEY if on else None), text_

@@ -1,15 +1,13 @@
-# Initial predefined messages (plan B2). DRAFT: needs the client's approval of every
-# translation, the download link, and the tone before import. Import disabled with
+# Initial predefined messages (plan B2). Working drafts: change any of them at any time in
+# the dashboard. The download link is a dummy (app.example.com) until the real one is set.
+# The Sinhala and Singlish wording is still to be checked by the owner.
+# Import (created disabled; enable them in the dashboard):
 #   python -m app.tools.messages import seed/messages.yaml --user <admin email>
-# then enable them one by one in the dashboard.
 #
 # Drawn from the Page's own most repeated replies (counts only, from local anonymized data).
 # Kept out on purpose (MSG-CAT-03 and the product-neutral rule): money, deposits, top-ups,
 # bank details, bonuses, and winnings. Those questions go to staff. A customer who picks
 # WhatsApp also goes to staff, who have the number.
-#
-# TODO before import: replace app.example.com with the real download address (in the
-# variants and in link_domains).
 
 link_domains:
   - app.example.com

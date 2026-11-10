@@ -265,3 +265,26 @@ def test_report_from_a_run(cases, tmp_path, capsys):
     assert "route rules" in page and "100.0%" in page and "plain please" not in page
     assert report.main(["999999999", "--out", str(tmp_path)]) == 1
     assert "No report: no run 999999999" in capsys.readouterr().err
+
+
+def test_page_wording_counts_as_the_earlier_message(tmp_path):
+    flow.make_catalog({**SPECS, "T_NEXT": {
+        "variants": {"si-Latn": {"text": "Next"}, "en": {"text": "Next"}},
+        "triggers": [{"phrase": "ow", "after_key": "T_PLAIN", "window_min": 60}],
+    }})  # fmt: skip
+    offer = "Hari! Oya gawa app eka DTHIYENAWADA?"
+    context = [{"from": "customer", "text": "mata app eka one", "media": []},
+               {"from": "page", "text": offer, "media": []}]  # fmt: skip
+    turns_file = tmp_path / "turns.jsonl"
+    turns_file.write_text(json.dumps(turn("t9", 1, "ow", context=context)) + "\n")
+    out = tmp_path / "labels.csv"
+    labels.main(["export", str(turns_file), str(out)])
+    labels.main(["import", str(turns_file), str(out)])
+    keys = tmp_path / "page_keys.yaml"
+    keys.write_text("T_PLAIN: ['gawa app eka dthiyenawada']\nT_OTHER: ['never']\n")
+    case = sql("SELECT id FROM eval.cases WHERE thread_id = 't9'").scalar()
+    limit = sql("SELECT count(*) FROM eval.cases WHERE id <= :i", i=case).scalar()
+    found = results(run_eval.run("rules", limit=limit, page_keys=keys))
+    assert found["t9"][2] == "T_NEXT"  # "ow" after the mapped Page reply
+    assert results(run_eval.run("rules", limit=limit, page_keys=None))["t9"][2] == "HANDOFF"
+    assert run_eval.load_page_keys(tmp_path / "missing.yaml") == {}

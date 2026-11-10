@@ -9,6 +9,11 @@ inside a transaction that is always rolled back, and `decide` runs on it in eval
 job, label, or send leaves the transaction, so live tables keep nothing: only `eval.runs`
 and `eval.results` are written. Model calls use AI_GATEWAY_KEY_EVAL, whose Gateway budget
 is separate from the live one (BUD-07); the cost comes from the Gateway's usage answer.
+
+In the export, staff typed the Page's replies, so nothing says which predefined message a
+reply was. `--page-keys` (default eval/page_keys.yaml) maps the Page's usual wording to a
+key: the last Page reply in a case's context that matches becomes the conversation's last
+message, so context triggers can fire as they would live.
 """
 
 import argparse
@@ -17,7 +22,9 @@ import sys
 import time
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
+import yaml
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -32,11 +39,24 @@ from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide
 from app.routing.language import detect, resolve
 
 ROUTES = tuple(EVALUATION_MODES)
+PAGE_KEYS = Path("eval/page_keys.yaml")
 PAGE = "eval"
 HANDOFF = "HANDOFF"
 
 
-def stage(session, case: EvalCase) -> Event:
+def load_page_keys(path: Path | None) -> dict[str, list[str]]:
+    if path is None or not path.exists():
+        return {}
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {key: [p.lower() for p in phrases] for key, phrases in doc.items()}
+
+
+def page_key(text: str, page_keys: dict[str, list[str]]) -> str | None:
+    lowered = text.lower()
+    return next((k for k, ps in page_keys.items() if any(p in lowered for p in ps)), None)
+
+
+def stage(session, case: EvalCase, page_keys: dict[str, list[str]] | None = None) -> Event:
     """The case as live rows: a conversation that remembers the language of its earlier
     customer turns, those turns, the Page's replies, and the turn to decide (now)."""
     conv = Conversation(page_id=PAGE, psid=f"case-{case.id}-{uuid.uuid4().hex[:8]}", revision=1)
@@ -54,11 +74,16 @@ def stage(session, case: EvalCase) -> Event:
         customer = earlier["from"] == "customer"
         media = earlier.get("media") or None
         kind = ("attachment" if media else "text") if customer else "echo_staff"
+        at = now - timedelta(seconds=count - i)
         session.add(Event(
             page_id=PAGE, source_key=str(uuid.uuid4()), conversation_id=conv.id, kind=kind,
-            direction="in" if customer else "out", meta_ts=now - timedelta(seconds=count - i),
+            direction="in" if customer else "out", meta_ts=at,
             text=earlier["text"] or None, attachment_types=media if customer else None,
         ))  # fmt: skip
+        key = None if customer else page_key(earlier["text"], page_keys or {})
+        message_id = session.scalar(select(Message.id).where(Message.key == key)) if key else None
+        if message_id is not None:
+            conv.last_bot_message_id, conv.last_bot_sent_at = message_id, at
     event = Event(
         page_id=PAGE, source_key=str(uuid.uuid4()), conversation_id=conv.id,
         kind="attachment" if case.attachment_types else "text", direction="in", meta_ts=now,
@@ -71,11 +96,11 @@ def stage(session, case: EvalCase) -> Event:
     return event
 
 
-def evaluate(case: EvalCase, route: str) -> dict:
+def evaluate(case: EvalCase, route: str, page_keys: dict[str, list[str]] | None = None) -> dict:
     """One case through the route. Nothing it does to live tables is kept."""
     with SessionLocal(bind=get_engine()) as session:
         try:
-            event = stage(session, case)
+            event = stage(session, case, page_keys)
             started = time.monotonic()
             outcome = decide(session, event.id, evaluation=route)
             cost = suitability = None
@@ -102,7 +127,7 @@ def evaluate(case: EvalCase, route: str) -> dict:
 
 
 def run(route: str, split: str | None = None, limit: int | None = None,
-        note: str | None = None) -> int:  # fmt: skip
+        note: str | None = None, page_keys: Path | None = None) -> int:  # fmt: skip
     """Evaluate the cases (by id) and return the run id."""
     if route not in ROUTES:
         raise ValueError(f"route must be one of {', '.join(ROUTES)}")
@@ -122,8 +147,9 @@ def run(route: str, split: str | None = None, limit: int | None = None,
         session.add(run_row)
         session.flush()
         run_id = run_row.id
+    keys = load_page_keys(page_keys)
     for case in cases:
-        values = evaluate(case, route)
+        values = evaluate(case, route, keys)
         with transaction() as session:
             session.add(EvalResult(run_id=run_id, case_id=case.id, **values))
     with transaction() as session:
@@ -138,11 +164,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split", choices=("tune", "heldout"))
     parser.add_argument("--limit", type=int)
     parser.add_argument("--note")
+    parser.add_argument("--page-keys", type=Path, default=PAGE_KEYS)
     args = parser.parse_args(argv)
     if args.model:
         os.environ["AI_MODEL"] = args.model
         get_settings.cache_clear()
-    run_id = run(args.route, args.split, args.limit, args.note)
+    run_id = run(args.route, args.split, args.limit, args.note, args.page_keys)
     print(f"Run {run_id} done. Report: python -m app.evaluation.report {run_id}")
     return 0
 

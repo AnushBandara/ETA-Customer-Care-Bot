@@ -1,4 +1,4 @@
-# Sensitive terms (plan B2.4). DRAFT: a fluent reviewer checks every term before import:
+# Sensitive terms (plan B2.4). Working draft; a fluent reviewer checks the Sinhala later.
 #   python -m app.tools.sensitive import seed/sensitive_terms.yaml --user <admin email>
 # The import replaces the whole list. A turn containing any term, as whole words after
 # normalization, goes silently to staff: topic "human" as HUMAN_REQUESTED, every other
@@ -8,7 +8,8 @@
 # gone. It matched 3,145 of 7,745 customer text turns in the export, including the ad's
 # opening question, so every new customer would have gone to staff. Money now counts when
 # it is put in or taken out ("salli danna", "සල්ලි ගන්න"), which the export shows is how
-# customers write it.
+# customers write it. To send every mention of money to staff instead, set
+# MONEY_MENTIONS_TO_STAFF=true in .env.
 
 topics:
   human:

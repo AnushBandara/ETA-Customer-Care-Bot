@@ -2,6 +2,10 @@
 
 Terms are stored normalized (design §9.2). The caller loads them once per task with
 load_terms() and passes them to match() for each text.
+
+MONEY_MENTIONS_TO_STAFF=true adds the plain words for money, so any message that mentions
+money goes to staff. It is off by default: the ad's opening question mentions money, so
+with it on, every new customer goes to staff (design §24, S17).
 """
 
 from collections.abc import Iterable
@@ -10,8 +14,13 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.models.messages import SensitiveTerm
+from app.routing.normalize import normalize
 
+# Any mention of money, when MONEY_MENTIONS_TO_STAFF is on.
+MONEY = "payment"
+MONEY_WORDS = ("salli", "mudal", "money", "සල්ලි", "මුදල්")
 HUMAN = "human"  # explicit requests for a person: HUMAN_REQUESTED, not SENSITIVE_TOPIC
 
 
@@ -31,7 +40,10 @@ def load_terms(session: Session) -> tuple[Term, ...]:
             SensitiveTerm.normalized_term,
         )
     ).all()
-    return tuple(Term(*row) for row in rows)
+    terms = tuple(Term(*row) for row in rows)
+    if get_settings().money_mentions_to_staff:
+        terms += tuple(Term(normalize(word), MONEY) for word in MONEY_WORDS)
+    return terms
 
 
 def match(normalized: str, terms: Iterable[Term]) -> str | None:

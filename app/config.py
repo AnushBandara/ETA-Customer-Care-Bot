@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     lan_ip: str = ""
     dashboard_host: str = ""
     tz_display: str = "Asia/Colombo"
+    # Any message that mentions money goes to staff. Off: only money in or out does.
+    money_mentions_to_staff: bool = False
 
     @field_validator("ignored_echo_app_ids", mode="before")
     @classmethod
