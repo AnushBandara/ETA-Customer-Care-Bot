@@ -181,7 +181,9 @@ def delete_domain(request: Request, staff: Admin, domain: Annotated[str, Form()]
             .join(Message, Message.current_version_id == MessageVersion.id)
             .where(Message.status != "archived")
         ).all()
-        for host in {(urlsplit(link).hostname or "").lower() for link in links}:
+        # A link may be written without a scheme (www.example.com), as the client writes them.
+        hosts = {urlsplit(link if "://" in link else f"https://{link}").hostname for link in links}
+        for host in {(h or "").lower() for h in hosts}:
             if covered(host, {value}) and not covered(host, remaining):
                 raise SettingsError(f"A message still links to {host}. Change it first.")
         removed = session.execute(

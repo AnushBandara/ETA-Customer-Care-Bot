@@ -619,6 +619,10 @@ def test_review_fixes(monkeypatch):
     assert gone == 0  # app.example.com still covers the link
     refused = post(admin, "/settings/domains/delete", domain="app.example.com")
     assert refused.status_code == 400 and "app.example.com" in refused.text
+    sql("UPDATE message_versions SET links = ARRAY['www.app.example.com/x'] WHERE id = "
+        "(SELECT current_version_id FROM messages WHERE key = 'DEMO_LINK')")  # fmt: skip
+    bare = post(admin, "/settings/domains/delete", domain="app.example.com")
+    assert bare.status_code == 400 and "www.app.example.com" in bare.text  # written without https
     before = sql("SELECT count(*) FROM audit_log WHERE action = 'domain_delete'").scalar()
     post(admin, "/settings/domains/delete", domain="never.example")
     assert sql("SELECT count(*) FROM audit_log WHERE action = 'domain_delete'").scalar() == before

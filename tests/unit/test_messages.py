@@ -237,7 +237,15 @@ def test_empty_no_name_without_placeholder():
 
 
 @pytest.mark.parametrize(
-    "url", ["https://example.com", "https://EXAMPLE.com/x", "https://a.b.example.com/p?q=1"]
+    "url",
+    [
+        "https://example.com",
+        "https://EXAMPLE.com/x",
+        "https://a.b.example.com/p?q=1",
+        "www.example.com",  # written without a scheme, as in the client's templates
+        "Example.COM.",
+        "example.com/download",
+    ],
 )
 def test_allowed_links(url):
     assert errors(valid(variants={"en": {"text": f"go {url} now"}}, buttons=[])) == []
@@ -251,10 +259,9 @@ def test_allowed_links(url):
         ("https://example.com.evil.net", "not in the allowed list"),
         ("https://badexample.com", "not in the allowed list"),
         ("https://evil.net/?r=example.com", "not in the allowed list"),
-        ("www.example.com", "write links in full"),
-        ("bit.ly/abc", "write links in full"),
-        ("evil.com/login", "write links in full"),
-        ("Example.COM.", "write links in full"),
+        ("bit.ly/abc", "domain bit.ly is not in the allowed list"),
+        ("evil.com/login", "domain evil.com is not in the allowed list"),
+        ("www.example.com.evil.net", "not in the allowed list"),
     ],
 )
 def test_bad_links(url, message):

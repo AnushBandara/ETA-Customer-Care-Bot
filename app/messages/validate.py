@@ -25,7 +25,7 @@ PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 URL_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s<>\"']+", re.IGNORECASE)
 URL_END = ".,;:!?)]}'\""  # sentence punctuation after a link is not part of it
 # A host without a scheme, such as bit.ly/x or www.example.com. Messenger turns these into
-# links too, so they must be written in full. Emails are not matched.
+# links too, so their domain must be allowed like any link's. Emails are not matched.
 BARE_HOST_RE = re.compile(
     r"(?<![\w@.-])(?:[a-z0-9-]+\.)+[a-z]{2,}\b(?![@\w-]|\.\w)\S*", re.IGNORECASE
 )
@@ -78,12 +78,21 @@ def texts(data: Mapping) -> list[str]:
 
 
 def links(data: Mapping) -> list[str]:
-    """The URLs in the version's texts, in order, without duplicates."""
-    return list(dict.fromkeys(url for t in texts(data) for url in _urls(t)))
+    """The links in the version's texts, in order, without duplicates; a host written
+    without a scheme is kept as written."""
+    return list(dict.fromkeys(url for t in texts(data) for url in _urls(t) + _bare(t)))
 
 
 def _urls(text: str) -> list[str]:
     return [url.rstrip(URL_END) for url in URL_RE.findall(text)]
+
+
+def _bare(text: str) -> list[str]:
+    return [bare.rstrip(URL_END) for bare in BARE_HOST_RE.findall(URL_RE.sub(" ", text))]
+
+
+def _allowed(host: str, domains: frozenset[str]) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 def _variants(variants: Any, errors: list[str]) -> list[str]:
@@ -141,12 +150,12 @@ def _links(all_texts: list[str], domains: frozenset[str], errors: list[str]) -> 
             host = (parts.hostname or "").lower()
             if parts.scheme.lower() != "https":
                 errors.append(f"link {url}: must start with https://")
-            elif not any(host == d or host.endswith("." + d) for d in domains):
+            elif not _allowed(host, domains):
                 errors.append(f"link {url}: domain {host or '?'} is not in the allowed list")
-        for bare in BARE_HOST_RE.findall(URL_RE.sub(" ", text)):
-            errors.append(
-                f"link {bare.rstrip(URL_END)}: write links in full, starting with https://"
-            )
+        for bare in _bare(text):  # as the client writes them, e.g. www.example.com
+            host = (urlsplit(f"https://{bare}").hostname or "").lower()
+            if not _allowed(host, domains):
+                errors.append(f"link {bare}: domain {host or '?'} is not in the allowed list")
 
 
 def _buttons(buttons: Any, languages: list[str], key: str, catalog: Catalog, errors: list[str]):
