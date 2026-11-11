@@ -626,21 +626,39 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 37. Stage S19: end to end on the test Page
+
+- **Asked (2026-11-11):** "start s19".
+- **Setup:** the B3 setup (quick tunnel, rules only, $5 cap) with the client's 16 messages enabled. The tester used their own Facebook account; Claude watched each event, decision, and send in the database.
+- **Scripted session, all passed:**
+  - Part 1: opener → buttons (WhatsApp number; Messenger → link offer) → `hari` → link → "Register wenna therenne na" → video → "Video balanna ba ne" → browser tip → "Hari register una" → Deposit karanna → Bank details → "how to withdraw" (English reply) → bonus → where's the code box. Every reply was the right message in the client's exact text, 3–4 s after the customer sent.
+  - Part 2: a money problem ("salli damma thama watune na ne"), an image, and "admin ekka katha karanna" each handed off silently with the right reason; messages during a handoff got no reply; a staff reply in Business Suite added `STAFF_TAKEOVER`; return to bot worked; the `LINK_SENT` label synced.
+  - Part 3: 20 review verdicts; a disabled message handed off as `NO_MATCH`; Pause all automation handed off as `MANUAL_PAUSE`; Resume worked.
+  - Alerts: with `worker-fast` stopped, `worker_down` reached Telegram 2 min 43 s later and its all-clear after the restart; the pause and other alerts arrived too. A manual backup (`eta-…-manual.dump.age`, encrypted to the B1 key) cleared `backup_failed`.
+- **Found and fixed:**
+  1. The tester pressed Resolve (bot stays paused) instead of Return to bot, and the chat could then never go back to the bot: no screen offered it. Now the conversation page and a new **Paused chats** list on the queue have Return to bot (`return_paused`, audited). Unit and integration tests.
+  2. Paused chats were invisible to staff (same fix).
+  3. "Kohomada diposit karanne" and similar phrasings missed their trigger; the phrasings the tester typed were added. More will come from the pilot; the model handles the rest later.
+- **Not shown yet:** the persistent menu on the tester's phone (the API confirms it; `futurework.md`).
+- **Files:** `app/handoff/handoff.py`, `app/dashboard/conversations.py`, `app/dashboard/queue.py`, `app/dashboard/templates/{conversation,queue}.html`, `seed/messages.yaml`, `tests/integration/{test_handoff,test_screens}.py`, `Docs/technical-design.md` (v1.24), `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.23 draft | `Docs/technical-design.md` |
+| Technical design | 1.24 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
-| Application code | S0 to S18 done (tags `stage-0` to `stage-18`), B2 working drafts | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S19 done (tags `stage-0` to `stage-19`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S19: end to end on the test Page.** The scripted session of the plan, on the same setup as B3 (quick tunnel, rules only). Before it: confirm the persistent menu shows on a phone.
-2. **B1 [HUMAN], still open:** business verification on the client's portfolio (B1.4), then App Review after S19; a domain and the host computer (by S20); Vercel keys (by S21).
-3. Later, for you: check the Sinhala and Singlish wording, and a fluent review of `eval/data/labels.csv`.
+1. **S20: production install and rules-only pilot on the real ETA Page.** Needs, from you: Meta business verification on the client's portfolio, then App Review (record the screencast on the test Page); a domain on Cloudflare; the host computer (design §3.5). Claude then installs, connects the real Page, and starts the rules-only pilot.
+2. **S21: model verification** needs the Vercel keys (B1.7).
+3. Later, for you: check the persistent menu shows on a phone; the Sinhala and Singlish wording; a fluent review of `eval/data/labels.csv`.

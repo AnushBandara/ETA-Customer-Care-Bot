@@ -38,7 +38,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B1 | **[HUMAN]** Accounts and host setup | | none | todo |
 | B2 | Initial message drafts | S | S6 | done (working drafts; Sinhala check and real link later) |
 | B3 | Meta feasibility on a test Page | M | B1, S9 | done (`Docs/meta-feasibility.md`; ad referral and live error codes in S20) |
-| S19 | End-to-end on the test Page | M | S18, B3 | todo |
+| S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S20 | Production install and rules-only pilot | M | S19 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | todo |
 | S22 | Shadow mode | S | S21 | todo |

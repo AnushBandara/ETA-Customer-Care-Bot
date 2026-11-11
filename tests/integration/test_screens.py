@@ -236,6 +236,26 @@ def test_record_a_milestone_and_refresh_the_name():
     assert post(c, "/conversations/999999999/refresh-name").status_code == 404
 
 
+def test_return_a_paused_chat_to_the_bot():
+    """S19: after "Resolve" (bot paused) the chat page offers Return to bot (HND-02)."""
+    c = signed_in("rep")
+    conv = demo_conv("demo-4")
+    post(c, f"/handoffs/{handoff_of('demo-4')}/resolve")
+    assert sql("SELECT ownership FROM conversations WHERE id = :c", c=conv).scalar() == "human"
+    assert f"/conversations/{conv}/return" in c.get(f"/conversations/{conv}").text
+    queue = c.get("/queue").text
+    assert "Paused chats" in queue and f"/conversations/{conv}/return" in queue
+    back_to_queue = post(c, f"/conversations/{conv}/return", next="/queue")
+    assert back_to_queue.status_code == 303 and back_to_queue.headers["location"] == "/queue"
+    sql("UPDATE conversations SET ownership = 'human' WHERE id = :c", c=conv)
+    assert post(c, f"/conversations/{conv}/return").status_code == 303
+    row = sql("SELECT ownership, bot_resume_after FROM conversations WHERE id = :c", c=conv).one()
+    assert row.ownership == "bot" and row.bot_resume_after is not None
+    assert f"/conversations/{conv}/return" not in c.get(f"/conversations/{conv}").text
+    assert post(c, f"/conversations/{conv}/return").status_code == 409  # the bot owns it
+    assert post(c, "/conversations/999999999/return").status_code == 404
+
+
 # --- Reviews -------------------------------------------------------------------------------
 
 

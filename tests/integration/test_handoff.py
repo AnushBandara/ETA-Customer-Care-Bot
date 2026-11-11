@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.db.models.conversations import Conversation
 from app.db.session import get_engine, transaction
-from app.handoff.handoff import open_handoff, resolve_handoff
+from app.handoff.handoff import open_handoff, resolve_handoff, return_paused
 from app.handoff.labels import set_label
 from app.jobs import tasks
 from app.jobs.claims import create_job
@@ -29,6 +29,11 @@ def clean():
         "DELETE FROM audit_log WHERE target_type = 'handoff' AND target_id IN "
         "(SELECT h.id::text FROM handoffs h JOIN conversations c ON c.id = h.conversation_id "
         "WHERE c.page_id = :p)",
+        p=PAGE,
+    )
+    sql(
+        "DELETE FROM audit_log WHERE action = 'conversation_return' AND target_id IN "
+        "(SELECT id::text FROM conversations WHERE page_id = :p)",
         p=PAGE,
     )
     for table in ("jobs", "contact_labels", "handoffs", "outbound_messages", "decisions", "events"):
@@ -372,6 +377,23 @@ def test_resolve_twice_or_unknown_does_nothing(conv, mapped, staff):
     assert not resolve(-1, staff, return_to_bot=True)
     assert conversation(conv).ownership == "human"
     assert label(conv).desired_seq == 2
+
+
+def test_return_paused_gives_a_resolved_chat_back(conv, mapped, staff):
+    handoff_id = open_(conv, "NO_MATCH")
+    with transaction() as session:
+        assert not return_paused(session, conv, staff)  # a case is open: use its actions
+    resolve(handoff_id, staff, return_to_bot=False)
+    with transaction() as session:
+        assert return_paused(session, conv, staff)
+    row = conversation(conv)
+    assert (row.ownership, row.pending_attachment) == ("bot", False)
+    assert row.bot_resume_after is not None
+    with transaction() as session:
+        assert not return_paused(session, conv, staff)  # already the bot's
+    audit = sql("SELECT actor_id FROM audit_log WHERE action = 'conversation_return' "
+                "AND target_id = :c", c=str(conv)).all()  # fmt: skip
+    assert [a.actor_id for a in audit] == [staff]
 
 
 def test_open_after_resolve_starts_a_new_handoff(conv, mapped, staff):

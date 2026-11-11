@@ -127,6 +127,31 @@ def resolve_handoff(session: Session, handoff_id: int, user_id: int, return_to_b
     return True
 
 
+def return_paused(session: Session, conversation_id: int, user_id: int) -> bool:
+    """Give the bot a staff-owned conversation that has no open handoff, as after "Resolve,
+    keep bot paused" (HND-02). Like Return to bot: only messages after now get replies.
+    Returns False if the bot already owns it or a handoff is open (use its actions)."""
+    conversation_lock(session, conversation_id, wait=True)
+    if session.scalar(
+        select(Handoff.id).where(
+            Handoff.conversation_id == conversation_id, Handoff.status == "open"
+        )
+    ):
+        return False
+    returned = session.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.ownership == "human")
+        .values(ownership="bot", bot_resume_after=func.now(), pending_attachment=False)
+        .returning(Conversation.id)
+        .execution_options(synchronize_session=False)
+    )
+    if returned is None:
+        return False
+    session.add(AuditLog(actor_id=user_id, action="conversation_return", target_type="conversation",
+                         target_id=str(conversation_id), details={}))  # fmt: skip
+    return True
+
+
 def _audit(session: Session, actor_id: int | None, action: str, handoff_id: int, details) -> None:
     session.add(
         AuditLog(
