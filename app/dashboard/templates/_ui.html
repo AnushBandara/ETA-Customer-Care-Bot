@@ -1,0 +1,84 @@
+{#- Shared page pieces. Import with context, so they can read `staff`:
+      {% from "_ui.html" import chip, csrf with context %}
+    Everything is autoescaped, so customer text and names stay plain text (design §16.1). -#}
+
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" focusable="false"><use href="{{ asset('icons.svg') }}#{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+{%- endmacro %}
+
+{% macro chip(text, kind="") -%}
+<span class="chip{% if kind %} chip-{{ kind }}{% endif %}">{{ text }}</span>
+{%- endmacro %}
+
+{#- Who owns a chat: the bot (green) or staff (amber). -#}
+{% macro owner(ownership) -%}
+{{ chip("Staff", "warn") if ownership == "human" else chip("Bot", "ok") }}
+{%- endmacro %}
+
+{#- A message's state: enabled is green, the others are quiet. -#}
+{% macro message_status(status) -%}
+{{ chip(status, "ok" if status == "enabled" else "") }}
+{%- endmacro %}
+
+{% macro avatar(name, extra="") -%}
+<span class="avatar{% if extra %} {{ extra }}{% endif %}" aria-hidden="true">{{ ((name or "?")[:1])|upper }}</span>
+{%- endmacro %}
+
+{#- A page title with an optional line under it. Anything between {% call %} and
+    {% endcall %} goes to the right of the title, for page-level buttons. -#}
+{% macro page_head(title, lede="") -%}
+<header class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if lede %}<p class="lede">{{ lede }}</p>{% endif %}
+  </div>
+  {% if caller %}<div class="page-actions">{{ caller() }}</div>{% endif %}
+</header>
+{%- endmacro %}
+
+{#- kind: bad, warn, ok, or info. -#}
+{% macro alert(kind="bad", role="alert") -%}
+<div class="alert alert-{{ kind }}" role="{{ role }}">
+  {{ icon("alert" if kind in ("bad", "warn") else ("check" if kind == "ok" else "info")) }}
+  <div class="alert-body">{{ caller() }}</div>
+</div>
+{%- endmacro %}
+
+{#- A number with its label. kind colours the number: ok, warn, or bad. Anything between
+    {% call %} and {% endcall %} goes under it, for example a progress bar. -#}
+{% macro stat(label, value, sub="", kind="") -%}
+<div class="stat{% if kind %} stat-{{ kind }}{% endif %}">
+  <span class="stat-label">{{ label }}</span>
+  <b class="stat-value">{{ value }}</b>
+  {% if sub %}<span class="stat-sub">{{ sub }}</span>{% endif %}
+  {% if caller %}{{ caller() }}{% endif %}
+</div>
+{%- endmacro %}
+
+{#- A percentage bar: a native <progress>, so no inline style is needed. -#}
+{% macro meter(value, maximum=1, label="") -%}
+<progress class="meter" max="{{ maximum }}" value="{{ value if value is not none else 0 }}"{% if label %} aria-label="{{ label }}"{% endif %}></progress>
+{%- endmacro %}
+
+{% macro empty(text, hint="", symbol="inbox") -%}
+<div class="empty">
+  {{ icon(symbol) }}
+  <p class="empty-title">{{ text }}</p>
+  {% if hint %}<p class="muted">{{ hint }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{#- The header's live parts. `oob` makes the poll's answer replace the same parts on the
+    page in place (htmx out-of-band swap). Empty when the count is 0, and the CSS hides an
+    empty badge. -#}
+{% macro badge(id, n, what, kind="", oob=False) -%}
+<span id="{{ id }}" class="badge{% if kind %} badge-{{ kind }}{% endif %}"{% if oob %} hx-swap-oob="true"{% endif %}>{% if n %}{{ n if n < 100 else "99+" }}<span class="sr"> {{ what }}</span>{% endif %}</span>
+{%- endmacro %}
+
+{% macro pill(live, oob=False) -%}
+<a id="automation-pill" href="/spend" class="pill {{ 'pill-ok' if live.running else 'pill-bad' }}" title="{{ live.state }}"{% if oob %} hx-swap-oob="true"{% endif %}><span class="dot" aria-hidden="true"></span>{{ "Automation on" if live.running else "Automation stopped" }}</a>
+{%- endmacro %}

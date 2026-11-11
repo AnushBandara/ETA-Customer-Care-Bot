@@ -1,0 +1,6 @@
+{#- Answer to the header's poll (live.py): the open-case count, the review count, and the
+    automation pill, each swapped into its place on the page by id. -#}
+{% from "_ui.html" import badge, pill with context %}
+{{ badge("nav-queue-count", live.cases, "open cases", "alert", true) }}
+{{ badge("nav-reviews-count", live.reviews, "waiting for review", "", true) }}
+{{ pill(live, true) }}

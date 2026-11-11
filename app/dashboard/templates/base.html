@@ -1,35 +1,66 @@
+{%- from "_ui.html" import icon, badge, pill, avatar with context -%}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   {# No inline styles or eval, so the CSP needs no unsafe-inline (design §3.4). #}
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
   <title>{% block title %}ETA Support{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/{{ htmx }}" defer></script>
+  <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
+  <script src="{{ asset('theme.js') }}"></script>
+  <script src="{{ asset(htmx) }}" defer></script>
 </head>
 <body{% if staff %} hx-headers='{{ {"X-CSRF-Token": staff.csrf_token} | tojson }}'{% endif %}>
+  <a class="skip" href="#main">Skip to the content</a>
   {% if staff %}
+  {% set path = request.url.path %}
+  {% set status = live() %}
+  {% set tabs = [("/", "Overview", "grid"), ("/queue", "Queue", "inbox"), ("/conversations", "Conversations", "chat"),
+                 ("/reviews", "Reviews", "check-circle"), ("/messages", "Messages", "file-text"), ("/spend", "Spend", "dollar")] %}
+  {% if staff.role == "admin" %}{% set tabs = tabs + [("/settings", "Settings", "sliders"), ("/users", "Users", "users")] %}{% endif %}
   <header class="bar">
-    <nav aria-label="Main">
-      <a href="/">Overview</a>
-      <a href="/queue">Queue</a>
-      <a href="/conversations">Conversations</a>
-      <a href="/reviews">Reviews</a>
-      <a href="/messages">Messages</a>
-      <a href="/spend">Spend</a>
-      {% if staff.role == "admin" %}<a href="/settings">Settings</a>
-      <a href="/users">Users</a>{% endif %}
-    </nav>
-    <form method="post" action="/logout" class="who">
-      <span>{{ staff.name }} ({{ staff.role }})</span>
-      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-      <button type="submit">Sign out</button>
-    </form>
+    <div class="bar-inner">
+      <a class="brand" href="/"><span class="brand-mark">{{ icon("chat") }}</span><span class="brand-name">ETA Support</span></a>
+      <nav class="main" aria-label="Main">
+        {% for href, label, symbol in tabs %}
+        <a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href ~ "/")) %} aria-current="page"{% endif %}>
+          {{ icon(symbol) }}<span>{{ label }}</span>
+          {%- if href == "/queue" %} {{ badge("nav-queue-count", status.cases, "open cases", "alert") }}{% endif %}
+          {%- if href == "/reviews" %} {{ badge("nav-reviews-count", status.reviews, "waiting for review") }}{% endif %}
+        </a>
+        {% endfor %}
+      </nav>
+      <div class="bar-end">
+        {{ pill(status) }}
+        <details class="menu">
+          <summary aria-label="Account menu">{{ avatar(staff.name) }}<span class="who-name">{{ staff.name }}</span>{{ icon("chevron-down") }}</summary>
+          <div class="menu-panel">
+            <div class="menu-head">
+              <strong>{{ staff.name }}</strong>
+              <span class="muted">{{ staff.email }}</span>
+              <span class="chip">{{ staff.role }}</span>
+            </div>
+            <button type="button" id="theme-toggle" class="menu-item" aria-pressed="false" title="Switch theme">
+              <span class="theme-moon">{{ icon("moon") }}<span>Dark theme</span></span>
+              <span class="theme-sun">{{ icon("sun") }}<span>Light theme</span></span>
+            </button>
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+              <button type="submit" class="menu-item">{{ icon("log-out") }}<span>Sign out</span></button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </div>
+    {# The header's live numbers and the automation light, asked for again every 20 s. The
+       answer swaps them in place by id and does not extend the session (live.py). #}
+    <span hidden hx-get="/live" hx-trigger="every 20s" hx-swap="none"></span>
   </header>
   {% endif %}
-  <main>
+  <main id="main" tabindex="-1" class="{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}
   </main>
 </body>

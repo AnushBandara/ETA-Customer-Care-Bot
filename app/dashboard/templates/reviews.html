@@ -1,10 +1,10 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, chip, empty with context %}
 {% block title %}Reviews · ETA Support{% endblock %}
 {% block content %}
 {% set labels = {"correct": "Correct", "wrong_message": "Wrong message", "wrong_language": "Wrong language", "should_handoff": "Should have handed off", "name_problem": "Name problem"} %}
+{{ page_head("Review queue", (open_count ~ " waiting for review" ~ (", the oldest for " ~ (oldest|age) if oldest else "") ~ ".")) }}
 <section class="card">
-  <h1>Review queue</h1>
-  <p><strong>{{ open_count }}</strong> waiting for review{% if oldest %}, the oldest for {{ oldest|age }}{% endif %}.</p>
   <form method="get" action="/reviews" class="filters">
     <label>Show
       <select name="status">
@@ -37,35 +37,43 @@
 </section>
 
 {% for row in items %}{% set item = row.item %}{% set out = row.out %}
-<section class="card">
-  <h2>{{ row.key }}{% if row.version %} v{{ row.version }}{% endif %} · <a href="/conversations/{{ out.conversation_id }}">C{{ out.conversation_id }}</a></h2>
-  <dl class="facts">
-    <dt>Earlier</dt><dd>{% for text in row.context %}<div class="text muted">{{ text }}</div>{% else %}—{% endfor %}</dd>
-    <dt>Customer</dt><dd class="text">{{ row.event.text if row.event.text is not none else "(" ~ row.event.kind ~ ")" }}</dd>
-    <dt>Reply</dt><dd class="text">{{ out.rendered_text or "" }}</dd>
-    <dt>Language</dt><dd>{{ out.language }}</dd>
-    <dt>Name used</dt><dd>{{ "Yes" if out.used_name else "No" }}</dd>
-    <dt>Path</dt><dd>{{ "button" if row.decision.path == "payload" else row.decision.path }}{% if row.decision.suitability %} (suitability {{ row.decision.suitability }}){% endif %}</dd>
-    <dt>Sent</dt><dd>{{ out.accepted_at|local }}</dd>
-    {% if item.verdict %}<dt>Verdict</dt><dd>{{ labels[item.verdict] }}{% if item.note %}: {{ item.note }}{% endif %}</dd>{% endif %}
-  </dl>
-  <form method="post" action="/reviews/{{ item.id }}/verdict" class="filters spaced">
+<article class="card">
+  <div class="card-head">
+    <h2>{{ row.key }}{% if row.version %} v{{ row.version }}{% endif %} · <a href="/conversations/{{ out.conversation_id }}">C{{ out.conversation_id }}</a></h2>
+    <div>
+      {{ chip("button" if row.decision.path == "payload" else row.decision.path, "info") }}
+      {{ chip(out.language) }}
+      {% if out.used_name %}{{ chip("name used") }}{% endif %}
+      {% if row.decision.suitability %}{{ chip("suitability " ~ row.decision.suitability, "" if row.decision.suitability == "high" else "warn") }}{% endif %}
+    </div>
+  </div>
+  <div class="thread">
+    {% for text in row.context %}<div class="note text">{{ text }}</div>{% endfor %}
+    <div class="msg msg-customer"><span class="msg-meta">Customer</span><span class="text">{{ row.event.text if row.event.text is not none else "(" ~ row.event.kind ~ ")" }}</span></div>
+    <div class="msg msg-bot"><span class="msg-meta">Reply</span><span class="text">{{ out.rendered_text or "" }}</span><time class="msg-time">Sent {{ out.accepted_at|local }}</time></div>
+  </div>
+  {% if item.verdict %}
+  <p class="spaced"><strong>Verdict:</strong> {{ chip(labels[item.verdict], "ok" if item.verdict == "correct" else "bad") }}{% if item.note %} <span class="muted">{{ item.note }}</span>{% endif %}</p>
+  {% endif %}
+  <form method="post" action="/reviews/{{ item.id }}/verdict" class="spaced">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <input type="hidden" name="next" value="/reviews?{{ query }}">
     <label>Note <input name="note" maxlength="1000" value="{{ item.note or "" }}"></label>
-    {% for v in verdicts %}
-    <button type="submit" name="verdict" value="{{ v }}">{{ labels[v] }}</button>
-    {% endfor %}
+    <div class="verdict-buttons">
+      {% for v in verdicts %}
+      <button type="submit" name="verdict" value="{{ v }}" class="{{ 'good' if v == 'correct' else 'secondary' }}">{{ labels[v] }}</button>
+      {% endfor %}
+    </div>
   </form>
   {% if item.verdict and item.verdict != "correct" %}
-  <form method="post" action="/reviews/{{ item.id }}/handoff" class="inline">
+  <form method="post" action="/reviews/{{ item.id }}/handoff" class="inline spaced">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <input type="hidden" name="next" value="/reviews?{{ query }}">
-    <button type="submit">Hand this conversation to staff</button>
+    <button type="submit" class="danger-outline small">Hand this conversation to staff</button>
   </form>
   {% endif %}
-</section>
+</article>
 {% else %}
-<section class="card"><p>Nothing here.</p></section>
+<section class="card">{{ empty("Nothing here", "No replies match these filters.", "check-circle") }}</section>
 {% endfor %}
 {% endblock %}

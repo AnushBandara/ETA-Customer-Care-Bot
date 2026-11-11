@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head with context %}
 {% block title %}New message · ETA Support{% endblock %}
 {% block content %}
+{{ page_head("Add a message", "Create it here, then write the wording on the next page. It starts disabled.") }}
 <section class="card narrow">
-  <h1>Add a message</h1>
   {% include "message_errors.html" %}
   <form method="post" action="/messages">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">

@@ -669,12 +669,26 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 39. Dashboard look and header (chore/dashboard-ui)
+
+- **Asked (2026-11-12):** "I want to improve the UI of the dashboard. Think hard and do it. Try to optimize as possible. If you have any questions please ask me." No design questions were needed: no route, form field, role, or word the tests rely on changed.
+- **Changed:**
+  - **Look:** a new stylesheet with light and dark themes (the computer's setting by default; a switch in the account menu, kept in the browser), icons, status chips, stat tiles with bars, and a layout for phones (the queue and conversation lists become cards).
+  - **Header on every page:** tabs with the current one marked, the count of open cases and of reviews waiting, and an automation light (on, or stopped with the reason). Renewed every 20 s by the new `GET /live`. The poll checks the session without extending it (`require(slide=False)`), so an abandoned tab still times out.
+  - **Screens:** the conversation is a chat (customer left, bot and staff right, decisions as small notes); the queue colours long waits and a closing reply window; risky buttons (pause, delete, archive) look different from safe ones; Reviews shows each reply as a chat with the right verdict in green; Settings has a quick-jump bar and a scrollable terms list; the message editor shows the three languages side by side with a Save bar that stays in view.
+  - **Speed:** static files are named by a hash of their content and kept for a year, so there is no check on every page, and an upgrade never shows the old look.
+- **Checked in a browser** (a private preview with its own database and made-up data, not the demo): light and dark, desktop and phone width, found and fixed a sideways overflow caused by the hidden screen-reader text in the badges.
+- **Tests:** new ones for the live poll (counts, the light, no session extension, an expired session), the marked tab and skip link, the cache headers, and that every asset and icon a template names exists. All 170 dashboard tests pass.
+- **Files:** `app/dashboard/{live,auth,templating,main}.py`, `app/dashboard/static/{app.css,theme.js,icons.svg,favicon.svg}`, every template in `app/dashboard/templates/` (new `_ui.html`, `live.html`), `tests/unit/test_dashboard.py`, `tests/integration/{test_dashboard,test_screens}.py`, `Docs/technical-design.md` (v1.26), `Docs/runbook.md`, `backlog.md`, `CLAUDE.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.25 draft | `Docs/technical-design.md` |
+| Technical design | 1.26 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |

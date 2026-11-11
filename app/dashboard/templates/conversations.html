@@ -1,27 +1,30 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, owner, chip, empty with context %}
 {% block title %}Conversations · ETA Support{% endblock %}
 {% block content %}
+{{ page_head("Conversations", "The most recent first. Search by reference or first name.") }}
 <section class="card">
-  <h1>Conversations</h1>
   <form method="get" action="/conversations" class="filters">
     <label>Reference or name <input name="q" value="{{ q }}" placeholder="C123 or a first name"></label>
     <button type="submit">Search</button>
   </form>
-  <table>
-    <thead><tr><th>Ref</th><th>Name</th><th>Language</th><th>Owner</th><th>Last message</th></tr></thead>
-    <tbody>
-      {% for c in conversations %}
-      <tr>
-        <td><a href="/conversations/{{ c.id }}">C{{ c.id }}</a></td>
-        <td>{{ c.first_name or "Unknown name" }}</td>
-        <td>{{ c.language or "—" }}</td>
-        <td>{{ "Staff" if c.ownership == "human" else "Bot" }}</td>
-        <td>{{ c.last_inbound_at|local }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="5">No conversations found.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table class="table-stack">
+      <thead><tr><th>Ref</th><th>Name</th><th>Language</th><th>Owner</th><th>Last message</th></tr></thead>
+      <tbody>
+        {% for c in conversations %}
+        <tr>
+          <td data-label="Ref"><a href="/conversations/{{ c.id }}">C{{ c.id }}</a></td>
+          <td data-label="Name">{{ c.first_name or "Unknown name" }}</td>
+          <td data-label="Language">{{ chip(c.language) if c.language else "—" }}</td>
+          <td data-label="Owner">{{ owner(c.ownership) }}</td>
+          <td data-label="Last message">{{ c.last_inbound_at|local }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5">{{ empty("No conversations found", "Try a different reference or name.", "search") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}
