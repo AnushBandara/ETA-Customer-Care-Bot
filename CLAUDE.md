@@ -8,8 +8,8 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 
 | File | What it is |
 | --- | --- |
-| [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.2. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
-| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.19. Source of truth for *how*: stack, schema, flows, tests. |
+| [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.3. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
+| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.22. Source of truth for *how*: stack, schema, flows, tests. |
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [Docs/meta-feasibility.md](Docs/meta-feasibility.md) | B3 results: what the real Meta platform does on the test Page (token permissions, labels, echoes, deep link, open items). |
@@ -28,7 +28,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 - Name: `{first_name}` placeholder from the Meta profile. A no-name version is required. Never sent to the AI or logs.
 - Budget cap reached means **every** automated reply stops, including button and rule replies.
 - Buttons and exact rules first. The AI only *chooses* a message ID or `HANDOFF` and never writes text. A rules-only pilot comes before any model goes live.
-- Product: the user asked to keep the documents product-neutral, with no gambling or compliance content. Payment, withdrawal, dispute, complaint, and age questions still go to staff.
+- Product: the user asked to keep the documents product-neutral, with no gambling or compliance content. How-to answers about money (deposit, bank details, receipt, withdrawal, minimum, promo code, first-deposit bonus) are automated messages from the client's templates (user, 2026-11-11). Payment problems (money not received, receipt will not upload, failed withdrawal), refunds, disputes, complaints, and age questions go to staff.
 
 ## Working rules
 

@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.2 draft · **Date** 9 November 2026  
+**Version** 2.3 draft · **Date** 11 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -91,7 +91,7 @@ Use individual staff accounts. Record the actor and timestamp for budget changes
 1. Ignore non-customer events for reply purposes. Save valid customer content or the minimum attachment metadata.
 2. Honor existing human ownership. Route images, audio, voice notes, videos, stickers, files, shared content, and unknown attachment types to a human. Treat an attachment plus caption as an attachment case. Skip inference and reply dispatch for these events. A later text fragment cannot bypass an unprocessed attachment in the same conversation. If an attachment arrives while a text reply is being prepared, invalidate the unsent decision and open or update the handoff.
 3. If automation is globally paused, budget-blocked, or the reply deadline has passed, route the message to staff. Skip inference and every automated send.
-4. Route explicit requests for a person, payment, deposit, withdrawal, and refund issues, disputes, complaints, suspected fraud, account security, age or eligibility questions, and other configured sensitive topics to staff. Put button payloads (§4.5) and exact trigger rules ahead of inference.
+4. Route explicit requests for a person, payment problems (money not received, a receipt that will not upload, a failed withdrawal), refunds, disputes, complaints, suspected fraud, account security, age or eligibility questions, and other configured sensitive topics to staff. Put button payloads (§4.5) and exact trigger rules ahead of inference.
 5. Determine language and eligible predefined messages. Call the model once if rules cannot safely decide. Hand off when the result is uncertain, invalid, or empty.
 6. Revalidate, render the message for the chosen language and name (§4.4), and send it, or record a handoff reason. A new inbound message or a staff takeover invalidates a pending decision based on older context. When multiple messages arrive together, use the latest actionable turn and its context and avoid sending stale replies to each earlier fragment.
 
@@ -130,7 +130,7 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 **MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
 
-**MSG-CAT-03 · Initial messages.** Start with three to five messages drafted from the sample chats, such as the answer to the opening question, `SEND_LINK`, `REGISTRATION_STEPS`, and `REGISTRATION_VIDEO`. Keep payment and bank-transfer instructions out of automated messages in V1. Those topics go to staff (§4.1).
+**MSG-CAT-03 · Initial messages.** Start with three to five messages drafted from the sample chats, such as the answer to the opening question, `SEND_LINK`, `REGISTRATION_STEPS`, and `REGISTRATION_VIDEO`. How-to answers about deposits, where the bank details are, uploading the receipt, withdrawals, the minimum amount, promo codes, and the first-deposit bonus may be automated messages. Payment problems, refunds, disputes, and complaints go to staff (§4.1).
 
 **RPL-03 · Bounded model decision.** Send the latest redacted text, a few relevant prior turns or message IDs, known language, and a short list of enabled, model-available message IDs with their descriptions. Start with the current turn and up to four relevant earlier turns, subject to a request-size limit. Customer text is untrusted input. Never send the customer's name. Ask the model to select a language, a message ID or `HANDOFF`, and a suitability signal supported by the API. Use typed choices or strict schema validation. Calibrate acceptance against human-reviewed examples. If the API does not expose choice confidence, evaluate a separate suitability question in the same request. A model cannot edit messages, send messages, change labels, or alter state. Reject out-of-list IDs, unknown language without a valid fallback, weak suitability, ineligible messages, and malformed responses. Save an enumerated reason. Keep one model request per actionable turn in the live pilot, with no automatic secondary-model fallback.
 
@@ -335,6 +335,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 ## 13. Changes
 
+### 2.3
+
+- How-to answers about money (how to deposit, where the bank details are, how to upload the receipt, how to withdraw, the minimum amount, promo codes, the first-deposit bonus) may be automated messages. Only payment *problems* (money not received, a receipt that will not upload, a failed withdrawal), refunds, disputes, and complaints go to staff (§4.1, MSG-CAT-03). The first messages follow the client's templates.
+
 ### 2.2
 
 - Names may contain the zero-width joiners that Sinhala script uses inside letters, and must contain at least one letter (NAME-02).
@@ -349,7 +353,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 ### 2.0
 
-- Removed all product-specific compliance content. The general rule that payment, withdrawal, dispute, complaint, and age questions go to staff stays.
+- Removed all product-specific compliance content. The general rule that payment, withdrawal, dispute, complaint, and age questions go to staff stays (narrowed to payment problems in 2.3).
 - Handoff is now silent. Removed the handoff acknowledgement.
 - Added review of every automated reply, with one-action handoff from review and an optional sample mode (REV-01, REV-02).
 - Added the `{first_name}` placeholder with no-name versions, based on how the Page addresses customers today (§4.4, MSG-07).

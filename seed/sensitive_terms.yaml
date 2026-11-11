@@ -4,12 +4,13 @@
 # normalization, goes silently to staff: topic "human" as HUMAN_REQUESTED, every other
 # topic as SENSITIVE_TOPIC. Languages: si, si-Latn, en, or any.
 #
-# Changed from the first seed: the bare word for money ("salli", "සල්ලි", "මුදල්") is
-# gone. It matched 3,145 of 7,745 customer text turns in the export, including the ad's
-# opening question, so every new customer would have gone to staff. Money now counts when
-# it is put in or taken out ("salli danna", "සල්ලි ගන්න"), which the export shows is how
-# customers write it. To send every mention of money to staff instead, set
-# MONEY_MENTIONS_TO_STAFF=true in .env.
+# Money: the bare word for money ("salli", "සල්ලි", "මුදල්") is not a term. It matched
+# 3,145 of 7,745 customer text turns in the export, including the ad's opening question.
+# How-to questions about deposits, bank details, receipts, withdrawals, and bonuses are
+# answered by predefined messages (user decision, 2026-11-11), so "deposit", "withdraw",
+# and "bank details" are not terms either. Only money *problems* go to staff: money sent
+# but not received, a receipt that will not upload, a withdrawal that fails. To send every
+# mention of money to staff instead, set MONEY_MENTIONS_TO_STAFF=true in .env.
 
 topics:
   human:
@@ -17,20 +18,14 @@ topics:
     en: [human, real person, talk to a person, call me]
     si-Latn: [manussayek, manusayek, kenek ekka, katha karanna, call karanna]
     si: [මනුස්සයෙක්, මනුස්සයෙකු, කෙනෙක්, කෙනෙකු, කතා කරන්න, ඇඩ්මින්]
-  payment:
-    any: [payment, bank transfer, card payment, bank details]
-    en: [paid, pay]
-    si-Latn: [salli danna, salli danne, salli dala, salli dalada, salli damma, salli daganne,
-              salli diposit, salli awe na, gewwa, gewala, gewanna]
-    si: [සල්ලි දාන්න, සල්ලි දාන්නේ, සල්ලි දැම්මා, සල්ලි දාලා, සල්ලි ආවේ නෑ, මුදල් දාන්න,
-         ගෙවීම, ගෙව්වා, ගෙවන්න]
-  deposit:
-    any: [deposit, top up, topup, reload]
-    si: [තැන්පතු, ඩිපොසිට්, රීලෝඩ්]
-  withdrawal:
-    any: [withdraw, withdrawal, withdrawl, widraw, cash out, cashout]
-    si-Latn: [salli ganna, salli gannay, salli gaththe]
-    si: [සල්ලි ගන්න, සල්ලි ගත්තේ, මුදල් ගන්න, විත්ඩ්‍රෝ]
+  payment_problem:
+    en: [not received, didn't receive, did not receive, not credited, didn't get my money]
+    si-Latn: [awe na, awe nane, watune na, watune nane, wetune na, wetune nane, watenne na,
+              receipt danna therenne na, receipt eka danna therenne na, recipt eka danna therenne na,
+              upload wenne na, upload karanna ba, withdraw karanna ba, withdraw wenne na,
+              salli ganna ba, salli ganna bahe]
+    si: [ආවේ නෑ, වැටුනේ නෑ, වැටුණේ නෑ, වැටෙන්නේ නෑ, රිසිට් එක දාන්න තේරෙන්නෙ නෑ,
+         අප්ලෝඩ් වෙන්නෙ නෑ, සල්ලි ගන්න බැහැ, සල්ලි ගන්න බෑ]
   refund:
     any: [refund, money back]
     si-Latn: [apahu denna, apahu ganna, aapahu]
