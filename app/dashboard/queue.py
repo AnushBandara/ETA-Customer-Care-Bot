@@ -69,6 +69,20 @@ def reasons_in_use(session) -> list[str]:
     ).all()
 
 
+def paused_chats(session) -> list:
+    """Staff-owned chats with no open case: resolved with the bot paused (HND-02). They stay
+    silent until someone returns them, so the queue lists them."""
+    open_case = select(Handoff.id).where(
+        Handoff.conversation_id == Conversation.id, Handoff.status == "open"
+    )
+    return session.scalars(
+        select(Conversation)
+        .where(Conversation.ownership == "human", ~open_case.exists())
+        .order_by(Conversation.last_inbound_at.desc().nulls_last())
+        .limit(100)
+    ).all()
+
+
 @router.get("/queue", response_class=HTMLResponse)
 def queue_page(
     request: Request, staff: Rep, reason: str = "", owner: str = "all", partial: int = 0
@@ -77,8 +91,9 @@ def queue_page(
     with transaction() as session:
         rows = open_handoffs(session, staff.id, reason, owner)
         reasons = reasons_in_use(session)
+        paused = paused_chats(session)
     template = "queue_rows.html" if partial else "queue.html"
-    return page(request, template, staff, rows=rows, reasons=reasons, reason=reason,
+    return page(request, template, staff, rows=rows, reasons=reasons, reason=reason, paused=paused,
                 owner=owner, owners=OWNERS, query=request.url.query)  # fmt: skip
 
 

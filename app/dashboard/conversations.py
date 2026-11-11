@@ -19,6 +19,7 @@ from app.db.models.handoffs import ContactLabel, Handoff, LabelDefinition, Miles
 from app.db.models.messages import Message, MessageVersion
 from app.db.models.users import User
 from app.db.session import transaction
+from app.handoff.handoff import return_paused
 from app.handoff.labels import set_label
 from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
@@ -165,6 +166,17 @@ def record_milestone(
             audit(session, staff.id, "milestone_record", "conversation", conversation_id,
                   {"kind": kind})  # fmt: skip
     return back(None, f"/conversations/{conversation_id}")
+
+
+@router.post("/conversations/{conversation_id}/return")
+def return_to_bot(conversation_id: int, staff: Rep, next: Annotated[str, Form()] = ""):
+    """Return a chat that staff resolved with the bot paused (HND-02)."""
+    with transaction() as session:
+        if session.get(Conversation, conversation_id) is None:
+            raise HTTPException(404, "No such conversation.")
+        if not return_paused(session, conversation_id, staff.id):
+            raise HTTPException(409, "The bot already owns this chat, or a case is open. Reload.")
+    return back(next, f"/conversations/{conversation_id}")
 
 
 @router.post("/conversations/{conversation_id}/refresh-name")

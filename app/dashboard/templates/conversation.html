@@ -29,6 +29,12 @@
     {% endif %}
     {% endfor %}
   </div>
+  {% elif conv.ownership == "human" %}
+  <p><strong>The bot is paused for this chat</strong> (the last case was resolved with the bot paused).</p>
+  <form method="post" action="/conversations/{{ conv.id }}/return" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <button type="submit">Return to bot</button>
+  </form>
   {% endif %}
   <p class="muted">Reply in Meta Business Suite: find the customer by name and the Human Needed label. Staff replies show here only when Meta reports them, so this history can be partial.</p>
 </section>

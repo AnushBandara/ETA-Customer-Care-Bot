@@ -27,4 +27,30 @@
     </tbody>
   </table>
 </section>
+
+{% if paused %}
+<section class="card">
+  <h2>Paused chats</h2>
+  <p class="muted">Resolved with the bot paused. The bot stays silent here until someone returns the chat.</p>
+  <table>
+    <thead><tr><th>Ref</th><th>Customer</th><th>Last message</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for conv in paused %}
+      <tr>
+        <td><a href="/conversations/{{ conv.id }}">C{{ conv.id }}</a></td>
+        <td>{{ conv.first_name or "Unknown name" }}</td>
+        <td>{{ conv.last_inbound_at|local if conv.last_inbound_at else "—" }}</td>
+        <td>
+          <form method="post" action="/conversations/{{ conv.id }}/return" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+            <input type="hidden" name="next" value="/queue">
+            <button type="submit">Return to bot</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 {% endblock %}

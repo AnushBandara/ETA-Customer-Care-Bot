@@ -205,6 +205,12 @@ messages:
     target_key: BANK_DETAILS
   triggers:
   - {phrase: deposit karanne kohomada}
+  - {phrase: kohomada deposit karanne}
+  - {phrase: kohomada diposit karanne}
+  - {phrase: diposit karanne kohomada}
+  - {phrase: deposit karanne khmd}
+  - {phrase: kohomada deposit danne}
+  - {phrase: deposit karanne kohomada da}
   - {phrase: deposit karaganne kohomada}
   - {phrase: kohomada deposit karaganne}
   - {phrase: kohomada deposit krganne}
