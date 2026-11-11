@@ -1,11 +1,13 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head with context %}
 {% block title %}{{ message.key }} v{{ number }} · ETA Support{% endblock %}
 {% block content %}
+{% call page_head(message.key ~ " v" ~ number) %}
+  <a class="btn secondary small" href="/messages/{{ message.id }}">Back to the message</a>
+  <a class="btn secondary small" href="/messages/{{ message.id }}/preview?version={{ number }}">Preview this version</a>
+{% endcall %}
 <section class="card">
-  <h1>{{ message.key }} v{{ number }}</h1>
-  <p><a href="/messages/{{ message.id }}">Back to the message</a> · <a href="/messages/{{ message.id }}/preview?version={{ number }}">Preview this version</a></p>
   <h2>{{ "Changes from v" ~ (number - 1) if number > 1 else "First version" }}</h2>
-  <pre class="diff">{% for line in (diff if number > 1 else after) %}{% if number > 1 and line.startswith("+") and not line.startswith("+++") %}<span class="diff-add">{{ line }}</span>{% elif number > 1 and line.startswith("-") and not line.startswith("---") %}<span class="diff-del">{{ line }}</span>{% else %}{{ line }}{% endif %}
-{% endfor %}</pre>
+  <pre class="diff">{% for line in (diff if number > 1 else after) %}{% if number > 1 and line.startswith("+") and not line.startswith("+++") %}<span class="dl diff-add">{{ line }}</span>{% elif number > 1 and line.startswith("-") and not line.startswith("---") %}<span class="dl diff-del">{{ line }}</span>{% else %}<span class="dl">{{ line }}</span>{% endif %}{% endfor %}</pre>
 </section>
 {% endblock %}

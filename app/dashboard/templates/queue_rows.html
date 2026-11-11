@@ -1,23 +1,25 @@
+{% from "_ui.html" import chip, empty with context %}
+{% set kinds = {"HUMAN_REQUESTED": "info", "SENSITIVE_TOPIC": "bad", "SEND_FAILED": "bad", "STAFF_TAKEOVER": "warn"} %}
 {% for row in rows %}
 <tr>
-  <td><a href="/conversations/{{ row.conversation_id }}">C{{ row.conversation_id }}</a></td>
-  <td>{{ row.name or "Unknown name" }}</td>
-  <td>{{ row.reason }}{% if row.reasons|length > 1 %} <span class="muted">(+{{ row.reasons|length - 1 }})</span>{% endif %}</td>
-  <td>{{ row.age|age }}</td>
-  <td>{% if row.window is none %}Unknown{% elif row.window.total_seconds() <= 0 %}<span class="error">Closed</span>{% else %}{{ row.window|age }}{% endif %}</td>
-  <td>{{ "You" if row.mine else (row.assignee or "Unclaimed") }}</td>
+  <td data-label="Ref"><a href="/conversations/{{ row.conversation_id }}">C{{ row.conversation_id }}</a></td>
+  <td data-label="Customer">{{ row.name or "Unknown name" }}</td>
+  <td data-label="Reason">{{ chip(row.reason, kinds.get(row.reason, "")) }}{% if row.reasons|length > 1 %} <span class="muted">(+{{ row.reasons|length - 1 }})</span>{% endif %}</td>
+  <td data-label="Waiting"><span{% if row.age.total_seconds() > 7200 %} class="age-bad"{% elif row.age.total_seconds() > 1800 %} class="age-warn"{% endif %}>{{ row.age|age }}</span></td>
+  <td data-label="Reply window left">{% if row.window is none %}Unknown{% elif row.window.total_seconds() <= 0 %}{{ chip("Closed", "bad") }}{% else %}<span{% if row.window.total_seconds() < 1800 %} class="age-bad"{% elif row.window.total_seconds() < 7200 %} class="age-warn"{% endif %}>{{ row.window|age }}</span>{% endif %}</td>
+  <td data-label="Owner">{% if row.mine %}<strong>You</strong>{% elif row.assignee %}{{ row.assignee }}{% else %}{{ chip("Unclaimed", "warn") }}{% endif %}</td>
   <td class="actions">
     {% for action, label in (("claim", "Claim"), ("resolve", "Resolve"), ("return", "Return to bot")) %}
     {% if action != "claim" or not row.assignee %}
     <form method="post" action="/handoffs/{{ row.id }}/{{ action }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
       <input type="hidden" name="next" value="/queue">
-      <button type="submit">{{ label }}</button>
+      <button type="submit" class="small{% if action != 'claim' %} secondary{% endif %}">{{ label }}</button>
     </form>
     {% endif %}
     {% endfor %}
   </td>
 </tr>
 {% else %}
-<tr><td colspan="7">No open cases.</td></tr>
+<tr><td colspan="7">{{ empty("No open cases", "New handoffs appear here within seconds.", "inbox") }}</td></tr>
 {% endfor %}

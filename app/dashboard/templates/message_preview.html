@@ -1,20 +1,28 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head with context %}
 {% block title %}Preview {{ message.key }} · ETA Support{% endblock %}
 {% block content %}
+{% call page_head("Preview " ~ message.key ~ " v" ~ shown.version, "How each language looks to a customer, with and without the name.") %}
+  <a class="btn secondary small" href="/messages/{{ message.id }}">Back to the message</a>
+{% endcall %}
+{% for lang, named, unnamed in previews %}
 <section class="card">
-  <h1>Preview {{ message.key }} v{{ shown.version }}</h1>
-  <p><a href="/messages/{{ message.id }}">Back to the message</a></p>
-  {% for lang, named, unnamed in previews %}
   <h2>{{ lang }}</h2>
-  <div class="grid">
-    <div class="stat"><span class="muted">With the name {{ sample }}</span><div class="text">{{ named.text }}</div></div>
-    <div class="stat"><span class="muted">With no name</span><div class="text">{{ unnamed.text }}</div></div>
+  <div class="cols">
+    <div class="preview-pane">
+      <span class="hint">With the name {{ sample }}</span>
+      <div class="msg msg-bot"><span class="text">{{ named.text }}</span></div>
+      {% if named.quick_replies %}
+      <div class="quick">{% for qr in named.quick_replies %}<span class="tag">{{ qr.title }}</span>{% endfor %}</div>
+      {% endif %}
+    </div>
+    <div class="preview-pane">
+      <span class="hint">With no name</span>
+      <div class="msg msg-bot"><span class="text">{{ unnamed.text }}</span></div>
+    </div>
   </div>
-  {% if named.quick_replies %}
-  <p>Buttons: {% for qr in named.quick_replies %}<span class="tag">{{ qr.title }}</span>{% endfor %}</p>
-  {% endif %}
-  {% else %}
-  <p>This version has no variants.</p>
-  {% endfor %}
 </section>
+{% else %}
+<section class="card"><p>This version has no variants.</p></section>
+{% endfor %}
 {% endblock %}

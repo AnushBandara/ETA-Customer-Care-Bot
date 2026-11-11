@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.dashboard import auth, users
 from app.dashboard.main import app
+from app.dashboard.templating import asset
 from app.dashboard.users import create_user
 from app.db.session import transaction
 from app.tools import users as users_tool
@@ -217,6 +218,42 @@ def test_idle_expiry_slides_forward():
     assert c.get("/").status_code == 200
     left = sql("SELECT expires_at - now() FROM sessions").scalar()
     assert left.total_seconds() > 11 * 3600
+
+
+def test_the_live_poll_does_not_extend_the_session():
+    """The header asks every 20 s; that must not keep an abandoned tab signed in."""
+    c = signed_in()
+    sql("UPDATE sessions SET expires_at = now() + interval '1 hour'")
+    before = sql("SELECT expires_at FROM sessions").scalar()
+    assert c.get("/live").status_code == 200
+    assert sql("SELECT expires_at FROM sessions").scalar() == before
+    assert c.get("/").status_code == 200  # a real page visit does
+    assert sql("SELECT expires_at FROM sessions").scalar() > before
+    sql("UPDATE sessions SET expires_at = now() - interval '1 second'")
+    expired = c.get("/live", headers={"HX-Request": "true"})
+    assert (expired.status_code, expired.headers["hx-redirect"]) == (200, "/login")
+
+
+def test_header_marks_the_current_page_and_has_a_skip_link():
+    c = signed_in()
+    page = c.get("/queue").text
+    assert page.count('aria-current="page"') == 1
+    assert '<a href="/queue" aria-current="page">' in page
+    assert '<a class="skip" href="#main">' in page
+    assert '<a href="/" aria-current="page">' in c.get("/").text
+    assert '<a href="/messages" aria-current="page">' in c.get("/messages/new").text
+    assert 'aria-current="page"' not in client().get("/login").text  # no header when signed out
+
+
+def test_versioned_static_files_are_kept_for_a_year_and_others_are_not():
+    c = client()
+    versioned = c.get(asset("app.css"))
+    assert versioned.status_code == 200
+    assert versioned.headers["cache-control"] == "public, max-age=31536000, immutable"
+    again = c.get(asset("app.css"), headers={"If-None-Match": versioned.headers["etag"]})
+    assert again.status_code == 304 and "immutable" in again.headers["cache-control"]
+    assert "immutable" not in c.get("/static/app.css").headers.get("cache-control", "")
+    assert c.get("/static/nothing.css").status_code == 404
 
 
 def test_an_idle_session_expires():

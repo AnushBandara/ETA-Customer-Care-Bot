@@ -1,48 +1,51 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, alert, chip, avatar with context %}
 {% block title %}Users · ETA Support{% endblock %}
 {% block content %}
+{{ page_head("Users", "Who can sign in. Admins change settings and spending; reps work the queue and reviews.") }}
+{% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
 <section class="card">
-  <h1>Users</h1>
-  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <table>
-    <thead>
-      <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Change</th></tr>
-    </thead>
-    <tbody>
-      {% for id, email, name, role, active, last_login in users %}
-      <tr>
-        <td>{{ name }}</td>
-        <td>{{ email }}</td>
-        <td>
-          <form method="post" action="/users/{{ id }}" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-            <input type="hidden" name="action" value="role">
-            <select name="role" aria-label="Role for {{ name }}">
-              {% for r in roles %}<option value="{{ r }}"{% if r == role %} selected{% endif %}>{{ r }}</option>{% endfor %}
-            </select>
-            <button type="submit">Set</button>
-          </form>
-        </td>
-        <td>{{ "Active" if active else "Deactivated" }}</td>
-        <td>{{ last_login.strftime("%Y-%m-%d %H:%M UTC") if last_login else "Never" }}</td>
-        <td>
-          <form method="post" action="/users/{{ id }}" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-            <input type="hidden" name="action" value="{{ 'deactivate' if active else 'activate' }}">
-            <button type="submit">{{ "Deactivate" if active else "Activate" }}</button>
-          </form>
-          <form method="post" action="/users/{{ id }}" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-            <input type="hidden" name="action" value="password">
-            <input type="password" name="password" minlength="{{ min }}" autocomplete="new-password"
-                   aria-label="New password for {{ name }}" placeholder="New password" required>
-            <button type="submit">Reset password</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Change</th></tr>
+      </thead>
+      <tbody>
+        {% for id, email, name, role, active, last_login in users %}
+        <tr>
+          <td><span class="person-cell">{{ avatar(name) }}<strong>{{ name }}</strong></span></td>
+          <td>{{ email }}</td>
+          <td>
+            <form method="post" action="/users/{{ id }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+              <input type="hidden" name="action" value="role">
+              <select name="role" aria-label="Role for {{ name }}">
+                {% for r in roles %}<option value="{{ r }}"{% if r == role %} selected{% endif %}>{{ r }}</option>{% endfor %}
+              </select>
+              <button type="submit" class="small secondary">Set</button>
+            </form>
+          </td>
+          <td>{{ chip("Active", "ok") if active else chip("Deactivated", "bad") }}</td>
+          <td>{{ last_login.strftime("%Y-%m-%d %H:%M UTC") if last_login else "Never" }}</td>
+          <td class="actions">
+            <form method="post" action="/users/{{ id }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+              <input type="hidden" name="action" value="{{ 'deactivate' if active else 'activate' }}">
+              <button type="submit" class="small {{ 'danger-outline' if active else 'secondary' }}">{{ "Deactivate" if active else "Activate" }}</button>
+            </form>
+            <form method="post" action="/users/{{ id }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+              <input type="hidden" name="action" value="password">
+              <input type="password" name="password" minlength="{{ min }}" autocomplete="new-password"
+                     aria-label="New password for {{ name }}" placeholder="New password" required>
+              <button type="submit" class="small secondary">Reset password</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 <section class="card narrow">
   <h2>Add a user</h2>

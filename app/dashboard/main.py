@@ -16,7 +16,6 @@ from alembic.util import CommandError as AlembicError
 from fastapi import FastAPI, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
@@ -26,6 +25,7 @@ from app.dashboard import (
     auth,
     conversations,
     csrf,
+    live,
     messages_ui,
     overview,
     queue,
@@ -35,7 +35,7 @@ from app.dashboard import (
     users,
 )
 from app.dashboard.auth import COOKIE, NotLoggedIn, RateLimited, Rep
-from app.dashboard.templating import STATIC, templates
+from app.dashboard.templating import STATIC, Static, templates
 from app.db.session import transaction
 
 
@@ -50,8 +50,18 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
-for module in (overview, queue, conversations, reviews, messages_ui, spend, settings_ui, users):
+app.mount("/static", Static(directory=STATIC), name="static")
+for module in (
+    overview,
+    queue,
+    conversations,
+    reviews,
+    messages_ui,
+    spend,
+    settings_ui,
+    users,
+    live,
+):
     app.include_router(module.router)
 
 

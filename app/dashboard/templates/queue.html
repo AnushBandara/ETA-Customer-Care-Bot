@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head with context %}
 {% block title %}Human queue · ETA Support{% endblock %}
 {% block content %}
+{{ page_head("Human queue", "Customers waiting for a person. Reply in Meta Business Suite: find them by name and the Human Needed label.") }}
 <section class="card">
-  <h1>Human queue</h1>
   <form method="get" action="/queue" class="filters">
     <label>Reason
       <select name="reason">
@@ -17,40 +18,43 @@
     </label>
     <button type="submit">Filter</button>
   </form>
-  <p class="muted">Reply to customers in Meta Business Suite. Find them by name and the <strong>Human Needed</strong> label.</p>
-  <table>
-    <thead>
-      <tr><th>Ref</th><th>Customer</th><th>Reason</th><th>Waiting</th><th>Reply window left</th><th>Owner</th><th>Actions</th></tr>
-    </thead>
-    <tbody id="rows" hx-get="/queue?partial=1&amp;{{ query }}" hx-trigger="every 10s" hx-swap="innerHTML">
-      {% include "queue_rows.html" %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table class="table-stack">
+      <thead>
+        <tr><th>Ref</th><th>Customer</th><th>Reason</th><th>Waiting</th><th>Reply window left</th><th>Owner</th><th>Actions</th></tr>
+      </thead>
+      <tbody id="rows" hx-get="/queue?partial=1&amp;{{ query }}" hx-trigger="every 10s" hx-swap="innerHTML">
+        {% include "queue_rows.html" %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 {% if paused %}
 <section class="card">
-  <h2>Paused chats</h2>
+  <div class="card-head"><h2>Paused chats</h2></div>
   <p class="muted">Resolved with the bot paused. The bot stays silent here until someone returns the chat.</p>
-  <table>
-    <thead><tr><th>Ref</th><th>Customer</th><th>Last message</th><th>Actions</th></tr></thead>
-    <tbody>
-      {% for conv in paused %}
-      <tr>
-        <td><a href="/conversations/{{ conv.id }}">C{{ conv.id }}</a></td>
-        <td>{{ conv.first_name or "Unknown name" }}</td>
-        <td>{{ conv.last_inbound_at|local if conv.last_inbound_at else "—" }}</td>
-        <td>
-          <form method="post" action="/conversations/{{ conv.id }}/return" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-            <input type="hidden" name="next" value="/queue">
-            <button type="submit">Return to bot</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table class="table-stack">
+      <thead><tr><th>Ref</th><th>Customer</th><th>Last message</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for conv in paused %}
+        <tr>
+          <td data-label="Ref"><a href="/conversations/{{ conv.id }}">C{{ conv.id }}</a></td>
+          <td data-label="Customer">{{ conv.first_name or "Unknown name" }}</td>
+          <td data-label="Last message">{{ conv.last_inbound_at|local if conv.last_inbound_at else "—" }}</td>
+          <td class="actions">
+            <form method="post" action="/conversations/{{ conv.id }}/return" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+              <input type="hidden" name="next" value="/queue">
+              <button type="submit" class="small">Return to bot</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 {% endblock %}

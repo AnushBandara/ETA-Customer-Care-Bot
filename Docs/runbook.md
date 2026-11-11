@@ -33,11 +33,15 @@ Every command below starts from that folder.
 
 ## 2. Every day
 
-1. Open the dashboard and look at the **Overview** page.
+1. Open the dashboard. The top bar shows the state at a glance on every page:
+   - The **light** at the top right says **Automation on** (green) or **Automation stopped** (red). Point at it to see why. Click it to open **Spend and controls**.
+   - A red number on **Queue** is the customers waiting for a person. A grey number on **Reviews** is replies waiting to be checked.
+   - The menu under your name has **Dark theme** or **Light theme** and **Sign out**. The dashboard follows the computer's setting until you pick one.
+2. Look at the **Overview** page.
    - The **health strip** should show recent heartbeats, a recent webhook event, and no old jobs.
    - A red **banner** means an alert is active. See section 9.
-2. Read the staff **Telegram** group. Alerts go there too. They never contain customer details.
-3. If the computer restarted (Windows Update or a power cut), follow section 8.
+3. Read the staff **Telegram** group. Alerts go there too. They never contain customer details.
+4. If the computer restarted (Windows Update or a power cut), follow section 8.
 
 ---
 

@@ -116,8 +116,9 @@ def login(session: Session, email: str, password: str, ip: str) -> str | None:
     return token
 
 
-def current_staff(session: Session, token: str) -> Staff | None:
-    """The signed-in staff member, sliding the idle expiry forward. None if the session is
+def current_staff(session: Session, token: str, slide: bool = True) -> Staff | None:
+    """The signed-in staff member, sliding the idle expiry forward unless `slide` is False
+    (a background poll must not keep an abandoned tab signed in). None if the session is
     unknown, expired, or belongs to a deactivated account."""
     row = session.execute(
         select(StaffSession, User)
@@ -132,9 +133,10 @@ def current_staff(session: Session, token: str) -> Staff | None:
     if not user.active or staff_session.expires_at <= now or last <= now:
         session.delete(staff_session)
         return None
-    slid = min(now + IDLE, last)
-    if slid < staff_session.expires_at or slid - staff_session.expires_at >= SLIDE_MIN:
-        staff_session.expires_at = slid
+    if slide:
+        slid = min(now + IDLE, last)
+        if slid < staff_session.expires_at or slid - staff_session.expires_at >= SLIDE_MIN:
+            staff_session.expires_at = slid
     return Staff(user.id, user.email, user.name, user.role, staff_session.csrf_token)
 
 
@@ -155,12 +157,12 @@ def _failures(session: Session, key: str) -> int:
     )
 
 
-def _lookup(token: str) -> Staff | None:
+def _lookup(token: str, slide: bool = True) -> Staff | None:
     with transaction() as session:
-        return current_staff(session, token)
+        return current_staff(session, token, slide)
 
 
-def require(role: str = "rep"):
+def require(role: str = "rep", slide: bool = True):
     """The one role check for every route except /login. Admins pass every check. Every
     request that changes something must also carry the session's CSRF token."""
     if role not in ROLES:
@@ -168,7 +170,7 @@ def require(role: str = "rep"):
 
     async def dependency(request: Request) -> Staff:
         token = request.cookies.get(COOKIE)
-        staff = await run_in_threadpool(_lookup, token) if token else None
+        staff = await run_in_threadpool(_lookup, token, slide) if token else None
         if staff is None:
             raise NotLoggedIn
         await csrf.check(request, staff.csrf_token)
@@ -182,3 +184,5 @@ def require(role: str = "rep"):
 # Route parameter types: `staff: Rep` for any signed-in staff, `staff: Admin` for admins.
 Rep = Annotated[Staff, Depends(require("rep"))]
 Admin = Annotated[Staff, Depends(require("admin"))]
+# For the header's background poll: checks the session without extending it.
+Watch = Annotated[Staff, Depends(require("rep", slide=False))]

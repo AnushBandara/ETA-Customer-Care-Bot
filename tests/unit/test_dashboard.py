@@ -4,6 +4,7 @@ tests/integration/test_dashboard.py.
 
 import asyncio
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.dashboard import auth, csrf, users
-from app.dashboard.templating import HTMX, STATIC, templates
+from app.dashboard.templating import HTMX, STATIC, asset, templates
 from app.tools import users as users_tool
 
 ROOT = Path(__file__).parents[2]
@@ -102,6 +103,31 @@ def test_no_inline_script_or_style_in_templates():
         text = page.read_text()
         assert "<script>" not in text and "<style" not in text and "style=" not in text, page
         assert "| safe" not in text and "|safe" not in text, page
+
+
+TEMPLATES = STATIC.parent / "templates"
+
+
+def test_assets_are_versioned_by_their_content():
+    url = asset("app.css")
+    assert re.fullmatch(r"/static/app\.css\?v=[0-9a-f]{10}", url)
+    assert url != asset("theme.js")
+    digest = hashlib.sha256((STATIC / "app.css").read_bytes()).hexdigest()[:10]
+    assert url.endswith(digest)  # a changed file gets a new URL, so no stale look after an upgrade
+
+
+def test_every_asset_and_icon_a_template_names_exists():
+    text = "\n".join(p.read_text() for p in TEMPLATES.glob("*.html"))
+    names = set(re.findall(r"asset\('([^']+)'\)", text))
+    assert {"app.css", "theme.js", "icons.svg", "favicon.svg"} <= names
+    for name in names:
+        assert (STATIC / name).is_file(), name
+    sprite = set(re.findall(r'<symbol id="([a-z-]+)"', (STATIC / "icons.svg").read_text()))
+    used = set(re.findall(r'icon\("([a-z-]+)"\)', text))  # icon("moon")
+    used |= set(re.findall(r'\("/[a-z/]*", "[A-Za-z]+", "([a-z-]+)"\)', text))  # the header tabs
+    used |= set(re.findall(r'empty\("[^"]*", "[^"]*", "([a-z-]+)"\)', text))  # empty states
+    used |= {"alert", "check", "info"}  # chosen inside the alert macro
+    assert used and used <= sprite, used - sprite
 
 
 def test_caddyfile_headers_and_proxy():

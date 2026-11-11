@@ -1,16 +1,18 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, alert, stat, meter with context %}
 {% block title %}Overview · ETA Support{% endblock %}
 {% block content %}
 {% macro pct(value) %}{{ "—" if value is none else "%.0f%%"|format(value * 100) }}{% endmacro %}
+{{ page_head("Overview", "How the bot and the team are doing in the period you pick.") }}
+
 {% for a in h.alerts %}
-<div class="banner" role="alert"><strong>{{ a.key }}</strong>: {{ a.summary }} (since {{ a.first_at|local }})</div>
+{% call alert("bad") %}<strong>{{ a.key }}</strong>: {{ a.summary }} <span class="muted">(since {{ a.first_at|local }})</span>{% endcall %}
 {% endfor %}
 {% if blockers %}
-<div class="banner" role="alert"><strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|join(", ") }}. <a href="/spend">Spend and controls</a></div>
+{% call alert("bad") %}<strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|join(", ") }}. <a href="/spend">Spend and controls</a>{% endcall %}
 {% endif %}
 
 <section class="card">
-  <h1>Overview</h1>
   <form method="get" action="/" class="filters">
     <label>From <input type="date" name="start" value="{{ first }}"></label>
     <label>To <input type="date" name="end" value="{{ last }}"></label>
@@ -32,45 +34,59 @@
     </label>
     <button type="submit">Show</button>
   </form>
-  <div class="grid">
-    <div class="stat">New conversations<b>{{ m.new_conversations }}</b></div>
-    <div class="stat">Customer messages<b>{{ m.inbound }}</b><span class="muted">in {{ m.inbound_conversations }} conversations</span></div>
-    <div class="stat">Auto-replies accepted by Meta<b>{{ m.sent }}</b></div>
-    <div class="stat">Automation rate<b>{{ pct(m.automation_rate) }}</b><span class="muted">auto-replies ÷ customer messages</span></div>
-    <div class="stat">First reply by the bot<b>{{ pct(m.first_response_rate) }}</b><span class="muted">of new conversations</span></div>
-    <div class="stat">Handoffs opened<b>{{ m.handoffs_opened }}</b><span class="muted">{{ m.open_handoffs }} open now</span></div>
-    <div class="stat">Time to claim<b>{{ m.claim_wait[0]|age }}</b><span class="muted">median; p90 {{ m.claim_wait[1]|age }}</span></div>
-    <div class="stat">Time to resolve<b>{{ m.resolve_wait[0]|age }}</b><span class="muted">median; p90 {{ m.resolve_wait[1]|age }}</span></div>
-    <div class="stat">Review: correct<b>{{ pct(m.review_quality) }}</b><span class="muted">of {{ m.reviewed }} reviewed</span></div>
+
+  <h2 class="section-title">Customers</h2>
+  <div class="stats">
+    {{ stat("New conversations", m.new_conversations) }}
+    {{ stat("Customer messages", m.inbound, "in " ~ m.inbound_conversations ~ " conversations") }}
+  </div>
+
+  <h2 class="section-title">Automation</h2>
+  <div class="stats">
+    {{ stat("Auto-replies accepted by Meta", m.sent) }}
+    {% call stat("Automation rate", pct(m.automation_rate), "auto-replies ÷ customer messages") %}{{ meter(m.automation_rate, 1, "Automation rate") }}{% endcall %}
+    {% call stat("First reply by the bot", pct(m.first_response_rate), "of new conversations") %}{{ meter(m.first_response_rate, 1, "First reply by the bot") }}{% endcall %}
+  </div>
+
+  <h2 class="section-title">Staff</h2>
+  <div class="stats">
+    {{ stat("Handoffs opened", m.handoffs_opened, m.open_handoffs ~ " open now", "warn" if m.open_handoffs else "") }}
+    {{ stat("Time to claim", m.claim_wait[0]|age, "median; p90 " ~ (m.claim_wait[1]|age)) }}
+    {{ stat("Time to resolve", m.resolve_wait[0]|age, "median; p90 " ~ (m.resolve_wait[1]|age)) }}
+  </div>
+
+  <h2 class="section-title">Quality</h2>
+  <div class="stats">
+    {% call stat("Review: correct", pct(m.review_quality), "of " ~ m.reviewed ~ " reviewed") %}{{ meter(m.review_quality, 1, "Review: correct") }}{% endcall %}
   </div>
 </section>
 
-<section class="card">
-  <div class="grid">
-    {% for title, rows in (("Handoffs by reason", m.handoff_reasons), ("Decisions by language", m.languages),
-                            ("New conversations by ad", m.referrals), ("Milestones (once per contact)", m.funnel),
-                            ("Review verdicts", m.verdicts)) %}
-    <div>
-      <h2>{{ title }}</h2>
-      <table><tbody>
-        {% for name, count in rows %}<tr><td>{{ name }}</td><td>{{ count }}</td></tr>{% else %}<tr><td>None</td></tr>{% endfor %}
-      </tbody></table>
-    </div>
-    {% endfor %}
-  </div>
-</section>
+<div class="cols">
+  {% for title, rows in (("Handoffs by reason", m.handoff_reasons), ("Decisions by language", m.languages),
+                          ("New conversations by ad", m.referrals), ("Milestones (once per contact)", m.funnel),
+                          ("Review verdicts", m.verdicts)) %}
+  {% set top = (rows|map(attribute=1)|list|max) if rows else 1 %}
+  <section class="card">
+    <h2>{{ title }}</h2>
+    <ul class="breakdown">
+      {% for name, count in rows %}
+      <li><span class="name">{{ name }}</span><b>{{ count }}</b>{{ meter(count, top, name) }}</li>
+      {% else %}<li><span class="muted">None</span></li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
 
 <section class="card">
   <h2>Health</h2>
-  <dl class="facts">
-    <dt>Last webhook event</dt><dd>{{ h.last_webhook|local }}</dd>
-    <dt>Heartbeats</dt>
-    <dd>{% for component, instance, at, stale in h.heartbeats %}<span class="tag{% if stale %} error{% endif %}">{{ component }} {{ instance }}: {{ at|local("%H:%M:%S") }}{% if stale %} (down?){% endif %}</span>{% else %}None recorded{% endfor %}</dd>
-    <dt>Waiting jobs</dt><dd>{% for queue, count in h.queues %}<span class="tag">{{ queue }} {{ count }}</span>{% else %}None{% endfor %}</dd>
-    <dt>Oldest reply job</dt><dd>{{ h.oldest_job|age }}</dd>
-    <dt>Failed or uncertain sends (24 h)</dt><dd>{{ h.bad_sends }}</dd>
-    <dt>Labels waiting to sync</dt><dd>{{ h.label_backlog }}</dd>
-    <dt>Last backup</dt><dd>{{ h.last_backup|local if h.last_backup else "Not recorded yet" }}</dd>
-  </dl>
+  <div class="health">
+    <div class="hitem"><span class="hlabel">Last webhook event</span><span class="hvalue">{{ h.last_webhook|local }}</span></div>
+    <div class="hitem"><span class="hlabel">Waiting jobs</span><span class="hvalue">{% for queue, count in h.queues %}<span class="tag">{{ queue }} {{ count }}</span>{% else %}None{% endfor %}</span></div>
+    <div class="hitem"><span class="hlabel">Oldest reply job</span><span class="hvalue">{{ h.oldest_job|age }}</span></div>
+    <div class="hitem{% if h.bad_sends %} hitem-bad{% endif %}"><span class="hlabel">Failed or uncertain sends (24 h)</span><span class="hvalue">{{ h.bad_sends }}</span></div>
+    <div class="hitem{% if h.label_backlog %} hitem-warn{% endif %}"><span class="hlabel">Labels waiting to sync</span><span class="hvalue">{{ h.label_backlog }}</span></div>
+    <div class="hitem{% if not h.last_backup %} hitem-bad{% endif %}"><span class="hlabel">Last backup</span><span class="hvalue">{{ h.last_backup|local if h.last_backup else "Not recorded yet" }}</span></div>
+    <div class="hitem hitem-wide"><span class="hlabel">Heartbeats</span><span class="hvalue">{% for component, instance, at, stale in h.heartbeats %}<span class="chip {{ 'chip-bad' if stale else 'chip-ok' }}">{{ component }} {{ instance }}: {{ at|local("%H:%M:%S") }}{% if stale %} (down?){% endif %}</span> {% else %}None recorded{% endfor %}</span></div>
+  </div>
 </section>
 {% endblock %}

@@ -120,6 +120,39 @@ def test_overview_alert_and_blocker_banners():
         sql("DELETE FROM alerts WHERE key = 'worker_down'")
 
 
+def test_the_header_shows_live_counts_and_the_automation_light():
+    c = signed_in("rep")
+    cases = sql("SELECT count(*) FROM handoffs WHERE status = 'open'").scalar()
+    waiting = sql("SELECT count(*) FROM review_items WHERE status = 'open'").scalar()
+    assert cases and waiting  # the demo data has both
+    poll = c.get("/live")
+    assert poll.status_code == 200 and poll.headers["cache-control"] == "no-store"
+    assert poll.text.count('hx-swap-oob="true"') == 3
+    assert re.search(rf'id="nav-queue-count"[^>]*>{cases}<span class="sr"> open cases', poll.text)
+    assert re.search(rf'id="nav-reviews-count"[^>]*>{waiting}<span', poll.text)
+    assert "Automation on" in poll.text and "pill-ok" in poll.text
+    page = c.get("/").text  # every page carries the same parts, without the swap marker
+    assert f'id="nav-queue-count" class="badge badge-alert">{cases}<' in page
+    assert 'hx-get="/live"' in page and "hx-swap-oob" not in page
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'header test')")
+    try:
+        stopped = c.get("/live").text
+        assert "Automation stopped" in stopped and "pill-bad" in stopped
+        assert 'title="Paused by staff"' in stopped
+    finally:
+        sql("DELETE FROM automation_blockers WHERE details = 'header test'")
+
+
+def test_a_header_count_of_zero_is_hidden_and_a_huge_one_is_capped():
+    from app.dashboard.templating import templates
+
+    badge = templates.env.from_string(
+        '{% from "_ui.html" import badge %}{{ badge("b", n, "open") }}'
+    )
+    assert badge.render(n=0) == '<span id="b" class="badge"></span>'  # the CSS hides an empty badge
+    assert ">99+<" in badge.render(n=250) and ">7<" in badge.render(n=7)
+
+
 # --- Queue and conversations ---------------------------------------------------------------
 
 
