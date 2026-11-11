@@ -97,13 +97,59 @@ def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.
     }
 
 
+# A decision model answers with the probability of each option; the chosen one's maps to
+# the suitability the acceptance rule reads. ponytail: fixed cut-offs, tune them in S21.
+SUITABILITY_CUTOFFS = (("high", 0.75), ("medium", 0.5))
+LANGUAGE_CHOICES = (
+    {"value": "si", "description": "Sinhala script"},
+    {"value": "si-Latn", "description": "Singlish: Sinhala written in Latin letters"},
+    {"value": "en", "description": "English"},
+    {"value": "unknown", "description": "None of these, or too short to tell"},
+)
+
+
+def decision_body(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID) -> dict:
+    """The Decisions API request for a decision model (design §10.1, S21): the prompt as
+    text, the conversation as JSON, and two single-choice questions. The candidate
+    descriptions become the choices, so they are not repeated in the JSON."""
+    state = {k: v for k, v in content.items() if k != "candidates"}
+    descriptions = {c["key"]: c["description"] for c in content.get("candidates", [])}
+    choices = [{"value": k, "description": descriptions.get(k, k)} for k in keys]
+    choices.append({"value": HANDOFF, "description": "A person should answer this."})
+    return {
+        "model": get_settings().ai_model,
+        "input": [{"role": "user", "content": [
+            {"type": "input_text", "text": SYSTEM_PROMPT},
+            {"type": "input_json", "data": state},
+        ]}],
+        "questions": [
+            {"type": "choice", "name": "choice", "choices": choices,
+             "instructions": "Which predefined reply fits the latest customer turn?"},
+            {"type": "choice", "name": "language", "choices": list(LANGUAGE_CHOICES),
+             "instructions": "Which language is the latest customer turn written in?"},
+        ],
+        "providerOptions": {"gateway": {"tags": [f"env:{purpose}", f"request:{request_id}"]}},
+    }  # fmt: skip
+
+
 def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
            max_tokens: int) -> ModelOutcome:  # fmt: skip
     """Ask the model, waiting at most TIMEOUT in total. Never raises."""
     settings = get_settings()
     key = settings.ai_gateway_key_live if purpose == "live" else settings.ai_gateway_key_eval
-    body = request_body(content, keys, purpose, request_id, max_tokens)
-    future = CALLS.submit(_post, settings.ai_gateway_base_url, key, body)
+    if settings.ai_api == "decisions":
+        path, body, reader = (
+            "decisions",
+            decision_body(content, keys, purpose, request_id),
+            parse_decision,
+        )
+    else:
+        path, body, reader = (
+            "chat/completions",
+            request_body(content, keys, purpose, request_id, max_tokens),
+            parse,
+        )
+    future = CALLS.submit(_post, settings.ai_gateway_base_url, key, body, path)
     try:
         response = future.result(timeout=TIMEOUT)
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
@@ -114,13 +160,58 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
         future.cancel()  # a call still waiting for a thread is never sent
         log.info("model call %s: %s", request_id, type(exc).__name__)
         return ModelOutcome(status="timeout")
-    return parse(response, keys)
+    return reader(response, keys)
 
 
-def _post(base_url: str, key, body: dict) -> httpx.Response:
+def _post(base_url: str, key, body: dict, path: str = "chat/completions") -> httpx.Response:
     token = key.get_secret_value() if key is not None else ""
     headers = {"Authorization": f"Bearer {token}"} if token else {}  # no key: the Gateway says 401
-    return CLIENT.post(f"{base_url.rstrip('/')}/chat/completions", json=body, headers=headers)
+    return CLIENT.post(f"{base_url.rstrip('/')}/{path}", json=body, headers=headers)
+
+
+def parse_decision(response: httpx.Response, keys: list[str]) -> ModelOutcome:
+    """A Decisions API answer as an outcome. Anything unexpected is `invalid`."""
+    if response.status_code == 402:
+        return ModelOutcome(status="budget_rejected")
+    if response.status_code != 200:
+        return ModelOutcome(status="rejected")
+    try:
+        data = response.json()
+        usage = data.get("usage") or {}
+        tokens_in, tokens_out = usage.get("input_tokens"), usage.get("output_tokens")
+        cost = _micro(
+            _number(((data.get("provider_metadata") or {}).get("gateway") or {}).get("cost"))
+        )
+        answers = {a.get("name"): a for a in data.get("answers") or [] if isinstance(a, dict)}
+    except (ValueError, AttributeError, TypeError):
+        return ModelOutcome(status="invalid")
+    if not (isinstance(tokens_in, int) and isinstance(tokens_out, int)):
+        tokens_in = tokens_out = None
+    measured = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_micro": cost}
+    pick, language = answers.get("choice") or {}, answers.get("language") or {}
+    choice = pick.get("choice")
+    if pick.get("type") != "choice" or (choice not in keys and choice != HANDOFF):
+        return ModelOutcome(status="invalid", **measured)  # refused, missing, or out of list
+    probability = next((p.get("probability") for p in pick.get("probabilities") or []
+                        if isinstance(p, dict) and p.get("value") == choice), None)  # fmt: skip
+    if isinstance(probability, bool) or not isinstance(probability, int | float):
+        return ModelOutcome(status="invalid", **measured)
+    suitability = next((s for s, floor in SUITABILITY_CUTOFFS if probability >= floor), "low")
+    lang = language.get("choice") if language.get("type") == "choice" else None
+    lang = lang if lang in LANGUAGE_CODES else "unknown"
+    return ModelOutcome(
+        status="ok", choice=choice, suitability=suitability, language=lang, **measured
+    )
+
+
+def _number(value) -> float | None:
+    """The decision cost in USD: a string in the Gateway's answers, a number accepted too."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return value
+    try:
+        return float(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 def parse(response: httpx.Response, keys: list[str]) -> ModelOutcome:

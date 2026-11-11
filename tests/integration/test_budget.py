@@ -1,7 +1,8 @@
 """Budget and blockers against the test database (plan S11.6: T07, T08, blocker side effects).
 
 Price: $1 per million input tokens, $4 per million output tokens. With the seeded limits
-(1,500 in, 60 out) one call reserves ceil((1500 + 240) × 1.25) = 2,175 micro-USD.
+(3,000 in since migration 0006, 60 out) one call reserves ceil((3000 + 240) × 1.25) = 4,050
+micro-USD.
 """
 
 import threading
@@ -16,7 +17,7 @@ from tests.support import flow
 from tests.support import webhook as wh
 from tests.support.flow import conv, decisions, open_handoff_reasons, outbound, post, sql
 
-BOUND = 2175
+BOUND = 4050
 SPECS = {
     "T_PLAIN": {
         "variants": {"si-Latn": {"text": "Menna"}, "en": {"text": "Here"}},
@@ -154,7 +155,7 @@ def test_settings_change_the_bound():
         # ceil((100 + 240) × 1.25) = 425
         assert attempt(admit()).reserved_micro == 425
     finally:
-        sql("UPDATE settings SET value = '1500' WHERE key = 'model_max_input_tokens'")
+        sql("UPDATE settings SET value = '3000' WHERE key = 'model_max_input_tokens'")
 
 
 def test_shadow_attempts_never_touch_the_live_budget():
@@ -386,7 +387,7 @@ def test_reconciliation_uses_the_higher_total_never_the_sum(user):
     assert (p.gateway_micro, p.settled_micro, p.gateway_checked_at is not None) == (
         3_200, 3_000, True,
     )  # fmt: skip
-    # 3,200 + 2,175 fits the cap only because the two totals are not added.
+    # 3,200 + 4,050 fits the cap only because the two totals are not added.
     set_period(cap_micro=3_200 + BOUND)
     assert admit() is not None
     row = sql("SELECT * FROM reconciliations ORDER BY id DESC LIMIT 1").one()
@@ -415,7 +416,7 @@ def test_released_attempts_explain_a_higher_gateway_total(user):
     ids = [admit() for _ in range(300)]
     for attempt_id in ids:
         settle(attempt_id, "timeout")
-    # Their real cost is in the Gateway total (up to 300 × 2,175 = 652,500), not in local.
+    # Their real cost is in the Gateway total (up to 300 × 4,050 = 1,215,000), not in local.
     with transaction() as session:
         assert not reconcile.record_gateway_total(session, 600_000, user, release_ids=ids)
     assert active() == []

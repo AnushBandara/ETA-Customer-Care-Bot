@@ -10,7 +10,7 @@ services:
       POSTGRES_USER: eta
       POSTGRES_PASSWORD: test
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
-    ports: ["127.0.0.1:55432:5432"]
+    ports: ["127.0.0.1:55442:5432"]
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eta -d eta"]

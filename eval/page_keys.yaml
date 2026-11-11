@@ -1,17 +1,68 @@
-# Evaluation only (plan S17.3): the Page's usual wording for each predefined message, so a
+# Evaluation only (plan S17.3, S21): the Page's usual wording for each predefined message, so a
 # case's earlier Page reply counts as that message and context triggers ("ow" after
 # OFFER_LINK) can fire. Matched case-insensitively as a substring of the reply, first match
 # wins. The Page's own phrases; no customer data.
-OPENER_ANSWER:
-  - "messenger එකෙන් කියලා දෙන්නද"
-  - "messenger eken kiyala dennada"
-  - "whatsapp ද, messenger ද"
+# S21: also the silver label of each turn (the message the staff's reply matches). Order
+# matters: the more specific messages come first. A bare link is ambiguous (links are
+# anonymized), so it matches nothing.
+BONUS:
+  - "first50"
+  - "bonus"
+  - "බෝනස්"
+CODE_WHERE:
+  - "කෝඩ් එක දාන්න"
+PROMO_CODE:
+  - "promo"
+  - "aniwarya"
+  - "අත්‍යවශ්‍ය"
+MIN_DEPOSIT:
+  - "රු 500"
+  - "rs 500"
+  - "500 ඉදන්"
+  - "500 idan"
+WITHDRAW_HOW:
+  - "විනාඩි 5"
+  - "winadi 5"
+RECEIPT_UPLOAD:
+  - "රිසිට්"
+  - "receipt"
+  - "recipt"
+BANK_DETAILS:
+  - "payment methods"
+  - "bank details"
+  - "bank විස්තර"
+DEPOSIT_HOW:
+  - "online transfer"
+  - "online transr"
+  - "atm wlinuth"
+  - "atm වලින්"
+REGISTERED:
+  - "niyami"
+  - "නියමයි"
+  - "topup කරගෙන"
+VIDEO_HELP:
+  - "open with browser"
+  - "තිත් තුන"
+  - "dot thun"
+GAMES_LIST:
+  - "chicken rush"
+  - "aviator"
+WHATSAPP_CONTACT:
+  - "<phone>"
+  - "වට්සැප් මැසේජ් එකක් දාන්න"
+SEND_LINK:
+  - "download now"
+  - "register click"
 OFFER_LINK:
   - "ලින්ක් එක එවන්නද"
   - "link eka dnnd"
   - "link eka ewannada"
-SEND_LINK:
-  - "download now"
-REGISTRATION_STEPS:
-  - "join කියලා"
-  - "join button"
+  - "link eka ewnnada"
+  - "app eka dgena imu"
+  - "ඇප් එක දාගෙන ඉමු"
+OPENER_ANSWER:
+  - "ෆෝන් එකෙන් ගේම් ගහන්න"
+  - "phone eken game"
+  - "messenger එකෙන් කියලා දෙන්නද"
+  - "messenger eken kiyala dennada"
+  - "whatsapp ද, messenger ද"

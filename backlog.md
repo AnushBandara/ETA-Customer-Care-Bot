@@ -644,12 +644,37 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 38. Stage S21: model verification (in progress)
+
+- **Asked (2026-11-11):** "why aren't we checking the AI model?" The user created the Vercel eval key ($10 credit), then: "I like Jev." For a demo: the bot replies with Jev on the temporary test Page, no shadow mode yet.
+- **Found and fixed:**
+  1. **Jev is a decision model.** The chat endpoint refuses it (HTTP 400). The client gained `AI_API=decisions`, which calls `POST /v1/decisions` with two single-choice questions (reply and language). The chosen option's probability maps to suitability: high at 0.75, medium at 0.5. The fake Gateway serves both APIs. Unit tests added.
+  2. **Input limit 1500 → 3000** (migration 0006, code default, Settings screen). The 16 client messages' descriptions alone took about 1,500 tokens.
+  3. **Language:** the conversation's language now beats the model's guess. The model had called short Sinhala turns English.
+  4. **Descriptions** of OPENER_ANSWER, OFFER_LINK, and WITHDRAW_HOW are clearer ("how do I earn" is not a withdrawal; don't repeat the opening answer).
+  5. **Silver labels:** `eval/prepare.py` keeps the Page's reply with each turn. `labels export` labels a turn with the template the staff actually sent, using `eval/page_keys.yaml`, which now covers all 16 messages. Unit tests added.
+  6. Code review: a decision cost reported as a number (not only a string) is now counted too.
+  7. Our test PostgreSQL moved from port 55432 to **55442**: another project's container (`hayleys-test-pg`) uses 55432 and must keep running.
+- **Results** (746 held-out turns, `Docs/model-evaluation.md`):
+  - Rules alone answered 22.8% at 93.1%.
+  - Rules plus Jev answered 37.3% at 83.8% (the model's own choices 65.4%), never answered a turn staff were required for, sent nothing in the wrong language, and cost $0.03.
+  - Rules plus Gemini 2.5 Flash-Lite answered 76.1% at 49.6%.
+- **Decision (user):** Jev. Claude's recommendation, which the user did not overrule: no live AI on the real Page until the model is right at least 90% of the time, after shadow mode (S22).
+- **Demo setup (dev only, `.env`):**
+  - `MODE=live`, `AI_MODEL=typesafe-ai/jev-1.14.0`, `AI_API=decisions`, `AI_PRICE_VERSION=jev-1.14.0-2026-11`, with a `model_prices` row ($0.042 per million input tokens).
+  - `AI_GATEWAY_KEY_LIVE` reuses the eval key for the temporary test Page. The real Page needs its own live key (BUD-07).
+  - Jev answered real test messages, e.g. a misspelt deposit question, in 4–5 s.
+- **Still open in S21:** tune on the tune split only, then measure held-out once; a fluent check of about 100 labels; the user approves the thresholds.
+- **Files:** `app/routing/model_client.py`, `app/routing/acceptance.py`, `app/config.py`, `app/budget/ledger.py`, `app/dashboard/settings_ui.py`, `app/evaluation/labels.py`, `eval/prepare.py`, `eval/page_keys.yaml`, `migrations/versions/0006_model_input_limit.py`, `seed/messages.yaml`, `.env.example`, `docker-compose.test.yml`, `tests/conftest.py`, `tests/fakes/gateway.py`, `tests/unit/{test_model,test_evaluation,test_prepare}.py`, `tests/integration/{test_model,test_budget}.py`, `Docs/model-evaluation.md` (new), `Docs/technical-design.md` (v1.25), `Docs/implementation-plan.md`, `README.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.24 draft | `Docs/technical-design.md` |
+| Technical design | 1.25 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
@@ -659,6 +684,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S20: production install and rules-only pilot on the real ETA Page.** Needs, from you: Meta business verification on the client's portfolio, then App Review (record the screencast on the test Page); a domain on Cloudflare; the host computer (design §3.5). Claude then installs, connects the real Page, and starts the rules-only pilot.
-2. **S21: model verification** needs the Vercel keys (B1.7).
-3. Later, for you: check the persistent menu shows on a phone; the Sinhala and Singlish wording; a fluent review of `eval/data/labels.csv`.
+1. **The user's demo** on the test Page, with Jev replying live (dev only).
+2. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
+3. **S20: the real ETA Page.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

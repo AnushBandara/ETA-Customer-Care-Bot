@@ -258,3 +258,102 @@ def test_judge_threshold(monkeypatch, minimum, suitability, weak):
     result = ModelOutcome(status="ok", choice="SEND_LINK", suitability=suitability)
     reason = acceptance.judge(NoMessage(), result, "si", "detected").reason
     assert reason == ("MODEL_WEAK" if weak else "MODEL_INVALID")
+
+
+# --- Decisions API (decision models such as Jev, S21) ---------------------------------------
+
+
+def decision(choice="SEND_LINK", p=0.9, language="si", status=200, **extra) -> httpx.Response:
+    body = {
+        "answers": [
+            {"type": "choice", "name": "choice", "choice": choice,
+             "probabilities": [{"value": choice, "probability": p},
+                               {"value": "x", "probability": 0}]},
+            {"type": "choice", "name": "language", "choice": language},
+        ],
+        "usage": {"input_tokens": 484, "output_tokens": 93},
+        "provider_metadata": {"gateway": {"cost": "0.000020328"}},
+        **extra,
+    }  # fmt: skip
+    return httpx.Response(status, json=body)
+
+
+def test_decision_body(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_model", "typesafe-ai/jev")
+    content = {"known_language": "si", "turns": [{"from": "customer", "text": "හරි"}],
+               "candidates": [{"key": "SEND_LINK", "description": "Sends the link."}]}  # fmt: skip
+    body = model_client.decision_body(content, ["SEND_LINK", "STEPS"], "eval", RID)
+    assert body["model"] == "typesafe-ai/jev"
+    text, state = body["input"][0]["content"]
+    assert (text["type"], text["text"]) == ("input_text", model_client.SYSTEM_PROMPT)
+    assert state == {"type": "input_json", "data": {"known_language": "si",
+                                                   "turns": content["turns"]}}  # fmt: skip
+    choice, language = body["questions"]
+    assert [c["value"] for c in choice["choices"]] == ["SEND_LINK", "STEPS", "HANDOFF"]
+    assert choice["choices"][0]["description"] == "Sends the link."
+    assert choice["choices"][1]["description"] == "STEPS"  # no description: the key
+    assert [c["value"] for c in language["choices"]] == ["si", "si-Latn", "en", "unknown"]
+    assert body["providerOptions"] == {"gateway": {"tags": ["env:eval", f"request:{RID}"]}}
+
+
+@pytest.mark.parametrize(
+    ("p", "suitability"), [(0.9, "high"), (0.75, "high"), (0.6, "medium"), (0.49, "low")]
+)
+def test_parse_decision(p, suitability):
+    got = model_client.parse_decision(decision(p=p), KEYS)
+    assert (got.status, got.choice, got.language, got.suitability) == (
+        "ok", "SEND_LINK", "si", suitability)  # fmt: skip
+    assert (got.tokens_in, got.tokens_out, got.cost_micro) == (484, 93, 21)
+
+
+def test_parse_decision_handoff_and_odd_language():
+    got = model_client.parse_decision(decision("HANDOFF", language="fr"), KEYS)
+    assert (got.status, got.choice, got.language) == ("ok", "HANDOFF", "unknown")
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        decision("NOT_A_KEY"),
+        decision(p="0.9"),
+        decision(p=True),
+        httpx.Response(200, json={"answers": [{"type": "refusal", "name": "choice"}]}),
+        httpx.Response(200, json={"answers": None, "usage": {"input_tokens": "1"}}),
+    ],
+)
+def test_parse_decision_invalid(response):
+    assert model_client.parse_decision(response, KEYS).status == "invalid"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(200, content=b"not json"), httpx.Response(200, json=["x"])],
+)
+def test_parse_decision_broken_bodies(response):
+    assert model_client.parse_decision(response, KEYS).status == "invalid"
+
+
+@pytest.mark.parametrize(("status", "expected"), [(402, "budget_rejected"), (500, "rejected")])
+def test_parse_decision_errors(status, expected):
+    assert model_client.parse_decision(decision(status=status), KEYS).status == expected
+
+
+@pytest.mark.parametrize(
+    ("cost", "micro"), [(None, None), ("free", None), (True, None), (5, 5_000_000), (0.00002, 20)]
+)
+def test_decision_cost_as_a_string_or_a_number(cost, micro):
+    got = model_client.parse_decision(decision(provider_metadata={"gateway": {"cost": cost}}), KEYS)
+    assert (got.status, got.cost_micro) == ("ok", micro)
+
+
+def test_select_uses_the_decisions_api(gateway_settings, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_api", "decisions")
+    gateway_settings.script({"language": "si-Latn", "choice": "STEPS", "suitability": "medium",
+                             "cost": 0.00002})  # fmt: skip
+    got = model_client.select({"turns": [], "candidates": []}, KEYS, "shadow", RID, 60)
+    assert (got.status, got.choice, got.language, got.suitability) == (
+        "ok", "STEPS", "si-Latn", "medium")  # fmt: skip
+    assert got.cost_micro == 20
+    (call,) = gateway_settings.calls("/decisions")
+    assert call["headers"]["authorization"] == "Bearer eval-key"
+    assert call["body"]["questions"][0]["name"] == "choice"

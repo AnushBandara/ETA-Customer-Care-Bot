@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     ai_gateway_key_live: SecretStr | None = None
     ai_gateway_key_eval: SecretStr | None = None
     ai_model: str = ""
+    # "decisions" for decision models such as typesafe-ai/jev (POST /decisions), "chat" for
+    # language models (POST /chat/completions with a JSON schema). Found in S21.
+    ai_api: Literal["decisions", "chat"] = "chat"
     ai_price_version: str = ""
 
     telegram_bot_token: SecretStr | None = None

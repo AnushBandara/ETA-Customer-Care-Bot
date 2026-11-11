@@ -1,4 +1,5 @@
-"""Fake Vercel AI Gateway, OpenAI-compatible chat completions (design §10.1, §21.1).
+"""Fake Vercel AI Gateway: OpenAI-compatible chat completions and the Decisions API used by
+decision models such as Jev (design §10.1, §21.1).
 
 Script shortcuts:
 - `language`, `choice`, `suitability`: the model's JSON answer (defaults: en, HANDOFF, low)
@@ -7,6 +8,10 @@ Script shortcuts:
 - `cost`: USD added as `usage.cost`
 - `status` 402 without a body: a budget (insufficient credits) error; other 4xx/5xx: a
   generic error
+
+On /v1/decisions the same shortcuts apply: `suitability` sets the chosen option's
+probability (high 0.9, medium 0.6, low 0.3), `probability` sets it exactly, and `cost` is
+reported as a string at provider_metadata.gateway.cost.
 
 Request bodies are recorded, so tests can assert no customer names were sent.
 """
@@ -66,7 +71,41 @@ def create_app() -> FastAPI:
             "usage": usage,
         }
 
+    @app.post("/v1/decisions")
+    async def decisions(request: Request):
+        call, step = await fake.take_step(request)
+        if status := error_status(step):
+            body = BUDGET_ERROR if status == 402 else SERVER_ERROR
+            return JSONResponse(body, status_code=status)
+        if response := raw_response(step):
+            return response
+        if not is_object(call):
+            return JSONResponse(INVALID_BODY, status_code=400)
+        out = {k: step.get(k, v) for k, v in DEFAULT_OUTPUT.items()}
+        chosen = step.get("probability", PROBABILITY[out["suitability"]])
+
+        def answer(name: str, value: str, p: float) -> dict:
+            return {"type": "choice", "name": name, "choice": value,
+                    "probabilities": [{"value": value, "probability": p}]}  # fmt: skip
+
+        body = {
+            "model": call["body"].get("model", "fake-model"),
+            "answers": [
+                answer("choice", out["choice"], chosen),
+                answer("language", out["language"], 0.9),
+            ],  # fmt: skip
+            "usage": {
+                "input_tokens": step.get("tokens_in", 300),
+                "output_tokens": step.get("tokens_out", 20),
+            },  # fmt: skip
+            "provider_metadata": {"gateway": {}},
+        }
+        if "cost" in step:
+            body["provider_metadata"]["gateway"]["cost"] = str(step["cost"])
+        return body
+
     return app
 
 
+PROBABILITY = {"high": 0.9, "medium": 0.6, "low": 0.3}
 app = create_app()

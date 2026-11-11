@@ -34,7 +34,7 @@ Copy `.env.example` to `.env` first. Customer data in `Data/` is personal: read 
 | --- | --- |
 | `make check` | Lint and unit tests. The git pre-commit hook runs it. |
 | `make ci` | The local CI: a clean test stack, lint, the image, unit and integration tests with coverage, then the acceptance tests on the full stack. Required before a stage tag or a release. |
-| `make test-up`, `make test-down` | The test PostgreSQL and Redis (ports 55432 and 56379; never dev data). |
+| `make test-up`, `make test-down` | The test PostgreSQL and Redis (ports 55442 and 56379; never dev data). |
 | `make stack-up`, `make acceptance` | The whole app on the test stack with fake Meta, AI Gateway, and Telegram, and the acceptance tests T01–T17. |
 | `make image` | Build the app image and check it has its tools. |
 | `make release` | `make ci`, then tag `release-<date>-<n>` on a clean `main`. |

@@ -13,7 +13,7 @@ TEST_VERIFY_TOKEN = "test-verify-token"
 TEST_ENV = {
     "APP_ENV": "test",
     "MODE": "rules_only",
-    "DATABASE_URL": "postgresql+psycopg://eta:test@127.0.0.1:55432/eta",
+    "DATABASE_URL": "postgresql+psycopg://eta:test@127.0.0.1:55442/eta",
     "REDIS_URL": "redis://:test@127.0.0.1:56379/0",
     # The fake Meta app and Page (tests/support/webhook.py), never real credentials.
     "META_APP_ID": TEST_APP_ID,

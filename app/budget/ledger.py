@@ -24,7 +24,7 @@ from app.db.settings import get_int_setting
 log = logging.getLogger(__name__)
 
 MARGIN_PERCENT = 125  # the bound covers billing up to 25% above the token limits (§15.1)
-DEFAULT_MAX_INPUT_TOKENS = 1500
+DEFAULT_MAX_INPUT_TOKENS = 3000  # S21: 16 candidates need about 1500 alone
 DEFAULT_MAX_OUTPUT_TOKENS = 60
 
 

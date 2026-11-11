@@ -92,9 +92,12 @@ def test_prepare_writes_anonymized_turns_and_counts(export, tmp_path, capsys):
     assert kamal[1]["context"][1] == {"from": "page", "text": "Hari <NAME>, link eka <URL>",
                                       "media": []}  # fmt: skip
     assert kamal[2]["attachment_types"] == ["image"] and kamal[2]["turn_index"] == 2
+    # The Page's answer to each turn, anonymized; none after the last (only notices follow).
+    assert [r["reply"] for r in kamal] == ["Hari <NAME>, link eka <URL>", "Hari", ""]
     assert len({r["split"] for r in kamal}) == 1  # a whole thread in one split
     nimal = next(t for t in by_thread.values() if t[0]["text"] == OPENER and t is not kamal)
     assert nimal[1]["text"] == "මම <NAME>ට කිව්වා"  # suffix kept, zero-width space removed
+    assert nimal[0]["reply"] == "Ok"
 
 
 def test_thread_ids_are_stable_between_runs_and_secret(export, tmp_path):

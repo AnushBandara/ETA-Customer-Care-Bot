@@ -64,9 +64,10 @@ def judge(session: Session, result: ModelOutcome, rule_language: str | None,
     ).one_or_none()
     if message is None or not message.model_available:
         return Judgement("MODEL_INVALID")  # no longer a candidate
-    # A clear detection or a menu choice wins (LANG-02, LANG-03). The model's language
-    # fills in only where the rules had context or nothing (design §9.4).
-    if rule_reason in ("detected", "menu") or result.language not in LANGUAGES:
+    # Any rule language wins: a clear detection, the menu, or the conversation's language
+    # (LANG-02, LANG-03). The model's language fills in only where the rules had nothing
+    # (design §9.4). S21: the model called short Sinhala turns English.
+    if rule_language is not None or result.language not in LANGUAGES:
         language, reason = rule_language, rule_reason
     else:
         language, reason = result.language, "model"
