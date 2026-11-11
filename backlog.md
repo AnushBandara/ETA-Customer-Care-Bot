@@ -579,12 +579,26 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 34. B3: Meta feasibility on the test Page (in progress)
+
+- **Asked (2026-11-11):** "start b3".
+- **So far:**
+  - Graph API version pinned: `GRAPH_API_VERSION=v27.0` (the newest; v28.0 does not exist yet).
+  - Quick tunnel: `cloudflared` 2025.11.1 in a container on the `edge` network (`tunnel --url http://webhook:8001`). Through it, the webhook answers the challenge, and every other path is 404.
+  - App webhook registered by API (`POST /{app-id}/subscriptions`, object `page`, the four fields of design §7.2); the user subscribed the test Page to the same four fields in the dashboard.
+  - Findings: `/me` on a Page token needs `pages_read_engagement`; `subscribed_apps` needs `pages_manage_metadata`; the label API answers code 2, subcode 2018344 ("Privacy ToS not accepted") until the Page accepts the contact terms, and `app.meta.errors` would call that a per-contact failure (to fix in B3 step 4). `GET /me/messenger_profile` works with `pages_messaging` alone.
+  - Dev bot set up: admin user, the four seed messages (disabled), and the 125 sensitive terms imported.
+- **Fixed (branch `fix/login-referrer-policy`, design v1.20):** the first real browser login was refused ("Cross-site login refused"). With `Referrer-Policy: no-referrer`, browsers send `Origin: null` on the login form post. Caddy now sends `same-origin`.
+- **Files:** `deploy/Caddyfile`, `tests/unit/test_dashboard.py`, `Docs/technical-design.md` (v1.20), `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.19 draft | `Docs/technical-design.md` |
+| Technical design | 1.20 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |

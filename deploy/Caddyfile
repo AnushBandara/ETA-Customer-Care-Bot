@@ -9,7 +9,8 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		# Not no-referrer: then browsers send Origin: null on the login post and the login check refuses it.
+		Referrer-Policy "same-origin"
 		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
 		-Server
 	}
