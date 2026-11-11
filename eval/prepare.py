@@ -10,7 +10,9 @@ HMAC with a secret salt kept next to the output), and whole threads go to `tune`
 `heldout` by a hash of that id. The dominant opening question is tagged `opener`.
 
 One line per actionable turn goes to `<out>/turns.jsonl`: the customer's last message
-before the Page answered (earlier messages of the burst are context). It prints counts only,
+before the Page answered (earlier messages of the burst are context), and the Page's
+answer (`reply`, its messages up to the customer's next one), which gives a silver label:
+the predefined message the staff actually sent (S21). It prints counts only,
 never text. Names that are not participants (a friend mentioned in a message) are not
 caught; the reviewer removes any they see. Facebook's own notices (ad replies, call notices,
 auto-labels) are dropped.
@@ -129,8 +131,14 @@ def turns_of(names: list[str], messages: list[dict], page: str) -> list[dict]:
     for i, m in enumerate(kept):
         next_from = kept[i + 1]["from"] if i + 1 < len(kept) else "page"
         if m["from"] == "customer" and next_from == "page":
+            reply = []
+            for later in kept[i + 1 :]:
+                if later["from"] != "page":
+                    break
+                reply.append(later["text"])
             turns.append({"text": m["text"], "attachment_types": m["media"] or None,
-                          "context": kept[max(0, i - CONTEXT):i]})  # fmt: skip
+                          "context": kept[max(0, i - CONTEXT):i],
+                          "reply": "\n".join(t for t in reply if t)})  # fmt: skip
     return turns
 
 

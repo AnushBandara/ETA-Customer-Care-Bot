@@ -40,7 +40,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B3 | Meta feasibility on a test Page | M | B1, S9 | done (`Docs/meta-feasibility.md`; ad referral and live error codes in S20) |
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S20 | Production install and rules-only pilot | M | S19 | todo |
-| S21 | Model verification | M | S20, B1 (Vercel) | todo |
+| S21 | Model verification | M | S20, B1 (Vercel) | in progress: Jev chosen; tuning open (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
 | S23 | Model pilot | S | S22 | todo |
 
@@ -120,7 +120,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 | Tests | `tests/unit` (no Docker), `tests/integration` (test PostgreSQL and Redis), `tests/acceptance` (full stack). File names are `test_<area>.py`. Each `app/<area>/<module>.py` has a matching unit test file. |
 | CI | Local, since there is no remote. `make ci` is the pipeline. The git pre-commit hook runs `make check` (lint and unit tests) on every commit, and `make ci` runs before every stage tag and every release. Coverage gate: 90% on `app/` (`pytest-cov`). |
 | CD | `make release` runs `make ci`, then tags `release-<YYYYMMDD>-<n>`. The production host deploys only release tags, using the runbook upgrade steps (S16). |
-| Test stack | `docker-compose.test.yml`, project `eta-test`, PostgreSQL on port 55432 and Redis on 56379, so it never touches dev data. |
+| Test stack | `docker-compose.test.yml`, project `eta-test`, PostgreSQL on port 55442 (55432 until S21: another project uses it) and Redis on 56379, so it never touches dev data. |
 | Time | UTC in code and the database. `Asia/Colombo` only for display and schedules. |
 | Money | Integer micro-USD everywhere. |
 | IDs in logs | Internal IDs only, never names, text, or PSIDs. |
@@ -142,7 +142,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 | 0.4 | `app/config.py`: one `Settings` class (pydantic-settings) with every variable in design §19.1. It reads `/run/secrets/*` when present. With `APP_ENV=prod`, it fails at startup with a clear message listing missing values. | |
 | 0.5 | `Dockerfile`: `python:3.12-slim`, apt `postgresql-client` and `age`, `uv sync --frozen --no-dev`, non-root user `app`, `WORKDIR /app`. | |
 | 0.6 | `docker-compose.yml` with only `postgres` and `redis` for now (design §3.2 versions and settings). `scripts/dev-secrets.sh` generates `secrets/pg_password.txt` and `secrets/redis_password.txt` with random values if missing. | |
-| 0.7 | `docker-compose.test.yml`: project `eta-test`, PostgreSQL 55432, Redis 56379, fixed test passwords, `tmpfs` data so each run starts clean. | |
+| 0.7 | `docker-compose.test.yml`: project `eta-test`, PostgreSQL 55442, Redis 56379, fixed test passwords, `tmpfs` data so each run starts clean. | |
 | 0.8 | `Makefile` targets: `up`, `down`, `test-up`, `test-down`, `lint` (`ruff check . && ruff format --check .`), `fmt`, `test-unit` (`pytest -q tests/unit`), `test-int` (`pytest -q tests/integration`), `test` (all tests), `check` (`lint` then `test-unit`, fast, no Docker), `ci` (`test-down`, `test-up`, `lint`, all tests with coverage, fail under 90%, then `test-down`). | |
 | 0.9 | `.env.example` with every variable from design §19.1 and no secret values. `tests/conftest.py` with settings for the test stack. `tests/integration/test_smoke.py` connects to the test PostgreSQL and Redis. `tests/unit/test_config.py` covers `Settings` (secret files, missing values in prod). | |
 | 0.10 | `.githooks/pre-commit` runs `make check`. Enable it with `git config core.hooksPath .githooks`. Verify that a commit with a failing unit test is rejected. | `.githooks/pre-commit` |

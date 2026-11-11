@@ -35,7 +35,7 @@ NUMBERS = {
     "debounce_ms": (0, 10000, 1500),
     "near_cap_warning_percent": (1, 100, 80),
     "model_context_turns": (0, 10, 4),
-    "model_max_input_tokens": (200, 8000, 1500),
+    "model_max_input_tokens": (200, 8000, 3000),
     "model_max_output_tokens": (20, 500, 60),
 }
 SUITABILITY = ("high", "medium", "low")

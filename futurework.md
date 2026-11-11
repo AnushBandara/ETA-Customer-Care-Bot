@@ -30,6 +30,8 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Automatic Gateway spend reconciliation via API | If Vercel offers a usable usage API. V1 uses a manual weekly entry. | BUD-07, design §15.4 | 2026-11-09 |
 | Check the ad referral and whether the opener is an ad template message (B3 item 10) | In the rules-only pilot (S20), from the first real ad messages, or with a small test ad on the test Page. | B3 | 2026-11-11 |
 | Compare live Meta error codes with the documented ones (rate limit, outside the 24-hour window) | When the first real case appears; `outbound_messages.error_code` keeps it. | B3 | 2026-11-11 |
+| Tune Jev to at least 90% right when it chooses (tune split only), a fluent check of about 100 held-out labels, and user approval of the thresholds | Before S22; `Docs/model-evaluation.md`. | S21 | 2026-11-11 |
+| A separate live Vercel key with its own budget | Before the real Page; the dev demo reuses the eval key. | S21, BUD-07 | 2026-11-11 |
 | Confirm the persistent menu shows in the Messenger app | Before S19's scripted session; the API confirms it is set. | B3 | 2026-11-11 |
 | Evaluations screen in the dashboard | If staff start reviewing evaluations regularly. V1 uses an offline report. | Requirements §7 | 2026-11-09 |
 | Self-hosted Langfuse (LLM tracing) | Deferred since v1.0. | Requirements v1.0 decisions | 2026-11-09 |

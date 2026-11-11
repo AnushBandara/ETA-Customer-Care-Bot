@@ -34,6 +34,15 @@ def test_prelabel():
     assert plain == {"expected_language": "si-Latn", "acceptable_keys": "", "handoff_required": "",
                      "reason": ""}  # fmt: skip
     assert labels.prelabel(row(1, text="ok"), terms)["expected_language"] == ""
+    # Silver label: the message the Page's own reply matches (S21).
+    keys = {"SEND_LINK": ["download now"]}
+    sent = labels.prelabel(row(1, text="link eka", reply="Tap Download now"), terms, keys)
+    assert (sent["acceptable_keys"], sent["handoff_required"]) == ("SEND_LINK", "no")
+    free = labels.prelabel(row(1, text="link eka", reply="Hari"), terms, keys)
+    assert (free["acceptable_keys"], free["handoff_required"]) == ("", "")
+    image = labels.prelabel(row(1, text="", attachment_types=["image"], reply="download now"),
+                            terms, keys)  # fmt: skip
+    assert (image["acceptable_keys"], image["reason"]) == ("", "MEDIA")  # a handoff wins
 
 
 @pytest.mark.parametrize(

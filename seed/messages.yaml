@@ -20,7 +20,7 @@ messages:
 - key: OPENER_ANSWER
   name: Answer the opening question
   model_available: true
-  description: Answers a customer who asks what this is or how to earn with it, usually the opening question from the ad. Says it is for playing games on the phone and asks whether to explain the setup here on Messenger or on a WhatsApp call.
+  description: Answers a customer who asks what this is, or how to earn or make money with it (for example "salli hoyanne kohomada", "meken salli ganne kohomada"), usually the opening question from the ad. Says it is for playing games on the phone and asks whether to explain the setup here on Messenger or on a WhatsApp call. Only if this answer was not sent earlier in the conversation.
   variants:
     si:
       text: "හායි, මේකේ තියෙන්නේ Phone එකෙන් Game ගහන්න\nමේක හදාගන්න විදිහ ඔයාට Messenger එකෙන් කියලා දෙන්නද නැත්නම් Whatsapp Call එකකින් කියලා දෙන්නද.."
@@ -59,7 +59,7 @@ messages:
 - key: OFFER_LINK
   name: Offer the link
   model_available: true
-  description: For a customer who chose to continue on Messenger, or who wants to start. Asks whether they already have the link or would like it sent.
+  description: For a customer who chose to continue on Messenger, or who wants to start, or who asks again how it works or how to earn after the opening answer was already sent. Asks whether they already have the link or would like it sent.
   variants:
     si:
       text: "හරී.. ඔයා ගාව ලින්ක් එක තියෙනවාද නැත්නම් ලින්ක් එක එවන්නද"
@@ -288,7 +288,7 @@ messages:
 - key: WITHDRAW_HOW
   name: How to withdraw
   model_available: true
-  description: For a customer who asks how to withdraw or take money out. Says they can withdraw to any bank in Sri Lanka within 5 minutes, by themselves, without agents.
+  description: For a customer who already plays and asks how to withdraw their winnings or take money out to a bank. Not for someone asking how to earn or make money with this (that is the opening question). Says they can withdraw to any bank in Sri Lanka within 5 minutes, by themselves, without agents.
   variants:
     si:
       text: "ඔයාට ලංකාවේ ඕනම බෑන්ක් එකකට විනාඩි 5න් ගන්න පුලුවන් .. Agent ලා ඕනේ නෑ ඔයාට​ම කෙලින්ම සල්ලි දාන්න ගන්න පුලුව​න්"

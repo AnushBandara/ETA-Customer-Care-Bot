@@ -2,7 +2,8 @@
 races during the call, budget, recovery, and shadow mode).
 
 Each test drives the real flow: signed webhook, then the decide job, with MODE=live unless
-it says otherwise. Price: $1 and $4 per million tokens, so one call reserves 2,175 micro-USD.
+it says otherwise. Price: $1 and $4 per million tokens, so one call reserves 4,050 micro-USD
+(3,000 input tokens since migration 0006).
 """
 
 import json
@@ -20,7 +21,7 @@ from tests.support import webhook as wh
 from tests.support.flow import PAGE, conv, decisions, open_handoff_reasons, outbound, post, sql
 
 PSID = "psid-private-7"
-BOUND = 2175
+BOUND = 4050
 LINK_TEXT = "mata app eka download karanna one"  # Singlish, no rule matches
 SPECS = {
     "T_LINK": {
@@ -70,7 +71,7 @@ def live(monkeypatch, fake_gateway):
             sql("DELETE FROM eval.results WHERE run_id > :r", r=last_run)
             sql("DELETE FROM eval.runs WHERE id > :r", r=last_run)
             sql("UPDATE settings SET value = '\"high\"' WHERE key = 'model_suitability_min'")
-            sql("UPDATE settings SET value = '1500' WHERE key = 'model_max_input_tokens'")
+            sql("UPDATE settings SET value = '3000' WHERE key = 'model_max_input_tokens'")
             sql("UPDATE settings SET value = '4' WHERE key = 'model_context_turns'")
 
 
@@ -246,12 +247,19 @@ def unclear_turn_in(language: str, reason: str) -> None:
     flow.run_jobs("decide")
 
 
-def test_model_language_fills_in_for_a_context_language(catalog, fake_gateway):
+def test_the_conversation_language_beats_the_model_language(catalog, fake_gateway):
     fake_gateway.script({"language": "en", "choice": "T_LINK", "suitability": "high"})
     unclear_turn_in("si-Latn", "detected")
     d = decisions(PSID)[-1]
-    assert (d.status, d.language, d.language_reason) == ("selected", "en", "model")
+    assert (d.status, d.language, d.language_reason) == ("selected", "si-Latn", "context")
     assert conv(PSID).language == "si-Latn"  # the model never changes the remembered language
+
+
+def test_model_language_fills_in_when_the_rules_have_none(catalog, fake_gateway):
+    fake_gateway.script({"language": "en", "choice": "T_LINK", "suitability": "high"})
+    say("qwrt zxcv")
+    d = decisions(PSID)[-1]
+    assert (d.status, d.language, d.language_reason) == ("selected", "en", "model")
 
 
 def test_a_menu_choice_beats_the_model_language(catalog, fake_gateway):
@@ -357,7 +365,7 @@ def test_message_changed_during_the_call(
 def test_the_call_that_reaches_the_cap_sends_nothing(catalog, fake_gateway):
     set_period(cap_micro=BOUND)
     fake_gateway.script(
-        {"language": "si-Latn", "choice": "T_LINK", "suitability": "high", "cost": 0.002175}
+        {"language": "si-Latn", "choice": "T_LINK", "suitability": "high", "cost": 0.00405}
     )
     say(LINK_TEXT)
     model_handoff("BUDGET_PAUSED", "BUDGET_PAUSED")
@@ -532,7 +540,7 @@ def test_context_turns_keys_redaction_and_trimming(catalog):
         limit = context.estimate_request(trimmed, ["T_LINK"])
         sql("UPDATE settings SET value = :v WHERE key = 'model_max_input_tokens'", v=str(limit))
         assert build()["turns"] == trimmed["turns"]
-    sql("UPDATE settings SET value = '1500' WHERE key = 'model_max_input_tokens'")
+    sql("UPDATE settings SET value = '3000' WHERE key = 'model_max_input_tokens'")
     sql("UPDATE settings SET value = '0' WHERE key = 'model_context_turns'")
     assert build()["turns"] == [{"from": "customer", "text": "latest one"}]
 

@@ -5,8 +5,10 @@
 
 `export` picks a balanced sample of the anonymized turns from eval/prepare.py and pre-labels
 it on this machine with the bot's own detectors: the expected language (this turn, else the
-last clear one before it), and a handoff for media and sensitive terms. Acceptable message
-keys and every other handoff are left for the fluent reviewer, who corrects the whole file.
+last clear one before it), and a handoff for media and sensitive terms. Otherwise the
+acceptable key is the predefined message the Page's own reply matches (eval/page_keys.yaml),
+a silver label (S21); a reply that matches none leaves the case unlabeled. The fluent
+reviewer corrects the whole file.
 Pre-labels come from the same code the rules route uses, so only reviewed labels give a
 fair score. The CSV opens in Excel with Sinhala intact (UTF-8 with a byte order mark).
 
@@ -30,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.db.models.eval import EvalCase
 from app.db.models.messages import Message
 from app.db.session import transaction
+from app.evaluation.run_eval import PAGE_KEYS, load_page_keys, page_key
 from app.messages.validate import LANGUAGES
 from app.routing.language import detect
 from app.routing.normalize import normalize
@@ -78,7 +81,7 @@ def sample(rows: Iterable[dict], size: int = SAMPLE) -> list[dict]:
     return chosen
 
 
-def prelabel(row: dict, terms: Iterable[Term]) -> dict[str, str]:
+def prelabel(row: dict, terms: Iterable[Term], page_keys: dict | None = None) -> dict[str, str]:
     language = detect(row["text"])
     expected = language.language if language.confident else ""
     if not expected:  # the last clear language before this turn
@@ -94,6 +97,8 @@ def prelabel(row: dict, terms: Iterable[Term]) -> dict[str, str]:
     elif (topic := match(normalize(row["text"]), terms)) is not None:
         reason = "HUMAN_REQUESTED" if topic == HUMAN else "SENSITIVE_TOPIC"
         labels |= {"handoff_required": YES, "reason": reason}
+    elif key := page_key(row.get("reply") or "", page_keys or {}):
+        labels |= {"acceptable_keys": key, "handoff_required": NO}  # what the staff sent
     return labels
 
 
@@ -105,8 +110,10 @@ def _shown(row: dict) -> str:
     return " | ".join(one(m) for m in row["context"][-SHOWN_CONTEXT:])
 
 
-def export(session: Session, turns: Path, out: Path, size: int = SAMPLE) -> int:
+def export(session: Session, turns: Path, out: Path, size: int = SAMPLE,
+           page_keys: Path = PAGE_KEYS) -> int:  # fmt: skip
     terms = load_terms(session)
+    replies = load_page_keys(page_keys)
     chosen = sample(read_turns(turns).values(), size)
     with out.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, COLUMNS)
@@ -117,7 +124,7 @@ def export(session: Session, turns: Path, out: Path, size: int = SAMPLE) -> int:
                 "opener": YES if row["opener"] else NO,
                 "media": " ".join(row["attachment_types"] or []),
                 "context": _shown(row), "text": row["text"], "notes": "auto pre-label",
-                **prelabel(row, terms),
+                **prelabel(row, terms, replies),
             })  # fmt: skip
     return len(chosen)
 
