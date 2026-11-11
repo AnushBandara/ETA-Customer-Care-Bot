@@ -86,12 +86,22 @@ services:
     ports: ["127.0.0.1:55001:8001"]
     depends_on: &after_migrate
       migrate: { condition: service_completed_successfully }
+    # As in docker-compose.yml, so `up --wait` returns only once the apps listen (a busy
+    # machine once started T01 before the webhook was ready).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u, urllib.error as e\ntry: u.urlopen('http://127.0.0.1:8001/webhooks/meta')\nexcept e.HTTPError as x: raise SystemExit(x.code != 403)\nraise SystemExit(1)"]
+      interval: 2s
+      retries: 30
 
   dashboard:
     <<: *app
     command: ["uvicorn", "app.dashboard.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
     ports: ["127.0.0.1:55000:8000"]
     depends_on: *after_migrate
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      retries: 30
 
   worker-fast:
     <<: *app
