@@ -108,6 +108,8 @@ def error(code, subcode=None, status=400):
         (error(1200), errors.RETRYABLE, "temporary"),
         (error(10, 2018278), errors.PERMANENT, "outside_window"),
         (error(551), errors.PERMANENT, "recipient_unavailable"),
+        (error(2, 2018344), errors.PERMISSION, "label_terms_not_accepted"),
+        (error(2), errors.PERMANENT, "http_400"),
         (error(190), errors.AUTH, "token_invalid"),
         (error(190, 463, status=401), errors.AUTH, "token_invalid"),
         (error(10), errors.PERMISSION, "permission"),

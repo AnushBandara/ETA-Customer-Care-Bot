@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.20 draft · **Date** 11 November 2026  
+**Version** 1.21 draft · **Date** 11 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.2](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1453,7 +1453,7 @@ The queue and review pages refresh every 10 s with `hx-trigger="every 10s"` on t
 
 ### 16.3 Business Suite link
 
-The conversation page shows **Open in Business Suite** only if step 1 proves a stable deep-link format for a PSID. Otherwise it shows the customer's name and the `Human Needed` label, so staff can find the chat in the labeled Business Suite inbox [HND-02].
+B3 found no stable deep link from a PSID (the inbox address uses an ID the webhook never provides; `Docs/meta-feasibility.md`). So the conversation page shows the customer's name and the `Human Needed` label, so staff can find the chat in the labeled Business Suite inbox [HND-02].
 
 ### 16.4 Metrics
 
@@ -1544,7 +1544,7 @@ The dashboard shows the same alerts as a banner.
 | `REDIS_URL` | `redis://:<pw>@redis:6379/0` |
 | `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` | Webhook verification |
 | `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` | Page and Send API |
-| `GRAPH_API_VERSION` | Pinned in step 1, for example `v2X.0` |
+| `GRAPH_API_VERSION` | Pinned in B3: `v27.0` |
 | `IGNORED_ECHO_APP_IDS` | Comma-separated, usually empty |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
 | `AI_GATEWAY_KEY_LIVE`, `AI_GATEWAY_KEY_EVAL` | Separate keys and Gateway budgets [BUD-07] |
@@ -1719,6 +1719,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S17 evaluation tooling (v1.18) | The three data scripts are one, `eval/prepare.py`, because `python -I` cannot import sibling modules; it uses the standard library only. The other tools live in `app/evaluation/` so they ship in the image for S21. Pre-labels are made locally with the bot's own detectors (the owner decided Claude reads no turn text), so only labels a person reviewed give a fair score. `decide(..., evaluation=...)` and `act(..., evaluation=True)` skip the live budget pause and ledger; each case is staged as a throwaway conversation in a rolled-back transaction, so live tables keep nothing. `eval/page_keys.yaml` maps the Page's usual wording to message keys, so context triggers can fire on export cases. A failed model call is recorded as `model_<status>`, a broken case as `eval_error:<type>`, and a spent evaluation budget stops the run. `eval.cases` gains `attachment_types` and a `synthetic` source (migration 0005). The B2 sensitive-term draft drops the bare word for money, which matched the ad's opening question; `MONEY_MENTIONS_TO_STAFF=true` restores it. `app/tools/sensitive.py` replaces the term list from YAML. The image carries `seed/` and `eval/page_keys.yaml`. Known gaps for S21: in a model run, the model sees an earlier Page reply as staff text, not as a message key, and the model call happens inside the case's transaction. |
 | S18 full stack (v1.19) | Compose has every service of §3.2, with fixed worker and beat hostnames (stable heartbeat rows), `./backups` on `worker-bg`, and health checks on `webhook` (the challenge without a token answers 403) and `dashboard` (`/healthz`); Caddy waits for a healthy dashboard. `cloudflared` stays commented out until B1. Acceptance runs the whole app in the test Compose project (profile `stack`) against the fakes; `make acceptance` brings it up and removes it again, so its workers never race the in-process tests. T11 is covered by the evaluation integration tests and T17 by `scripts/chaos.sh`, which pauses PostgreSQL for 5 s instead of restarting it (the test database lives in tmpfs). **Fixed:** the decide job was published at once although due after the debounce, so the worker dropped it and every reply waited for the 10-second sweep (reply p95 11 s under load). It is now published with the debounce as countdown, and `run_job` sends any job that arrives early back with the time left. `publish_after_commit(None)` publishes nothing. `scripts/security_check.sh` checks published ports, backend isolation (with a probe that must first reach Redis), webhook routes, and secrets in container environments and logs. |
 | B3 fix (v1.20) | The dashboard sends `Referrer-Policy: same-origin`, not `no-referrer`. With `no-referrer` a browser sends `Origin: null` on the login form post, so the login origin check refused every real browser login (found on the first real login; the tests posted without a browser). Other sites still get no referrer. |
+| B3 Meta feasibility (v1.21) | Results in `Docs/meta-feasibility.md`. Graph API pinned to `v27.0`. Echo `metadata`, quick-reply payloads, `first_name`, custom labels (list, create, assign, remove, visible in Business Suite), Messenger profile, staff echoes (`app_id` of the Business Suite inbox, stored as `echo_staff`), and return to bot work as designed; `IGNORED_ECHO_APP_IDS` stays empty. The Page token needs `pages_messaging`, `pages_manage_metadata` (label assign), `pages_read_engagement`, and `pages_show_list`. The label API answers code 2, subcode 2018344 until a Page admin accepts the contact-label terms (adding any label in the Business Suite inbox does it); `app.meta.errors` now calls that `label_terms_not_accepted`, an admin permission outcome. No stable Business Suite deep link exists (§16.3 keeps the fallback). Still open: live rate-limit and outside-window codes, ad referral and the opener template (S20), and the persistent menu showing on a phone. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |

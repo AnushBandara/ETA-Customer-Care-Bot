@@ -20,6 +20,8 @@ OK, RETRYABLE, PERMANENT, AUTH, PERMISSION, UNCERTAIN = (
 RATE_LIMIT_CODES = frozenset({4, 17, 32, 613})
 TEMPORARY_CODE = 1200
 OUTSIDE_WINDOW = (10, 2018278)
+# The label API until a Page admin accepts the contact-label terms (seen in B3).
+LABEL_TERMS = (2, 2018344)
 UNAVAILABLE_CODE = 551
 TOKEN_CODE = 190
 
@@ -47,6 +49,8 @@ def classify(result: httpx.Response | Exception) -> Outcome:
         return Outcome(UNCERTAIN, f"http_{result.status_code}", code, subcode)
     if (code, subcode) == OUTSIDE_WINDOW:
         return Outcome(PERMANENT, "outside_window", code, subcode)
+    if (code, subcode) == LABEL_TERMS:
+        return Outcome(PERMISSION, "label_terms_not_accepted", code, subcode)
     if code == UNAVAILABLE_CODE:
         return Outcome(PERMANENT, "recipient_unavailable", code, subcode)
     if code == TOKEN_CODE:

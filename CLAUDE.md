@@ -2,7 +2,7 @@
 
 A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, Singlish, or English using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap stops all automated replies when reached.
 
-**Stage:** S0 to S18 and B2 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling, evaluation tooling, full stack). Next: **S19** (end to end on the test Page), which needs **B1** and **B3** first, with **B1** (the user's account setup) running in parallel. Check the progress table in the implementation plan for the current stage.
+**Stage:** S0 to S18, B2, and B3 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling, evaluation tooling, full stack, Meta feasibility). B1 (the user's account setup) is partly done: the test Meta app and Page, Telegram, and the backup key; business verification, a domain, the host, and Vercel are still open. Next: **S19** (end to end on the test Page, on a Cloudflare quick tunnel). Check the progress table in the implementation plan for the current stage.
 
 ## Read first
 
@@ -12,6 +12,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 | [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.19. Source of truth for *how*: stack, schema, flows, tests. |
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
+| [Docs/meta-feasibility.md](Docs/meta-feasibility.md) | B3 results: what the real Meta platform does on the test Page (token permissions, labels, echoes, deep link, open items). |
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
 | [futurework.md](futurework.md) | Ideas and decisions deferred to later. |
 

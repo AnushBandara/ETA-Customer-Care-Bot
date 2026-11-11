@@ -579,7 +579,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
-### 34. B3: Meta feasibility on the test Page (in progress)
+### 34. B3: Meta feasibility on the test Page
 
 - **Asked (2026-11-11):** "start b3".
 - **So far:**
@@ -589,7 +589,10 @@ A log of all work on this project, oldest first. Add a new entry after every tas
   - Findings: `/me` on a Page token needs `pages_read_engagement`; `subscribed_apps` needs `pages_manage_metadata`; the label API answers code 2, subcode 2018344 ("Privacy ToS not accepted") until the Page accepts the contact terms, and `app.meta.errors` would call that a per-contact failure (to fix in B3 step 4). `GET /me/messenger_profile` works with `pages_messaging` alone.
   - Dev bot set up: admin user, the four seed messages (disabled), and the 125 sensitive terms imported.
 - **Fixed (branch `fix/login-referrer-policy`, design v1.20):** the first real browser login was refused ("Cross-site login refused"). With `Referrer-Policy: no-referrer`, browsers send `Origin: null` on the login form post. Caddy now sends `same-origin`.
-- **Files:** `deploy/Caddyfile`, `tests/unit/test_dashboard.py`, `Docs/technical-design.md` (v1.20), `backlog.md`.
+- **Then (branch `stage/b3-meta-feasibility`, tag `stage-b3`):** the tester messaged the test Page from their own account. Opener → reply with the first name in Singlish → both buttons worked; a staff reply in Business Suite opened a silent handoff; return to bot made the bot reply again. Labels: the Page accepted the label terms by adding a label in Business Suite; the token got `pages_manage_metadata`, `pages_read_engagement`, and `pages_show_list` (approved through the Graph API Explorer, then generated again); bot labels are visible in Business Suite. All ten B3 items are in `Docs/meta-feasibility.md`: eight proven, the deep link does not exist (fallback kept), and ad referral plus live error codes wait for S20 (`futurework.md`).
+- **Fixed:** `make ci` once failed T01 with "Server disconnected": the test stack's webhook and dashboard had no health checks, so `up --wait` returned before they listened (the dev stack was busy at the same time). They now have the same checks as `docker-compose.yml`.
+- **Code:** `app.meta.errors` names the label-terms error (code 2, subcode 2018344) `label_terms_not_accepted`, an admin permission outcome; unit tests added. `.env.example` pins `v27.0`.
+- **Files:** `deploy/Caddyfile`, `app/meta/errors.py`, `tests/unit/test_dashboard.py`, `tests/unit/test_graph.py`, `.env.example`, `docker-compose.test.yml`, `Docs/meta-feasibility.md` (new), `Docs/technical-design.md` (v1.21), `Docs/implementation-plan.md`, `CLAUDE.md`, `futurework.md`, `backlog.md`.
 
 ---
 
@@ -598,7 +601,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.20 draft | `Docs/technical-design.md` |
+| Technical design | 1.21 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
@@ -608,6 +611,6 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **The build is ready for real accounts.** S19 (end to end on the test Page) needs B1 (accounts, Page, tunnel) and B3 (Meta checks) first. Later, for you: the Sinhala wording, the real download link, and a fluent review of `eval/data/labels.csv`.
-2. **B1 [HUMAN]: accounts and host setup.** In progress (entry 33): everything B3 and S19 need is done (Meta app, test Page, verify token, Telegram, backup key; a quick tunnel stands in for the domain). Still open: business verification (B1.4), Vercel (by S21), host and domain (by S20). **B3 can start now.**
-3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.
+1. **S19: end to end on the test Page.** The scripted session of the plan, on the same setup as B3 (quick tunnel, rules only). Before it: confirm the persistent menu shows on a phone.
+2. **B1 [HUMAN], still open:** business verification on the client's portfolio (B1.4), then App Review after S19; a domain and the host computer (by S20); Vercel keys (by S21).
+3. Later, for you: the Sinhala wording, the real download link, and a fluent review of `eval/data/labels.csv`.
