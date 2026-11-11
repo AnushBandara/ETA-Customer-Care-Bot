@@ -110,7 +110,7 @@ def test_caddyfile_headers_and_proxy():
     assert "reverse_proxy dashboard:8000" in caddy
     assert "reverse_proxy webhook" not in caddy
     for header in ("Strict-Transport-Security", "X-Frame-Options \"DENY\"", "nosniff",
-                   "Referrer-Policy \"no-referrer\"", "script-src 'self'",
+                   "Referrer-Policy \"same-origin\"", "script-src 'self'",
                    "frame-ancestors 'none'"):  # fmt: skip
         assert header in caddy
     assert "unsafe-inline" not in caddy
