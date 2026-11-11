@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 
 from app.db.models.messages import Message, SensitiveTerm
 from app.db.models.users import User
@@ -32,13 +32,13 @@ def db():
 
 def test_the_draft_messages_import_disabled(db):
     session, user = db
-    session.execute(text("DELETE FROM messages WHERE key IN ('OPENER_ANSWER', 'OFFER_LINK', "
-                         "'SEND_LINK', 'REGISTRATION_STEPS')"))  # fmt: skip
-    counts = import_messages(session, load("messages.yaml"), user)
-    assert counts["created"] == 4
+    doc = load("messages.yaml")
+    keys = [m["key"] for m in doc["messages"]]
+    session.execute(delete(Message).where(Message.key.in_(keys)))
+    counts = import_messages(session, doc, user)
+    assert counts["created"] == len(keys) == 17
     statuses = dict(session.execute(
-        select(Message.key, Message.status).where(Message.key.in_(
-            ("OPENER_ANSWER", "OFFER_LINK", "SEND_LINK", "REGISTRATION_STEPS")))
+        select(Message.key, Message.status).where(Message.key.in_(keys))
     ).all())  # fmt: skip
     assert set(statuses.values()) == {"disabled"}
 

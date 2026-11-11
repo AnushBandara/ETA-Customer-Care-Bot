@@ -596,12 +596,29 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 35. The client's message templates
+
+- **Asked (2026-11-11):** the user shared the client's Sinhala and Singlish message templates. "Are these going to be fine?" Claude advised keeping the money questions with staff. The user: "none of these are directly related to money, they are just instructions. I want our system to be able to send these messages as well."
+- **Decisions (user):** "How-to only": the bot answers how-to questions about money; problems (money sent but not received, a receipt that will not upload) go to staff. Bonus: "Bot sends it", although Claude flagged Meta's rules on promotions for real-money games as a risk to App Review and the Page.
+- **Changed (branch `chore/client-message-templates`):**
+  - `seed/messages.yaml`: 17 messages from the templates (was 4). New messages are the WhatsApp number, the registration video, video help, registration done, how to deposit, where the bank details are, the receipt upload, the games list, how to withdraw, the promo code, the minimum amount, the bonus, and where the code goes. Every customer question in the templates is a trigger, with buttons linking the steps. The real link is `https://www.etaplay.com`; the video is on `youtube.com`. Zero-width spaces were removed and English spellings fixed. Claude wrote the English versions and filled gaps in the Singlish (the templates repeat the Sinhala opener there).
+  - `seed/sensitive_terms.yaml`: the deposit, withdrawal, and payment topics are replaced by `payment_problem`. Without this, "deposit karanne kohomada" would have gone to staff before its trigger.
+  - Model prompt (`2026-11-11.1`): hand off payment *problems*, not every payment question.
+  - Tests: the seed term test checks problems and how-to questions; a new test checks that no seeded trigger contains a sensitive term; the seed import test counts the file's messages.
+  - Requirements v2.3 (§4.1 step 4, MSG-CAT-03, §13), design v1.22 (§10.2, §24), `CLAUDE.md`, `futurework.md`.
+- **For the user:**
+  - The templates show a bank-details screenshot. Messages are text only, so the bot says where the button is instead; check that the button is really called "Deposit".
+  - One template gives the WhatsApp number as `075531893`, which is one digit short; `0755318931` is used everywhere.
+- **Files:** `seed/messages.yaml`, `seed/sensitive_terms.yaml`, `app/routing/model_client.py`, `tests/unit/test_sensitive_tool.py`, `tests/integration/test_seed_files.py`, `Docs/messenger-support-v1-requirements.md` (v2.3), `Docs/technical-design.md` (v1.22), `CLAUDE.md`, `futurework.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.2 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.21 draft | `Docs/technical-design.md` |
+| Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.22 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
@@ -613,4 +630,4 @@ Follow `Docs/implementation-plan.md`:
 
 1. **S19: end to end on the test Page.** The scripted session of the plan, on the same setup as B3 (quick tunnel, rules only). Before it: confirm the persistent menu shows on a phone.
 2. **B1 [HUMAN], still open:** business verification on the client's portfolio (B1.4), then App Review after S19; a domain and the host computer (by S20); Vercel keys (by S21).
-3. Later, for you: the Sinhala wording, the real download link, and a fluent review of `eval/data/labels.csv`.
+3. Later, for you: check the Sinhala and Singlish wording, and a fluent review of `eval/data/labels.csv`.
