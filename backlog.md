@@ -570,9 +570,11 @@ A log of all work on this project, oldest first. Add a new entry after every tas
   - B1.1: test Meta app "Temp ETA Support Bot" (development mode), filed under the user's own business portfolio for now. The real ETA Page will use a separate app under the client's portfolio.
   - B1.2: test Page "ETA Support Test" connected. Page token checked with Meta: type Page, never expires (data access renews within 90 days), scopes `pages_messaging` and `public_profile`. Three other Pages of the portfolio are listed on the app and cannot be removed there; they get no token and no subscription.
   - B1.3: verify token set.
+  - B1.6: Telegram bot `@eta_support_alerts_bot` in the private group "ETA Alerts"; chat ID saved; a test message arrived. If the group is upgraded (for example by adding an admin), its ID changes and must be updated.
+  - B1.9: `age` key pair made with the app image (`age-keygen`); a lock-and-unlock test passed; the public key is in `.env`; the user stored the private key off the computer, and the file was deleted.
 - **Decision (user):** no domain yet. B1.5 is replaced for testing by a Cloudflare quick tunnel (random `trycloudflare.com` address, no account), which Claude starts in B3. A domain and the named tunnel are needed before S20 (`futurework.md`).
 - **For B3:** label and Messenger profile calls need `pages_manage_metadata` on the token; add it then.
-- **Still to do:** B1.4 (business verification, on the client's portfolio), B1.6 Telegram, B1.9 backup key; B1.7 Vercel (by S21), B1.8 host (by S20).
+- **Still to do:** B1.4 (business verification, on the client's portfolio); B1.7 Vercel (by S21); B1.8 host (by S20); a domain (by S20). Lock the bot with BotFather `/setjoingroups` → Disable.
 - **Files:** `backlog.md`, `futurework.md`.
 
 ---
@@ -593,5 +595,5 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 Follow `Docs/implementation-plan.md`:
 
 1. **The build is ready for real accounts.** S19 (end to end on the test Page) needs B1 (accounts, Page, tunnel) and B3 (Meta checks) first. Later, for you: the Sinhala wording, the real download link, and a fluent review of `eval/data/labels.csv`.
-2. **B1 [HUMAN]: accounts and host setup.** In progress (entry 33): Meta app, test Page, and verify token done. Next: Telegram (B1.6) and the backup key (B1.9). Testing uses a quick tunnel, so B3 can start after those.
+2. **B1 [HUMAN]: accounts and host setup.** In progress (entry 33): everything B3 and S19 need is done (Meta app, test Page, verify token, Telegram, backup key; a quick tunnel stands in for the domain). Still open: business verification (B1.4), Vercel (by S21), host and domain (by S20). **B3 can start now.**
 3. Then S18 onward in order. B3 (Meta feasibility) can start once B1 is done.
