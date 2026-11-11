@@ -9,449 +9,368 @@
 # promo codes, and the first-deposit bonus are automated (user decision, 2026-11-11).
 # Problems stay with staff through the sensitive-term list: money sent but not received,
 # a receipt that will not upload, a withdrawal that fails, refunds, and complaints.
-# Messages are text only: the template's bank-details screenshot cannot be sent.
+# The si and si-Latn texts are the client's exact characters, copied by a script from the
+# template file (including its stray zero-width spaces). The only change: the image marker
+# " [Screenshot.jpg]" is left out, because messages are text only. The client's Singlish
+# section keeps some answers in Sinhala script, and has no answer for CODE_WHERE (a Singlish
+# customer gets NO_VARIANT there). The en texts are Claude's drafts. Buttons are Claude's.
 
-link_domains:
-  - etaplay.com
-  - youtube.com
-
+link_domains: [etaplay.com, youtube.com]
 messages:
-  - key: OPENER_ANSWER
-    name: Answer the opening question
-    model_available: true
-    description: >-
-      Answers a customer who asks what this is or how to earn with it, usually the opening
-      question from the ad. Says it is for playing games on the phone and asks whether to
-      explain the setup here on Messenger or on a WhatsApp call.
-    variants:
-      si:
-        text: "හායි {first_name} 😊 මේකේ තියෙන්නේ Phone එකෙන් Game ගහන්න. මේක හදාගන්න විදිහ ඔයාට Messenger එකෙන් කියලා දෙන්නද, නැත්නම් WhatsApp Call එකකින් කියලා දෙන්නද?"
-        text_no_name: "හායි 😊 මේකේ තියෙන්නේ Phone එකෙන් Game ගහන්න. මේක හදාගන්න විදිහ ඔයාට Messenger එකෙන් කියලා දෙන්නද, නැත්නම් WhatsApp Call එකකින් කියලා දෙන්නද?"
-      si-Latn:
-        text: "Hi {first_name} 😊 Meke thiyenne phone eken games gahanna. Meka hadaganna widiha oyata Messenger eken kiyala dennada, nathnam WhatsApp call ekakin kiyala dennada?"
-        text_no_name: "Hi 😊 Meke thiyenne phone eken games gahanna. Meka hadaganna widiha oyata Messenger eken kiyala dennada, nathnam WhatsApp call ekakin kiyala dennada?"
-      en:
-        text: "Hi {first_name} 😊 This is for playing games on your phone. Shall I explain how to set it up here on Messenger, or on a WhatsApp call?"
-        text_no_name: "Hi 😊 This is for playing games on your phone. Shall I explain how to set it up here on Messenger, or on a WhatsApp call?"
-    buttons:
-      - button_id: CHOOSE_MESSENGER
-        labels: {si: "Messenger", si-Latn: "Messenger", en: "Messenger"}
-        target_key: OFFER_LINK
-      - button_id: CHOOSE_WHATSAPP
-        labels: {si: "WhatsApp", si-Latn: "WhatsApp", en: "WhatsApp"}
-        target_key: WHATSAPP_CONTACT
-    triggers:
-      - phrase: "මේකෙන් සල්ලි හොයන්නේ කොහොමද?"  # the ad's opening question
-        language: si
-      - phrase: "meken salli hoyanne kohomada"
-        language: si-Latn
-
-  - key: WHATSAPP_CONTACT
-    name: Give the WhatsApp number
-    model_available: true
-    description: >-
-      For a customer who would rather be helped on WhatsApp. Gives the WhatsApp number and
-      asks them to send a message there.
-    variants:
-      si:
-        text: "0755318931 ට WhatsApp මැසේජ් එකක් දාන්නකෝ, මම කියලා දෙන්නම්."
-      si-Latn:
-        text: "0755318931 ta WhatsApp message ekak dannako, mama kiyala dennam."
-      en:
-        text: "Please send a WhatsApp message to 0755318931 and I'll explain."
-    triggers:
-      - {phrase: "whatsapp", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "whatsapp eken", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "whatsapp eken kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "whatsapp eken kiyla denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "whatsapp එකෙන් කියලා දෙන්න", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "වට්සැප්", after_key: OPENER_ANSWER, window_min: 1440}
-
-  - key: OFFER_LINK
-    name: Offer the link
-    model_available: true
-    description: >-
-      For a customer who chose to continue on Messenger, or who wants to start. Asks
-      whether they already have the link or would like it sent.
-    variants:
-      si:
-        text: "හරි {first_name} 😊 ඔයා ගාව ලින්ක් එක තියෙනවද? නැත්නම් ලින්ක් එක එවන්නද?"
-        text_no_name: "හරි 😊 ඔයා ගාව ලින්ක් එක තියෙනවද? නැත්නම් ලින්ක් එක එවන්නද?"
-      si-Latn:
-        text: "Hari {first_name} 😊 Oya gawa link eka thiyenawada? Nathnam link eka ewannada?"
-        text_no_name: "Hari 😊 Oya gawa link eka thiyenawada? Nathnam link eka ewannada?"
-      en:
-        text: "Great {first_name} 😊 Do you have the link, or shall I send it?"
-        text_no_name: "Great 😊 Do you have the link, or shall I send it?"
-    buttons:
-      - button_id: SEND_THE_LINK
-        labels: {si: "ලින්ක් එක එවන්න", si-Latn: "Link eka ewanna", en: "Send the link"}
-        target_key: SEND_LINK
-      - button_id: HAVE_THE_APP
-        labels: {si: "ලින්ක් එක තියෙනවා", si-Latn: "Link eka thiyenawa", en: "I have the link"}
-        target_key: REGISTRATION_STEPS
-    triggers:  # the customer's choice of Messenger, after the opening answer
-      - {phrase: "messenger", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "massenger", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messager", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger eken", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger eken kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger eken kiyla denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger eken kiyanna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "meken kiyala denna", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "messenger එකෙන් කියලා දෙන්න", after_key: OPENER_ANSWER, window_min: 1440}
-      - {phrase: "මැසෙන්ජර්", after_key: OPENER_ANSWER, window_min: 1440}
-
-  - key: SEND_LINK
-    name: Send the link
-    model_available: true
-    link_message: true
-    description: >-
-      Sends the website link with how to register: open it, tap Register, enter a name and
-      phone number, then message the Page for the next steps. For a customer who asks for
-      the link.
-    variants:
-      si:
-        text: "මෙන්න ලින්ක් එක 👉 https://www.etaplay.com\nමේ ලින්ක් එකට ගිහින් Register click කරලා නමයි, Number එකයි දාලා Register වෙලා මට මැසේජ් එකක් දාන්න. මම ඉතුරු ටික කියලා දෙන්නම්."
-      si-Latn:
-        text: "Menna link eka 👉 https://www.etaplay.com\nMe link ekata gihin Register click karala namai number ekai dala register wela mata msg ekak dannako. Mama ithuru tika kiyala dennam."
-      en:
-        text: "Here's the link 👉 https://www.etaplay.com\nOpen it, tap Register, enter your name and phone number, then send me a message and I'll help with the rest."
-    triggers:
-      - phrase: "link eka ewanna"
-      - phrase: "link eka danna"
-      - phrase: "link ewanna"
-      - phrase: "ha ewanna"
-      - phrase: "ලින්ක් එක එවන්න"
-      - phrase: "link එක එවන්න"
-      # A short yes after the link offer
-      - {phrase: "ewanna", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "awanna", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "danna", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "ow", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "ou", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "ha", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "hari", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "ok", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "yes", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "එවන්න", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "ඔව්", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "හා", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "හරි", after_key: OFFER_LINK, window_min: 1440}
-
-  - key: REGISTRATION_STEPS
-    name: Explain how to register
-    model_available: true
-    description: >-
-      For a customer who already has the link or asks how to register: open the link, tap
-      Register, enter a name and phone number, then message the Page for the next steps.
-    variants:
-      si:
-        text: "හරි {first_name} 😊 ලින්ක් එකට ගිහින් Register click කරලා නමයි, Number එකයි දාලා Register වෙලා මට මැසේජ් එකක් දාන්න. මම ඉතුරු ටික කියලා දෙන්නම්."
-        text_no_name: "හරි 😊 ලින්ක් එකට ගිහින් Register click කරලා නමයි, Number එකයි දාලා Register වෙලා මට මැසේජ් එකක් දාන්න. මම ඉතුරු ටික කියලා දෙන්නම්."
-      si-Latn:
-        text: "Hari {first_name} 😊 Link ekata gihin Register click karala namai number ekai dala register wela mata msg ekak dannako. Mama ithuru tika kiyala dennam."
-        text_no_name: "Hari 😊 Link ekata gihin Register click karala namai number ekai dala register wela mata msg ekak dannako. Mama ithuru tika kiyala dennam."
-      en:
-        text: "Great {first_name} 😊 Open the link, tap Register, enter your name and phone number, then send me a message and I'll help with the rest."
-        text_no_name: "Great 😊 Open the link, tap Register, enter your name and phone number, then send me a message and I'll help with the rest."
-    triggers:
-      - {phrase: "thiyenawa", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "link eka thiyenawa", after_key: OFFER_LINK, window_min: 1440}
-      - {phrase: "තියෙනවා", after_key: OFFER_LINK, window_min: 1440}
-      - phrase: "register wenne kohomada"
-      - phrase: "how to register"
-      - phrase: "රෙජිස්ටර් වෙන්නේ කොහොමද"
-
-  - key: REGISTRATION_VIDEO
-    name: Send the registration video
-    model_available: true
-    description: >-
-      For a customer who cannot register or cannot log in. Sends a short video that shows
-      how to do it.
-    variants:
-      si:
-        text: "මේ වීඩියෝ එක බලන්නකෝ, කරන විදිහ තියෙනවා 👉 https://www.youtube.com/shorts/CQp3F7SFZdo"
-      si-Latn:
-        text: "Me video eka balannako, karana widiha meke thiyenawa 👉 https://www.youtube.com/shorts/CQp3F7SFZdo"
-      en:
-        text: "Please watch this video, it shows how 👉 https://www.youtube.com/shorts/CQp3F7SFZdo"
-    triggers:
-      - phrase: "register wenna therenne na"
-      - phrase: "register wenna ba"
-      - phrase: "register wenna ba ne"
-      - phrase: "log wenna ba"
-      - phrase: "log wenna ba ne"
-      - phrase: "login wenna ba"
-      - phrase: "රෙජිස්ටර් වෙන්න තේරෙන්නෙ නෑ"
-      - phrase: "ලොග් වෙන්න බෑ"
-      - phrase: "can't register"
-      - phrase: "cannot register"
-      - phrase: "can't log in"
-
-  - key: VIDEO_HELP
-    name: Help to play the video
-    model_available: true
-    description: >-
-      For a customer who cannot play the video. Tells them to tap the three dots at the top
-      right and choose Open with Browser.
-    variants:
-      si:
-        text: "ඔතන දකුණු පැත්තේ උඩම තියෙන තිත් තුන click කරලා Open with Browser දෙන්න. එතකොට බලන්න පුළුවන්."
-      si-Latn:
-        text: "Othana dakunu paththe udama thiyena dot thuna click karala Open with Browser denna. Ethakota balanna puluwan."
-      en:
-        text: "Tap the three dots at the top right, then Open with Browser. The video plays there."
-    triggers:
-      - phrase: "video eka balanna ba"
-      - phrase: "video eka balanna ba ne"
-      - phrase: "video balanna ba"
-      - phrase: "video balanna ba ne"
-      - phrase: "video eka play wenne na"
-      - phrase: "video eka play wenne na ne"
-      - phrase: "වීඩියෝ එක බලන්න බෑ"
-      - phrase: "video එක බලන්න බෑ"
-      - phrase: "video doesn't play"
-
-  - key: REGISTERED
-    name: Registration done
-    model_available: true
-    description: >-
-      For a customer who says they registered or joined. Congratulates them, says they can
-      play now, and asks whether they have made a deposit.
-    variants:
-      si:
-        text: "නියමයි {first_name} 😍🎉 දැන් ඔයාට ගේම් ගහන්න පුළුවන් එහෙනම්. Deposit එකක් දාගත්තද?"
-        text_no_name: "නියමයි 😍🎉 දැන් ඔයාට ගේම් ගහන්න පුළුවන් එහෙනම්. Deposit එකක් දාගත්තද?"
-      si-Latn:
-        text: "Niyamai {first_name} 😍🎉 Oyata dan games gahanna puluwan. Deposit ekak dagaththada?"
-        text_no_name: "Niyamai 😍🎉 Oyata dan games gahanna puluwan. Deposit ekak dagaththada?"
-      en:
-        text: "Great {first_name} 😍🎉 You can play now. Have you made a deposit?"
-        text_no_name: "Great 😍🎉 You can play now. Have you made a deposit?"
-    buttons:
-      - button_id: HOW_TO_DEPOSIT
-        labels: {si: "Deposit කරන විදිහ", si-Latn: "Deposit karanna", en: "How to deposit"}
-        target_key: DEPOSIT_HOW
-    triggers:
-      - phrase: "register una"
-      - phrase: "hari register una"
-      - phrase: "register wuna"
-      - phrase: "join una"
-      - phrase: "hari join una"
-      - phrase: "hadagaththa"
-      - phrase: "රෙජිස්ටර් උනා"
-      - phrase: "හරි රෙජිස්ටර් උනා"
-      - phrase: "හදාගත්තා"
-      - phrase: "join උනා"
-      - phrase: "registered"
-
-  - key: DEPOSIT_HOW
-    name: How to deposit
-    model_available: true
-    description: >-
-      Explains the ways to deposit: an online transfer, or at an ATM. For a customer who
-      asks how to deposit or says they have not deposited yet.
-    variants:
-      si:
-        text: "Online transfer කරන්න පුළුවන්, ATM වලින් දාගන්නත් පුළුවන්."
-      si-Latn:
-        text: "Online transfer karanna puluwan, ATM walinuth danna puluwan."
-      en:
-        text: "You can make an online transfer, or deposit at an ATM."
-    buttons:
-      - button_id: BANK_DETAILS
-        labels: {si: "Bank විස්තර", si-Latn: "Bank details", en: "Bank details"}
-        target_key: BANK_DETAILS
-    triggers:
-      - phrase: "deposit karanne kohomada"
-      - phrase: "deposit karaganne kohomada"
-      - phrase: "kohomada deposit karaganne"
-      - phrase: "kohomada deposit krganne"
-      - phrase: "deposit danne kohomada"
-      - phrase: "කොහොමද deposit එකක් දාගන්නෙ"
-      - phrase: "deposit එකක් දාගන්නෙ කොහොමද"
-      - phrase: "how to deposit"
-      - phrase: "how do i deposit"
-      - {phrase: "na", after_key: REGISTERED, window_min: 1440}
-      - {phrase: "nehe", after_key: REGISTERED, window_min: 1440}
-      - {phrase: "නෑ", after_key: REGISTERED, window_min: 1440}
-      - {phrase: "no", after_key: REGISTERED, window_min: 1440}
-
-  - key: BANK_DETAILS
-    name: Where the bank details are
-    model_available: true
-    description: >-
-      For a customer who asks how to deposit at an ATM or online, or asks for the bank
-      details. Says the bank details appear in the app after tapping the deposit button.
-    variants:
-      si:
-        text: "ඇප් එකේ Deposit button එක click කලාම bank විස්තර එනවා."
-      si-Latn:
-        text: "App eke Deposit button eka click kalama bank details enawa."
-      en:
-        text: "Tap the Deposit button in the app and the bank details appear."
-    triggers:
-      - phrase: "atm eken danne kohomada"
-      - phrase: "atm eken danne khmd"
-      - phrase: "online danne kohomada"
-      - phrase: "online danne khmd"
-      - phrase: "bank details"
-      - phrase: "bank details ko"
-      - phrase: "bank details denna"
-      - phrase: "ATM එකෙන් දාන්නෙ කොහොමද"
-      - phrase: "ඔන්ලයින් දාන්නෙ කොහොමද"
-      - phrase: "bank details එවන්න"
-
-  - key: RECEIPT_UPLOAD
-    name: How to upload the receipt
-    model_available: true
-    description: >-
-      For a customer who has deposited and asks how to get the money into the app. Tells
-      them to upload the receipt in the app, on the same screen as the bank details.
-    variants:
-      si:
-        text: "Receipt එක ඇප් එකට upload කරන්න. බැංකු විස්තර පෙන්නපු තැනම තියෙනවා receipt එක upload කරන්න තැනක්."
-      si-Latn:
-        text: "Receipt eka app ekata upload karanna. Bank details pennapu thanama thiyenawa receipt eka upload karanna thanak."
-      en:
-        text: "Upload your receipt in the app. There's a place for it on the same screen as the bank details."
-    triggers:
-      - phrase: "salli damma kohomada app ekata daganne"
-      - phrase: "salli damma kohomd app ekt daganne"
-      - phrase: "සල්ලි දැම්මා කොහොමද ඇප් එකට දාගන්නෙ"
-      - phrase: "receipt eka danne kohomada"
-      - phrase: "receipt upload karanne kohomada"
-      - phrase: "how to upload receipt"
-
-  - key: GAMES_LIST
-    name: Which games there are
-    model_available: true
-    description: >-
-      For a customer who asks how to play or which games there are. Lists a few of the
-      more than 500 games and says they can play any of them.
-    variants:
-      si:
-        text: "Carrom, දාම්, ඕමි, Aviator, Chicken Rush වගේ games 500කට වඩා තියෙනවා. ඔයාට එතනින් ඕන game එකක් ගහන්න පුළුවන්."
-      si-Latn:
-        text: "Carrom, Daam, Omi, Aviator, Chicken Rush wage games 500kata wada thiyenawa. Oyata ona game ekak gahanna puluwan."
-      en:
-        text: "There are over 500 games, like Carrom, Daam, Omi, Aviator and Chicken Rush. You can play any of them."
-    triggers:
-      - phrase: "kohomada game gahanne"
-      - phrase: "game gahanne kohomada"
-      - phrase: "monawada game thiyena"
-      - phrase: "monawada game thyna"
-      - phrase: "games monawada"
-      - phrase: "කොහොමද game ගහන්නේ"
-      - phrase: "මොනවද games තියෙන්නේ"
-      - phrase: "what games are there"
-
-  - key: WITHDRAW_HOW
-    name: How to withdraw
-    model_available: true
-    description: >-
-      For a customer who asks how to withdraw or take money out. Says they can withdraw to
-      any bank in Sri Lanka within 5 minutes, by themselves, without agents.
-    variants:
-      si:
-        text: "ලංකාවේ ඕනම බැංකුවකට විනාඩි 5න් සල්ලි ගන්න පුළුවන්. Agent ලා ඕනේ නෑ, ඔයාටම කෙලින්ම සල්ලි දාන්න ගන්න පුළුවන්."
-      si-Latn:
-        text: "Lankawe ona bank ekakata winadi 5k athulatha salli ganna puluwan. Agent la one na, oyatama salli danna ganna puluwan."
-      en:
-        text: "You can withdraw to any bank in Sri Lanka within 5 minutes. No agents needed: you deposit and withdraw yourself."
-    triggers:
-      - phrase: "withdraw karanne kohomada"
-      - phrase: "withdraw karanne khmd"
-      - phrase: "salli ganne kohomada"
-      - phrase: "salli ape athata ganne kohomada"
-      - phrase: "Withdraw කරන්නෙ කොහොමද"
-      - phrase: "අපි සල්ලි ගන්නෙ කොහොමද"
-      - phrase: "how to withdraw"
-
-  - key: PROMO_CODE
-    name: What the promo code is
-    model_available: true
-    description: >-
-      For a customer who asks what to put in the promo code box. Says it is optional and
-      they can enter a friend's code if they have one.
-    variants:
-      si:
-        text: "ඒක අත්‍යවශ්‍ය නෑ. ඔයාගේ යාලුවෙක්ගේ code එකක් තියෙනවා නම් දාන්න, නැත්නම් ඕනේ නෑ."
-      si-Latn:
-        text: "Eka aniwarya na. Oyage yaluwekge code ekak thiyenawanam danna, nathnam one na."
-      en:
-        text: "It's optional. If a friend gave you a code, enter it; otherwise leave it empty."
-    triggers:
-      - phrase: "promo code eka kiyana thanata mokakda danna one"
-      - phrase: "promo code eka kiyana thanata mkkd danna one"
-      - phrase: "promo code eka mokakda"
-      - phrase: "promo code"
-      - phrase: "Promo Code එක කියන තැනට මොකක්ද දාන්න ඕනේ"
-
-  - key: MIN_DEPOSIT
-    name: The minimum amount
-    model_available: true
-    description: >-
-      For a customer who asks the least amount they can put in. Says any amount works, the
-      minimum is Rs. 500, and games start from Rs. 40.
-    variants:
-      si:
-        text: "ඔයාට කැමති ගානක් දාගන්න පුළුවන්. අඩුම රු. 500යි. රු. 40 ඉඳන්ම games තියෙනවා."
-      si-Latn:
-        text: "Oyata kamathi ganak daganna puluwan. Aduma Rs. 500i. Rs. 40 indanma games thiyenawa."
-      en:
-        text: "You can add any amount you like. The minimum is Rs. 500, and there are games from Rs. 40."
-    triggers:
-      - phrase: "aduma kiyada danna one"
-      - phrase: "aduma keeykd danna one"
-      - phrase: "aduma kiyada"
-      - phrase: "අඩුම කීයද දාගන්න පුලුවන්"
-      - phrase: "අඩුම කීයද"
-      - phrase: "minimum deposit"
-
-  - key: BONUS
-    name: The first-deposit bonus
-    model_available: true
-    description: >-
-      For a customer who asks about a bonus. Gives the first-deposit bonus code and says a
-      deposit over 3000 is doubled.
-    variants:
-      si:
-        text: "ඔයාගේ පළවෙනි Deposit එකට First Deposit Bonus එක ගන්න පුළුවන්. ETA#FIRST50% කියන code එක දාන්න. 3000ට වැඩිය දානවා නම් ඔයා දාන ගාන වගේ දෙගුණයක් වැටෙනවා."
-      si-Latn:
-        text: "Oyage palaweni deposit ekata First Deposit Bonus eka ganna puluwan. ETA#FIRST50% kiyana code eka danna. 3000ta wadiya danawanam dana gana deguna wela watenawa."
-      en:
-        text: "On your first deposit you get the First Deposit Bonus: enter the code ETA#FIRST50%. If you deposit more than 3000, the amount is doubled."
-    buttons:
-      - button_id: WHERE_CODE
-        labels: {si: "Code එක දාන තැන", si-Latn: "Code eka dana thana", en: "Where's the code box"}
-        target_key: CODE_WHERE
-    triggers:
-      - phrase: "bonus"
-      - phrase: "bonus nadda"
-      - phrase: "bonus ganne kohomada"
-      - phrase: "bonus thiyenawada"
-      - phrase: "බෝනස්"
-      - phrase: "බෝනස් නැද්ද"
-      - phrase: "බෝනස් ගන්නේ කොහොමද"
-
-  - key: CODE_WHERE
-    name: Where to enter the code
-    model_available: true
-    description: >-
-      For a customer who asks where to enter the bonus code. Says the box is just below
-      where the receipt is uploaded.
-    variants:
-      si:
-        text: "Receipt එක upload කරන තැනට යටින් code එක දාන්න තැනක් තියෙනවා."
-      si-Latn:
-        text: "Receipt eka upload karana thanata yatin code eka danna thanak thiyenawa."
-      en:
-        text: "There's a box for the code just below where you upload the receipt."
-    triggers:
-      - phrase: "code eka kothanata danna one"
-      - phrase: "code eka danne kohe"
-      - phrase: "Code එක කොතනට දාන්න ඕනේ"
-      - phrase: "where to enter the code"
+- key: OPENER_ANSWER
+  name: Answer the opening question
+  model_available: true
+  description: Answers a customer who asks what this is or how to earn with it, usually the opening question from the ad. Says it is for playing games on the phone and asks whether to explain the setup here on Messenger or on a WhatsApp call.
+  variants:
+    si:
+      text: "හායි, මේකේ තියෙන්නේ Phone එකෙන් Game ගහන්න\nමේක හදාගන්න විදිහ ඔයාට Messenger එකෙන් කියලා දෙන්නද නැත්නම් Whatsapp Call එකකින් කියලා දෙන්නද.."
+    si-Latn:
+      text: "හායි, මේකේ තියෙන්නේ Phone එකෙන් Game ගහන්න\nමේක හදාගන්න විදිහ ඔයාට Messenger එකෙන් කියලා දෙන්නද නැත්නම් Whatsapp Call එකකින් කියලා දෙන්නද.."
+    en:
+      text: "Hi \U0001F60A This is for playing games on your phone. Shall I explain how to set it up here on Messenger, or on a WhatsApp call?"
+  buttons:
+  - button_id: CHOOSE_MESSENGER
+    labels: {si: Messenger, si-Latn: Messenger, en: Messenger}
+    target_key: OFFER_LINK
+  - button_id: CHOOSE_WHATSAPP
+    labels: {si: WhatsApp, si-Latn: WhatsApp, en: WhatsApp}
+    target_key: WHATSAPP_CONTACT
+  triggers:
+  - {phrase: 'මේකෙන් සල්ලි හොයන්නේ කොහොමද?', language: si}
+  - {phrase: meken salli hoyanne kohomada, language: si-Latn}
+- key: WHATSAPP_CONTACT
+  name: Give the WhatsApp number
+  model_available: true
+  description: For a customer who would rather be helped on WhatsApp. Gives the WhatsApp number and asks them to send a message there.
+  variants:
+    si:
+      text: "\t0755318931\nවට්සැප් මැසේජ් එකක් දාන්නකො මම කියලා දෙන්න​ම්"
+    si-Latn:
+      text: "\t0755318931\nවට්සැප් මැසේජ් එකක් දාන්නකො මම කියලා දෙන්න​ම්"
+    en:
+      text: "Please send a WhatsApp message to 0755318931 and I'll explain."
+  triggers:
+  - {phrase: whatsapp, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: whatsapp eken, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: whatsapp eken kiyala denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: whatsapp eken kiyla denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: whatsapp එකෙන් කියලා දෙන්න, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: වට්සැප්, after_key: OPENER_ANSWER, window_min: 1440}
+- key: OFFER_LINK
+  name: Offer the link
+  model_available: true
+  description: For a customer who chose to continue on Messenger, or who wants to start. Asks whether they already have the link or would like it sent.
+  variants:
+    si:
+      text: "හරී.. ඔයා ගාව ලින්ක් එක තියෙනවාද නැත්නම් ලින්ක් එක එවන්නද"
+    si-Latn:
+      text: "Hrii Oya gawa Link eka thynwada...Link eka ewnnada mama"
+    en:
+      text: "Great \U0001F60A Do you have the link, or shall I send it?"
+  buttons:
+  - button_id: SEND_THE_LINK
+    labels: {si: ලින්ක් එක එවන්න, si-Latn: Link eka ewanna, en: Send the link}
+    target_key: SEND_LINK
+  triggers:
+  - {phrase: messenger, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: massenger, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messager, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger eken, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger eken kiyala denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger eken kiyla denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger eken kiyanna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger kiyala denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: meken kiyala denna, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: messenger එකෙන් කියලා දෙන්න, after_key: OPENER_ANSWER, window_min: 1440}
+  - {phrase: මැසෙන්ජර්, after_key: OPENER_ANSWER, window_min: 1440}
+- key: SEND_LINK
+  name: Send the link
+  model_available: true
+  link_message: true
+  description: 'Sends the website link with how to register: open it, tap Register, enter a name and phone number, then message the Page for the next steps. For a customer who asks for the link.'
+  variants:
+    si:
+      text: "www.etaplay.com\nමේ ලින්ක් එකට ගිහින් Register click කරලා නමයි, Number එකයි දාලා Register වෙලා මට මැසේජ් එකක් දාන්න.. මන් ඉතුරු ටික කියලා දෙන්නම්"
+    si-Latn:
+      text: "www.etaplay.com\nMe link ekt gihin Register click krla namai number ekai deela register wela mt msg ekk dannko"
+    en:
+      text: "Here's the link \U0001F449 https://www.etaplay.com\nOpen it, tap Register, enter your name and phone number, then send me a message and I'll help with the rest."
+  triggers:
+  - {phrase: link eka ewanna}
+  - {phrase: link eka danna}
+  - {phrase: link ewanna}
+  - {phrase: ha ewanna}
+  - {phrase: ලින්ක් එක එවන්න}
+  - {phrase: link එක එවන්න}
+  - {phrase: ewanna, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: awanna, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: danna, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: ow, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: ou, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: ha, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: hari, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: ok, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: 'yes', after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: එවන්න, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: ඔව්, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: හා, after_key: OFFER_LINK, window_min: 1440}
+  - {phrase: හරි, after_key: OFFER_LINK, window_min: 1440}
+- key: REGISTRATION_VIDEO
+  name: Send the registration video
+  model_available: true
+  description: For a customer who cannot register or cannot log in. Sends a short video that shows how to do it.
+  variants:
+    si:
+      text: "https://www.youtube.com/shorts/CQp3F7SFZdo\nමේ වීඩීයෝ එක බලන්නකො "
+    si-Latn:
+      text: "https://www.youtube.com/shorts/CQp3F7SFZdo\nMe video eka balannako meke thynwa krna widiha"
+    en:
+      text: "Please watch this video, it shows how \U0001F449 https://www.youtube.com/shorts/CQp3F7SFZdo"
+  triggers:
+  - {phrase: register wenna therenne na}
+  - {phrase: register wenna ba}
+  - {phrase: register wenna ba ne}
+  - {phrase: log wenna ba}
+  - {phrase: log wenna ba ne}
+  - {phrase: login wenna ba}
+  - {phrase: රෙජිස්ටර් වෙන්න තේරෙන්නෙ නෑ}
+  - {phrase: ලොග් වෙන්න බෑ}
+  - {phrase: can't register}
+  - {phrase: cannot register}
+  - {phrase: can't log in}
+- key: VIDEO_HELP
+  name: Help to play the video
+  model_available: true
+  description: For a customer who cannot play the video. Tells them to tap the three dots at the top right and choose Open with Browser.
+  variants:
+    si:
+      text: "ඔතන දකුණු පැත්තේ උඩම තියෙන තිත් තුන Click  කරලා Open with Browser දෙන්න එතකොට  බලන්න පුලුවන්"
+    si-Latn:
+      text: "othana dakunu pahtthe udama thiynne dot thunak eka click krla open with browser denna"
+    en:
+      text: "Tap the three dots at the top right, then Open with Browser. The video plays there."
+  triggers:
+  - {phrase: video eka balanna ba}
+  - {phrase: video eka balanna ba ne}
+  - {phrase: video balanna ba}
+  - {phrase: video balanna ba ne}
+  - {phrase: video eka play wenne na}
+  - {phrase: video eka play wenne na ne}
+  - {phrase: වීඩියෝ එක බලන්න බෑ}
+  - {phrase: video එක බලන්න බෑ}
+  - {phrase: video doesn't play}
+  - {phrase: Video එක බලන්න බෑ ​නේ}
+- key: REGISTERED
+  name: Registration done
+  model_available: true
+  description: For a customer who says they registered or joined. Congratulates them, says they can play now, and asks whether they have made a deposit.
+  variants:
+    si:
+      text: "නියමයි \U0001F60D\U0001F389 දැන් ඔයාට ගේම් ගහන්න පුලුවන් එහෙනම්. Diposit එකක් දාගත්තා ද"
+    si-Latn:
+      text: "Niyami..\U0001F60D Oyata dn ehnm Games gahanna plwn.. Diposit ekk dgattada?"
+    en:
+      text: "Great \U0001F60D\U0001F389 You can play now. Have you made a deposit?"
+  buttons:
+  - button_id: HOW_TO_DEPOSIT
+    labels: {si: Deposit කරන විදිහ, si-Latn: Deposit karanna, en: How to deposit}
+    target_key: DEPOSIT_HOW
+  triggers:
+  - {phrase: register una}
+  - {phrase: hari register una}
+  - {phrase: register wuna}
+  - {phrase: join una}
+  - {phrase: hari join una}
+  - {phrase: hadagaththa}
+  - {phrase: රෙජිස්ටර් උනා}
+  - {phrase: හරි රෙජිස්ටර් උනා}
+  - {phrase: හදාගත්තා}
+  - {phrase: join උනා}
+  - {phrase: registered}
+  - {phrase: Hri Register una}
+- key: DEPOSIT_HOW
+  name: How to deposit
+  model_available: true
+  description: 'Explains the ways to deposit: an online transfer, or at an ATM. For a customer who asks how to deposit or says they have not deposited yet.'
+  variants:
+    si:
+      text: "Online Transer කරන්න පුලුව​න් ATM වලින් දාගන්න​ත් පුලුවන්"
+    si-Latn:
+      text: "Online transr plwn ATM wlinuth plwn"
+    en:
+      text: "You can make an online transfer, or deposit at an ATM."
+  buttons:
+  - button_id: BANK_DETAILS
+    labels: {si: Bank විස්තර, si-Latn: Bank details, en: Bank details}
+    target_key: BANK_DETAILS
+  triggers:
+  - {phrase: deposit karanne kohomada}
+  - {phrase: deposit karaganne kohomada}
+  - {phrase: kohomada deposit karaganne}
+  - {phrase: kohomada deposit krganne}
+  - {phrase: deposit danne kohomada}
+  - {phrase: කොහොමද deposit එකක් දාගන්නෙ}
+  - {phrase: deposit එකක් දාගන්නෙ කොහොමද}
+  - {phrase: how to deposit}
+  - {phrase: how do i deposit}
+  - {phrase: na, after_key: REGISTERED, window_min: 1440}
+  - {phrase: nehe, after_key: REGISTERED, window_min: 1440}
+  - {phrase: නෑ, after_key: REGISTERED, window_min: 1440}
+  - {phrase: 'no', after_key: REGISTERED, window_min: 1440}
+- key: BANK_DETAILS
+  name: Where the bank details are
+  model_available: true
+  description: For a customer who asks how to deposit at an ATM or online, or asks for the bank details. Says the bank details appear in the app after tapping the deposit button.
+  variants:
+    si:
+      text: "මේ Button එක Click කලාම එනවා Bank  විස්තර"
+    si-Latn:
+      text: "me button eka click kalama enwa bank details"
+    en:
+      text: "Tap the Deposit button in the app and the bank details appear."
+  triggers:
+  - {phrase: atm eken danne kohomada}
+  - {phrase: atm eken danne khmd}
+  - {phrase: online danne kohomada}
+  - {phrase: online danne khmd}
+  - {phrase: bank details}
+  - {phrase: bank details ko}
+  - {phrase: bank details denna}
+  - {phrase: ATM එකෙන් දාන්නෙ කොහොමද}
+  - {phrase: ඔන්ලයින් දාන්නෙ කොහොමද}
+  - {phrase: bank details එවන්න}
+  - {phrase: ඔන්ලයින් දන්නෙ කොහොමද}
+  - {phrase: මොකටද දාන්න ඕ​නේ}
+- key: RECEIPT_UPLOAD
+  name: How to upload the receipt
+  model_available: true
+  description: For a customer who has deposited and asks how to get the money into the app. Tells them to upload the receipt in the app, on the same screen as the bank details.
+  variants:
+    si:
+      text: "Recipt එක ඇප් එකට අප්ලෝඩ් කරන්න.. බැංකු විස්තර පෙන්නපු තැනම තියෙනවා රිසිට් එක අප්ලෝඩ් කරන්න තැනක්."
+    si-Latn:
+      text: "oya bank details gaththa thanama thynwa Recipt eka upload krnna button ekkk ethnt danna receipt eka"
+    en:
+      text: "Upload your receipt in the app. There's a place for it on the same screen as the bank details."
+  triggers:
+  - {phrase: salli damma kohomada app ekata daganne}
+  - {phrase: salli damma kohomd app ekt daganne}
+  - {phrase: සල්ලි දැම්මා කොහොමද ඇප් එකට දාගන්නෙ}
+  - {phrase: receipt eka danne kohomada}
+  - {phrase: receipt upload karanne kohomada}
+  - {phrase: how to upload receipt}
+- key: GAMES_LIST
+  name: Which games there are
+  model_available: true
+  description: For a customer who asks how to play or which games there are. Lists a few of the more than 500 games and says they can play any of them.
+  variants:
+    si:
+      text: "Carrom, දාම්, ඕමී, Aviator, Chicken Rush වගේ Games තියෙනවා 500කට වඩා.. ඔයාට එතනින් ඕ​න ගේම් එකක් ගහන්න පුලුවන් "
+    si-Latn:
+      text: "Carrom, daam, Omi , Aviator, Chicken Rush wage Games thiyenawa kt wada.. Oyata ona game ekk ghana plwn "
+    en:
+      text: "There are over 500 games, like Carrom, Daam, Omi, Aviator and Chicken Rush. You can play any of them."
+  triggers:
+  - {phrase: kohomada game gahanne}
+  - {phrase: game gahanne kohomada}
+  - {phrase: monawada game thiyena}
+  - {phrase: monawada game thyna}
+  - {phrase: games monawada}
+  - {phrase: කොහොමද game ගහන්නේ}
+  - {phrase: මොනවද games තියෙන්නේ}
+  - {phrase: what games are there}
+- key: WITHDRAW_HOW
+  name: How to withdraw
+  model_available: true
+  description: For a customer who asks how to withdraw or take money out. Says they can withdraw to any bank in Sri Lanka within 5 minutes, by themselves, without agents.
+  variants:
+    si:
+      text: "ඔයාට ලංකාවේ ඕනම බෑන්ක් එකකට විනාඩි 5න් ගන්න පුලුවන් .. Agent ලා ඕනේ නෑ ඔයාට​ම කෙලින්ම සල්ලි දාන්න ගන්න පුලුව​න්"
+    si-Latn:
+      text: "oyata lankawe ona bank ekkt winadi 5k athulatha ganna  plwn salli.. Agent la one na oyatam  salli  ganna daganna  plwn."
+    en:
+      text: "You can withdraw to any bank in Sri Lanka within 5 minutes. No agents needed: you deposit and withdraw yourself."
+  triggers:
+  - {phrase: withdraw karanne kohomada}
+  - {phrase: withdraw karanne khmd}
+  - {phrase: salli ganne kohomada}
+  - {phrase: salli ape athata ganne kohomada}
+  - {phrase: Withdraw කරන්නෙ කොහොමද}
+  - {phrase: අපි සල්ලි ගන්නෙ කොහොමද}
+  - {phrase: how to withdraw}
+  - {phrase: salli ape athata ganne khmd}
+- key: PROMO_CODE
+  name: What the promo code is
+  model_available: true
+  description: For a customer who asks what to put in the promo code box. Says it is optional and they can enter a friend's code if they have one.
+  variants:
+    si:
+      text: "ඒක අත්‍යවශ්‍ය නෑ ඔයා​ගේ යාලුවෙක්ගෙ Code එකක් තියෙනවා නම් දාන්න… නැත්නම් ඕනේ ​නෑ"
+    si-Latn:
+      text: "oyage yaluwekge code ekk thynwnm danna.. Eka aniwarya na "
+    en:
+      text: "It's optional. If a friend gave you a code, enter it; otherwise leave it empty."
+  triggers:
+  - {phrase: promo code eka kiyana thanata mokakda danna one}
+  - {phrase: promo code eka kiyana thanata mkkd danna one}
+  - {phrase: promo code eka mokakda}
+  - {phrase: promo code}
+  - {phrase: Promo Code එක කියන තැනට මොකක්ද දාන්න ඕනේ}
+- key: MIN_DEPOSIT
+  name: The minimum amount
+  model_available: true
+  description: For a customer who asks the least amount they can put in. Says any amount works, the minimum is Rs. 500, and games start from Rs. 40.
+  variants:
+    si:
+      text: "ඔයාට කැමති ගානක් දාගන්න පුලුවන්. රු 500 අඩුම.. රු 40 ඉදන්ම ගේම්ස් තියෙන​වා"
+    si-Latn:
+      text: "oyata kmathi ganak daganna plwn rs 500 thami aduma danna plwn app ekt. Rs 40 idnma thynwa games"
+    en:
+      text: "You can add any amount you like. The minimum is Rs. 500, and there are games from Rs. 40."
+  triggers:
+  - {phrase: aduma kiyada danna one}
+  - {phrase: aduma keeykd danna one}
+  - {phrase: aduma kiyada}
+  - {phrase: අඩුම කීයද දාගන්න පුලුවන්}
+  - {phrase: අඩුම කීයද}
+  - {phrase: minimum deposit}
+  - {phrase: aduma keeykd danna one.. Api mekat salli daganna oned}
+- key: BONUS
+  name: The first-deposit bonus
+  model_available: true
+  description: For a customer who asks about a bonus. Gives the first-deposit bonus code and says a deposit over 3000 is doubled.
+  variants:
+    si:
+      text: "ඔයාගේ පලවෙනි Diposit එකනම් first Diposit Bonus එක ගන්න පුලුවන් “ETA#FIRST50%”  මේ කෝඩ් එක  දාන්න..  \n\n\n3000ට වැඩිය දානවානම් ඔයා​ට දාන  ගාන වගේ දෙගුණයක් වැටෙනවා "
+    si-Latn:
+      text: "oyge palaweni deposit ekata  first Diposit Bonus eka ganna plwn “ETA#FIRST50%”  me code eka danna receipt eka upload krna thnata \n\n\n3000wadiya dnwnm dana gana deguna wela wtenwa"
+    en:
+      text: "On your first deposit you get the First Deposit Bonus: enter the code ETA#FIRST50%. If you deposit more than 3000, the amount is doubled."
+  buttons:
+  - button_id: WHERE_CODE
+    labels: {si: Code එක දාන තැන, si-Latn: Code eka dana thana, en: Where's the code box}
+    target_key: CODE_WHERE
+  triggers:
+  - {phrase: bonus}
+  - {phrase: bonus nadda}
+  - {phrase: bonus ganne kohomada}
+  - {phrase: bonus thiyenawada}
+  - {phrase: බෝනස්}
+  - {phrase: බෝනස් නැද්ද}
+  - {phrase: බෝනස් ගන්නේ කොහොමද}
+  - {phrase: Bonus ndd}
+  - {phrase: Bonus ganne khmda}
+- key: CODE_WHERE
+  name: Where to enter the code
+  model_available: true
+  description: For a customer who asks where to enter the bonus code. Says the box is just below where the receipt is uploaded.
+  variants:
+    si:
+      text: "රිසිට් එක අප්ලෝඩ් කරන තැනට  යට තියෙනවා කෝඩ් එක දාන්න "
+    en:
+      text: "There's a box for the code just below where you upload the receipt."
+  triggers:
+  - {phrase: code eka kothanata danna one}
+  - {phrase: code eka danne kohe}
+  - {phrase: Code එක කොතනට දාන්න ඕනේ}
+  - {phrase: where to enter the code}

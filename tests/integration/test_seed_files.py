@@ -36,7 +36,7 @@ def test_the_draft_messages_import_disabled(db):
     keys = [m["key"] for m in doc["messages"]]
     session.execute(delete(Message).where(Message.key.in_(keys)))
     counts = import_messages(session, doc, user)
-    assert counts["created"] == len(keys) == 17
+    assert counts["created"] == len(keys) == 16
     statuses = dict(session.execute(
         select(Message.key, Message.status).where(Message.key.in_(keys))
     ).all())  # fmt: skip

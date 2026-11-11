@@ -613,12 +613,25 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 36. The client's exact text
+
+- **Asked (2026-11-11):** "did you use exact text as this document or did you change or fix any spelling mistakes?" Claude listed every change. The user: "don't change any characters. just keep them as in the file."
+- **Changed (branch `chore/exact-client-text`):**
+  - `seed/messages.yaml` rebuilt by a script from the template file. The si and si-Latn answers are the client's exact characters: spelling, short forms, spacing, line breaks, and the stray zero-width spaces. A check found all 31 identical to the file. Only the image marker ` [Screenshot.jpg]` is left out (messages are text only). No `{first_name}` (the templates have none). `REGISTRATION_STEPS` and the "I have the link" button are gone (not in the templates). Each customer question in the templates is also a trigger. The English versions stay as Claude's drafts, without the name.
+  - Links: `www.etaplay.com` is kept as written. The validator now accepts a host without `https://` when its domain is on the allowed list, and still rejects other bare hosts. Unit tests updated.
+  - The Settings check that refuses to delete a domain still in use now reads links written without https too (found in code review); integration test added.
+  - Design v1.23 (§11.1, §24).
+- **For the user:** the client's Singlish section has no answer for "where do I put the code", so a Singlish customer asking that goes to staff. The dev bot's old `REGISTRATION_STEPS` message should be disabled in the dashboard.
+- **Files:** `seed/messages.yaml`, `app/messages/validate.py`, `app/dashboard/settings_ui.py`, `tests/unit/test_messages.py`, `tests/integration/test_seed_files.py`, `tests/integration/test_screens.py`, `Docs/technical-design.md` (v1.23), `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.22 draft | `Docs/technical-design.md` |
+| Technical design | 1.23 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
