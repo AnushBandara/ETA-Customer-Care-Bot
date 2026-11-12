@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.27 draft · **Date** 11 November 2026  
+**Version** 1.28 draft · **Date** 11 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.4](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -700,6 +700,8 @@ Default settings:
 | `review_sample_percent` | 20 |
 | `near_cap_warning_percent` | 80 [BUD-02] |
 | `active_hours` | `08:00–23:00` Asia/Colombo, for webhook-silence alerts |
+| `webhook_silent_minutes` | 30 (5 to 1440): minutes with no Facebook message, in active hours, before `webhook_silent` fires (v1.28) |
+| `alert_repeat_minutes` | 30 (5 to 1440): how often a reminder is sent while an alert still fires (v1.28) |
 | `retention_days_text` | null until the owner decides [§9] |
 | `start_message_key` | not set (Get Started hands off with `NO_MATCH`) (§9.3) |
 | `menu_labels` | Talk to a person, සිංහල, Singlish, English (§13.4) |
@@ -1510,7 +1512,7 @@ Each worker writes `heartbeats(component, instance)` every 30 s. Beat writes its
 
 | Key | Condition | Severity |
 | --- | --- | --- |
-| `webhook_silent` | No webhook event for 30 min during `active_hours` | high |
+| `webhook_silent` | No webhook event for `webhook_silent_minutes` (30) during `active_hours` | high |
 | `worker_down` | A worker heartbeat older than 2 min | high |
 | `beat_down` | Beat heartbeat older than 2 min (detected by the watchdog) | high |
 | `queue_stuck` | Oldest pending `decide` or `send` job past the reply deadline | high |
@@ -1521,7 +1523,7 @@ Each worker writes `heartbeats(component, instance)` every 30 s. Beat writes its
 | `backup_failed` | No successful backup in 26 h | medium |
 | `review_backlog` | Oldest open review item older than 24 h | low |
 
-`evaluate_alerts` upserts `alerts`. When an alert starts firing, it notifies once, repeats every 30 min while firing, and sends a resolved message when it clears.
+`evaluate_alerts` upserts `alerts`. When an alert starts firing, it notifies once, sends a reminder every `alert_repeat_minutes` (30) while firing, and sends a resolved message when it clears. Both numbers are on the Settings page (admins). An unusable stored value falls back to 30, and a value below 1 to 1. The watchdog's database alert cannot read the database, so it always repeats every 30 min.
 
 ### 17.4 Watchdog
 
@@ -1533,9 +1535,21 @@ Known gap: if the machine, Docker, or the internet connection is down, nothing l
 
 `POST https://api.telegram.org/bot<TOKEN>/sendMessage` with `chat_id = TELEGRAM_CHAT_ID`, sent to a private staff group.
 
-Messages contain only the alert key, severity, a count or age, the time, and the instruction to open the dashboard. They never contain customer text, names, PSIDs, or links that carry identifiers.
+**Wording (v1.28)** is in `app/alerts/wording.py`, written for staff who are not developers. A message has a severity mark (🔴 URGENT, 🟠 WARNING, 🔵 NOTICE) and a title in words (not the alert key), one sentence on what is happening, **what it means**, **what to do**, and when it started. A reminder says it is a reminder, that the problem is still not fixed and for how long, and when the next one comes. The last message is `✅ Fixed`, with how long it lasted:
 
-The dashboard shows the same alerts as a banner.
+```
+🔴 URGENT · Facebook messages stopped arriving
+No message from Facebook since 2026-11-11 16:41 (31 min ago).
+
+What it means: Customers may be writing, but the bot is not hearing them. Or it may only be a quiet time.
+What to do: Send a test message to the Page. If the bot does not react, check that Docker Desktop is open and the tunnel (cloudflared) is running.
+
+Started 2026-11-11 17:11. I will remind you every 30 min until it is fixed.
+```
+
+Messages contain only words, a count or age, and times. They never contain customer text, names, PSIDs, or links that carry identifiers. An alert with no entry in `WORDING` still reads clearly: its title is its key as words, followed by its summary.
+
+The dashboard shows the same alerts as a banner, with the same titles.
 
 ---
 
@@ -1749,6 +1763,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | S21 model verification (v1.25) | **Jev needs the Decisions API**: the chat request got HTTP 400, so the client gained `AI_API=decisions` (§10.1); the fake Gateway serves both. **Input limit 1500 → 3000** (migration 0006): the 16 client messages' descriptions alone came to about 1,500 tokens, so turns were trimmed away or the model was never called. **Language** (§9.4): any rule language, including the conversation's, now beats the model's; the model called short Sinhala turns English. **Evaluation** on 746 held-out turns with silver labels (the template the staff actually sent, from the Page's reply, kept by `eval/prepare.py` and mapped by `eval/page_keys.yaml`): rules alone answered 22.8% at 93.1% precision; rules plus Jev 37.3% at 83.8% (the model's own sends 65.4%), no send where staff were required, no wrong language, $0.027, about 0.5 s; rules plus Gemini 2.5 Flash-Lite 76.1% at 49.6%. The user chose Jev (2026-11-11). Tuning toward 90% model precision, a fluent check of labels, and shadow mode remain; `Docs/model-evaluation.md`. |
 | Dashboard look (v1.26) | New look for every screen without changing a route, a form field, or a role: light and dark themes, a header with the current tab, live counts and an automation light (`GET /live`, §16.2), the conversation as a chat, colour-coded waiting times in the queue, buttons that tell safe from risky actions, a quick-jump bar and a scrollable terms list in Settings, and phone layouts. The live poll does not extend the session (`require(slide=False)`; tests check it). Static files are versioned by content and cached for a year. Tests cover the poll, the marked tab, the cache headers, and that every asset and icon a template names exists. |
 | Messages as CSV (v1.27, requirements v2.4) | Export and import of messages as one CSV file (§11.4): one row per message, a pipe-separated cell for buttons and one for triggers, the same checks as the editor, all-or-nothing with row numbers in the errors, only the columns present change, status never changes, and a check page that saves nothing before the admin confirms. The export is UTF-8 with a BOM; the import also reads UTF-16 and `;` or tab files. Formula-looking cells are guarded and restored. `import_messages` gained an optional `outcomes` argument, and renames a message that has no version through the new `versions.rename` (a change of name alone). `versions.lock_catalog` is now public: the CSV import takes the catalog lock before it reads the values that columns not in the file keep, so it cannot overwrite another admin's save. The minutes of a trigger have an upper limit of 100,000 in the shared checks (the editor crashed on a huge number). A `[hidden]` style rule keeps the check page's carried text hidden. |
+| Alert messages (v1.28) | Telegram alerts rewritten in plain words (§17.5): a title, what it means, what to do, when it started, reminders that say so, and a `✅ Fixed` message with the duration. The rule summaries are plain sentences too (the scheduler is called "scheduler", blockers are explained in words). Two new settings, `webhook_silent_minutes` and `alert_repeat_minutes`, in a new **Alert timing** card on the Settings page. The dashboard banner shows titles, not keys. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |

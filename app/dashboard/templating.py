@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
 
+from app.alerts.wording import BLOCKER_WORDS, title_of
 from app.config import get_settings
 from app.display import age, local
 
@@ -37,6 +38,11 @@ def asset(name: str) -> str:
     return f"/static/{name}?v={digest}"
 
 
+def blocker_words(kinds) -> str:
+    """Why automation is stopped, in words: 'the AI budget is used up, an admin paused it'."""
+    return ", ".join(BLOCKER_WORDS.get(kind, kind) for kind in kinds)
+
+
 def usd(micro: int | None) -> str:
     """Micro-USD as dollars. Below one dollar, six decimals, so $0.002175 never reads as
     $0.00 (BUD-02)."""
@@ -52,4 +58,6 @@ templates = Jinja2Templates(
 templates.env.globals["htmx"] = HTMX
 templates.env.globals["asset"] = asset
 templates.env.globals["tz_name"] = get_settings().tz_display
+templates.env.globals["alert_title"] = title_of  # banners show words, not alert keys
+templates.env.filters["blocker_words"] = blocker_words
 templates.env.filters.update(usd=usd, local=local, age=age)

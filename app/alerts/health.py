@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.alerts.wording import BLOCKER_WORDS
 from app.budget.blockers import active_blockers
 from app.budget.periods import current_period, spent
 from app.config import get_settings
@@ -19,10 +20,10 @@ from app.db.models.handoffs import ContactLabel
 from app.db.models.jobs import Job
 from app.db.models.system import Heartbeat
 from app.db.settings import get_int_setting, get_setting, reply_deadline
-from app.display import age
+from app.display import age, local
 
 STALE = timedelta(minutes=2)  # a heartbeat older than this is down
-SILENT = timedelta(minutes=30)
+DEFAULT_SILENT = 30  # minutes without a Facebook message in active hours; a setting
 SEND_WINDOW = timedelta(minutes=15)
 SEND_FAILURES = 5
 BACKUP_MAX = timedelta(hours=26)
@@ -53,30 +54,37 @@ def webhook_silent(session: Session, now: datetime) -> str | None:
     # The newest row by primary key: one index lookup, not a scan of every event.
     last = session.scalar(select(Event.received_at).order_by(Event.id.desc()).limit(1))
     # Silence counts from the later of the last event and the start of active hours.
-    if now - max(filter(None, (last, opened))) < SILENT:
+    silent = timedelta(
+        minutes=max(1, get_int_setting(session, "webhook_silent_minutes", DEFAULT_SILENT))
+    )
+    if now - max(filter(None, (last, opened))) < silent:
         return None
-    return f"No webhook event for {age(now - last)}" if last else "No webhook event yet"
+    if last is None:
+        return "Facebook has not sent any message yet."
+    return f"No message from Facebook since {local(last)} ({age(now - last)} ago)."
 
 
-def _silent(session: Session, now: datetime, component: str) -> str | None:
+def _silent(session: Session, now: datetime, component: str, name: str) -> str | None:
+    """`component` is the heartbeat's name in the database, `name` what staff call it."""
     beats = session.scalars(select(Heartbeat.at).where(Heartbeat.component == component)).all()
     if not beats:
-        return f"No {component} heartbeat recorded"
+        return f"No {name} has reported in yet."
     stale = [now - at for at in beats if now - at > STALE]
     if not stale:
         return None
     return (
-        f"{len(stale)} of {len(beats)} {component} heartbeats silent, "
-        f"the oldest for {age(max(stale))}"
+        f"{len(stale)} of {len(beats)} {name} program{'' if len(beats) == 1 else 's'} "
+        f"{'has' if len(stale) == 1 else 'have'} stopped reporting, "
+        f"the longest for {age(max(stale))}."
     )
 
 
 def worker_down(session: Session, now: datetime) -> str | None:
-    return _silent(session, now, "worker")
+    return _silent(session, now, "worker", "worker")
 
 
 def beat_down(session: Session, now: datetime) -> str | None:
-    return _silent(session, now, "beat")
+    return _silent(session, now, "beat", "scheduler")
 
 
 def queue_stuck(session: Session, now: datetime) -> str | None:
@@ -87,12 +95,14 @@ def queue_stuck(session: Session, now: datetime) -> str | None:
     )
     if oldest is None or now - oldest <= reply_deadline(session):
         return None
-    return f"Oldest pending reply job waiting {age(now - oldest)}"
+    return f"The oldest reply has been waiting {age(now - oldest)}."
 
 
 def blocker_active(session: Session, now: datetime) -> str | None:
     kinds = sorted({b.kind for b in active_blockers(session)})
-    return f"Automated replies stopped: {', '.join(kinds)}" if kinds else None
+    if not kinds:
+        return None
+    return f"Reason: {', '.join(BLOCKER_WORDS.get(kind, kind) for kind in kinds)}."
 
 
 def send_failures(session: Session, now: datetime) -> str | None:
@@ -104,14 +114,17 @@ def send_failures(session: Session, now: datetime) -> str | None:
     )
     if count < SEND_FAILURES:
         return None
-    return f"{count} failed or uncertain sends in {age(SEND_WINDOW)}"
+    return f"{count} replies failed or were not confirmed in the last {age(SEND_WINDOW)}."
 
 
 def label_permission(session: Session, now: datetime) -> str | None:
     count = session.scalar(
         select(func.count()).where(ContactLabel.sync_status == "failed_permission")
     )
-    return f"{count} labels failed for lack of permission" if count else None
+    if not count:
+        return None
+    plural = "" if count == 1 else "s"
+    return f"{count} customer label{plural} could not be set because a permission is missing."
 
 
 def budget_near_cap(session: Session, now: datetime) -> str | None:
@@ -122,14 +135,14 @@ def budget_near_cap(session: Session, now: datetime) -> str | None:
     near = get_int_setting(session, "near_cap_warning_percent", DEFAULT_NEAR_CAP)
     if used * 100 < period.cap_micro * near:
         return None
-    return f"Model budget {used * 100 // period.cap_micro}% used (warning at {near}%)"
+    return f"The AI budget is {used * 100 // period.cap_micro}% used (warning at {near}%)."
 
 
 def backup_failed(session: Session, now: datetime) -> str | None:
     last = session.scalar(select(func.max(Heartbeat.at)).where(Heartbeat.component == "backup"))
     if last is None:
-        return "No successful backup recorded"
-    return f"No successful backup for {age(now - last)}" if now - last > BACKUP_MAX else None
+        return "No backup has finished yet."
+    return f"The last good backup was {age(now - last)} ago." if now - last > BACKUP_MAX else None
 
 
 def review_backlog(session: Session, now: datetime) -> str | None:
@@ -138,7 +151,8 @@ def review_backlog(session: Session, now: datetime) -> str | None:
     ).one()
     if oldest is None or now - oldest <= REVIEW_MAX:
         return None
-    return f"{count} reviews waiting, the oldest for {age(now - oldest)}"
+    waiting = "1 reply is" if count == 1 else f"{count} replies are"
+    return f"{waiting} waiting for review, the oldest for {age(now - oldest)}."
 
 
 Rule = Callable[[Session, datetime], str | None]

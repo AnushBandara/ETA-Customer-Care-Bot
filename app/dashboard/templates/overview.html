@@ -6,10 +6,10 @@
 {{ page_head("Overview", "How the bot and the team are doing in the period you pick.") }}
 
 {% for a in h.alerts %}
-{% call alert("bad") %}<strong>{{ a.key }}</strong>: {{ a.summary }} <span class="muted">(since {{ a.first_at|local }})</span>{% endcall %}
+{% call alert("bad") %}<strong>{{ alert_title(a.key) }}.</strong> {{ a.summary }} <span class="muted">(since {{ a.first_at|local }})</span>{% endcall %}
 {% endfor %}
 {% if blockers %}
-{% call alert("bad") %}<strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|join(", ") }}. <a href="/spend">Spend and controls</a>{% endcall %}
+{% call alert("bad") %}<strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|blocker_words }}. <a href="/spend">Spend and controls</a>{% endcall %}
 {% endif %}
 
 <section class="card">

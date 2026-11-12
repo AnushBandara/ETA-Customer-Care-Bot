@@ -9,7 +9,7 @@
 <nav class="subnav" aria-label="Settings sections">
   <a href="#terms">Sensitive terms</a><a href="#domains">Link domains</a><a href="#review">Review mode</a>
   <a href="#thresholds">Thresholds</a><a href="#labels">Page labels</a><a href="#profile">Messenger menu</a>
-  <a href="#start">Start message</a><a href="#hours">Active hours</a>
+  <a href="#start">Start message</a><a href="#alerts">Alerts</a><a href="#hours">Active hours</a>
 </nav>
 
 <section class="card" id="terms">
@@ -134,9 +134,20 @@
     </form>
   </section>
 
+  <section class="card" id="alerts">
+    <h2>Alert timing</h2>
+    <p class="muted">Staff get these alerts in Telegram. The first one is sent when the problem starts, then a reminder until it is fixed, and a last message when it clears. The check for Facebook messages only runs during the active hours below. The "cannot reach the database" alert always reminds every 30 minutes.</p>
+    <form method="post" action="/settings/alerts">{{ csrf() }}
+      {% for name, value in alert_numbers.items() %}
+      <label>{{ alert_limits[name][3] }} <span class="muted">({{ alert_limits[name][0] }} to {{ alert_limits[name][1] }})</span> <input name="{{ name }}" inputmode="numeric" value="{{ value }}" required></label>
+      {% endfor %}
+      <button type="submit">Save</button>
+    </form>
+  </section>
+
   <section class="card" id="hours">
     <h2>Active hours ({{ tz_name }})</h2>
-    <p class="muted">Used by the webhook-silence alert.</p>
+    <p class="muted">The check for Facebook messages runs only between these times.</p>
     <form method="post" action="/settings/hours">{{ csrf() }}
       <div class="fields">
         <label>Start <input name="start" value="{{ hours.start }}" pattern="[0-2][0-9]:[0-5][0-9]" required></label>

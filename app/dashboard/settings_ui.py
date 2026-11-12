@@ -38,6 +38,11 @@ NUMBERS = {
     "model_max_input_tokens": (200, 8000, 3000),
     "model_max_output_tokens": (20, 500, 60),
 }
+# Alert timing: name: (minimum, maximum, default, label for the form), design §17.3
+ALERT_NUMBERS = {
+    "webhook_silent_minutes": (5, 1440, 30, "Alert when Facebook sends no message for (minutes)"),
+    "alert_repeat_minutes": (5, 1440, 30, "While a problem lasts, remind again every (minutes)"),
+}
 SUITABILITY = ("high", "medium", "low")
 
 router = APIRouter()
@@ -72,6 +77,8 @@ def settings_view(session) -> dict:
         "review_percent": get_setting(session, "review_sample_percent", 20),
         "numbers": {k: get_setting(session, k, v[2]) for k, v in NUMBERS.items()},
         "limits": NUMBERS,
+        "alert_numbers": {k: get_setting(session, k, v[2]) for k, v in ALERT_NUMBERS.items()},
+        "alert_limits": ALERT_NUMBERS,
         "suitability": get_setting(session, "model_suitability_min", "high"),
         "suitabilities": SUITABILITY,
         "labels": session.scalars(select(LabelDefinition).order_by(LabelDefinition.key)).all(),
@@ -227,6 +234,21 @@ async def thresholds(request: Request, staff: Admin):
             for name, (low, high, _) in NUMBERS.items()
         }
         set_setting(session, "model_suitability_min", suitability, staff.id)
+        for name, value in values.items():
+            set_setting(session, name, value, staff.id)
+
+    return await run_in_threadpool(_apply, request, staff, action)
+
+
+@router.post("/settings/alerts")
+async def alert_timing(request: Request, staff: Admin):
+    form = await request.form()
+
+    def action(session):
+        values = {
+            name: _int(str(form.get(name, "")), label, low, high)
+            for name, (low, high, _, label) in ALERT_NUMBERS.items()
+        }
         for name, value in values.items():
             set_setting(session, name, value, staff.id)
 

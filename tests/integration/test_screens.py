@@ -117,6 +117,9 @@ def test_overview_alert_and_blocker_banners():
     try:
         page = signed_in("rep").get("/").text
         assert "No worker heartbeat" in page and "Automation is stopped" in page
+        assert "A background worker stopped." in page  # the title, not the key worker_down
+        assert "an admin paused it" in page  # the pause reason in words, not MANUAL_PAUSE
+        assert "MANUAL_PAUSE" not in page
     finally:
         sql("DELETE FROM alerts WHERE key = 'worker_down'")
 
@@ -598,6 +601,27 @@ def test_record_the_gateway_total_and_release_a_call():
 
 def setting(key: str):
     return sql("SELECT value FROM settings WHERE key = :k", k=key).scalar()
+
+
+def test_alert_timing_settings():
+    c = signed_in("admin")
+    page = c.get("/settings").text
+    assert "Alert timing" in page and 'name="webhook_silent_minutes"' in page
+    assert (
+        'href="#alerts"' in page
+        and 'name="alert_repeat_minutes" inputmode="numeric" value="30"' in page
+    )
+    saved = post(c, "/settings/alerts", webhook_silent_minutes="45", alert_repeat_minutes="15")
+    assert saved.status_code == 303
+    assert (setting("webhook_silent_minutes"), setting("alert_repeat_minutes")) == (45, 15)
+    assert 'name="webhook_silent_minutes" inputmode="numeric" value="45"' in c.get("/settings").text
+    for bad in ("4", "1441", "often", ""):
+        refused = post(c, "/settings/alerts", webhook_silent_minutes=bad, alert_repeat_minutes="15")
+        assert refused.status_code == 400 and "a whole number from 5 to 1440" in refused.text
+    assert setting("webhook_silent_minutes") == 45
+    assert (
+        post(signed_in("rep"), "/settings/alerts", webhook_silent_minutes="45").status_code == 403
+    )
 
 
 def test_settings_are_for_admins_only():
