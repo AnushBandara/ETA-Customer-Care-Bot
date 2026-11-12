@@ -85,6 +85,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-3)
 hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 ul { padding-left: 1.2rem; margin: 0 0 0.75rem; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }  /* the form styles below would show a hidden textarea */
 .muted { color: var(--muted); }
 .error { color: var(--bad); font-weight: 600; }
 .ok { color: var(--ok); font-weight: 600; }

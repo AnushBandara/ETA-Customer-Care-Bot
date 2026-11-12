@@ -388,7 +388,7 @@ def test_trigger_after_key_exists():
     one_error(valid(triggers=[{"phrase": "x", "after_key": "NOPE"}]), "after_key: no message NOPE")
 
 
-@pytest.mark.parametrize("window", [0, -1, 1.5, "30", True])
+@pytest.mark.parametrize("window", [0, -1, 1.5, "30", True, 100_001, 10**30])
 def test_trigger_window(window):
     one_error(
         valid(triggers=[{"phrase": "x", "after_key": "OFFER_LINK", "window_min": window}]),

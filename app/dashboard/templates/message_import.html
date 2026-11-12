@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, alert, chip, csrf with context %}
+{% block title %}Import and export · ETA Support{% endblock %}
+{% block content %}
+{% call page_head("Import and export messages", "Edit the messages in a spreadsheet (Excel or Google Sheets), then load the file back.") %}
+  <a class="btn secondary" href="/messages">Back to messages</a>
+{% endcall %}
+
+{% if errors %}
+<div class="banner" role="alert">
+  <strong>Nothing was imported. Please fix:</strong>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if changes is not none %}
+{% set n_new = counts.new %}{% set n_changed = counts.changed %}
+<section class="card" id="result">
+  {% if applied %}
+    {% call alert("ok", "status") %}Done. {{ n_new }} new and {{ n_changed }} changed. Changes to enabled messages are live now.{% endcall %}
+  {% elif n_new or n_changed %}
+    {% call alert("info", "status") %}The file is fine. {{ n_new }} new and {{ n_changed }} changed. <strong>Nothing is saved yet.</strong> Changes to enabled messages go live at once.{% endcall %}
+  {% else %}
+    {% call alert("info", "status") %}The file is fine, but it changes nothing.{% endcall %}
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Message</th><th>{{ "Result" if applied else "What would happen" }}</th><th>What changes</th></tr></thead>
+      <tbody>
+        {% for c in changes %}
+        <tr>
+          <td><strong>{{ c.key }}</strong></td>
+          <td>{% if c.outcome == "new" %}{{ chip("New, disabled", "info") }}{% elif c.outcome == "changed" %}{{ chip("Changed", "warn") }}{% else %}{{ chip("No change") }}{% endif %}</td>
+          <td>{% if c.outcome == "new" %}<span class="muted">Created. Enable it on its page when it is ready.</span>{% elif c.fields %}{{ c.fields|join(", ") }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if not applied and (n_new or n_changed) %}
+  <form method="post" action="/messages/import/apply" class="spaced">
+    {{ csrf() }}
+    <textarea name="csv" hidden>{{ text }}</textarea>
+    <button type="submit">Save these changes</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card" id="export">
+  <div class="card-head"><h2>1. Download</h2></div>
+  <p>One row for each message, with every language, the buttons, and the trigger phrases. It opens in Excel and Google Sheets, and keeps Sinhala letters.</p>
+  <a class="btn" href="/messages/export.csv">Download all messages (CSV)</a>
+</section>
+
+<section class="card" id="import">
+  <div class="card-head"><h2>2. Change it, then check the file</h2></div>
+  <p>Edit the file, save it as <strong>CSV UTF-8</strong>, and choose it here. The check shows what would change. It saves nothing until you press the second button.</p>
+  <form method="post" action="/messages/import" enctype="multipart/form-data">
+    {{ csrf() }}
+    <label>The CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+    <button type="submit">Check the file</button>
+  </form>
+</section>
+
+<section class="card" id="rules">
+  <div class="card-head"><h2>How the file works</h2></div>
+  <ul>
+    <li><strong>One row is one message.</strong> The <code>key</code> picks the message. A key that does not exist yet makes a new message, which starts <strong>disabled</strong>. Add a <code>name</code> for it.</li>
+    <li><strong>The same checks as the editor:</strong> links, {first_name} and the no-name version, button labels, trigger clashes. If anything is wrong, <strong>nothing</strong> is imported, and each problem names its row.</li>
+    <li><strong>Only the columns in the file change.</strong> You can keep just <code>key</code> and the columns you edit. A column that is in the file but empty in a row clears that value. An empty language text removes that language.</li>
+    <li>The <code>status</code> column is only for your information. An import never enables, disables, or archives a message.</li>
+    <li>Each changed message gets a new saved version with your name, like an edit in the editor.</li>
+    <li><code>model_may_choose</code> and <code>link_message</code>: write <code>yes</code> or <code>no</code>.</li>
+    <li>The columns <code>si_text</code>, <code>si_latn_text</code>, <code>en_text</code> hold the wording, and the <code>..._no_name</code> columns hold the version without {first_name}.</li>
+    <li><code>buttons</code>, one per line: <code>button id | target key | si label | si-Latn label | en label</code></li>
+    <li><code>triggers</code>, one per line: <code>phrase | language | after key | minutes</code>. Leave language, after key, and minutes empty for "any".</li>
+    <li>Write <code>\|</code> for a <code>|</code> that is part of the text. A cell that starts with <code>'</code> before <code>+</code>, <code>=</code>, <code>-</code>, or <code>@</code> is how the export protects it from the spreadsheet. Leave it as it is.</li>
+    <li>Links must be to the allowed domains in Settings. Add a domain there first.</li>
+  </ul>
+</section>
+{% endblock %}

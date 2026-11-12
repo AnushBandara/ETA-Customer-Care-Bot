@@ -681,14 +681,29 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Tests:** new ones for the live poll (counts, the light, no session extension, an expired session), the marked tab and skip link, the cache headers, and that every asset and icon a template names exists. All 170 dashboard tests pass.
 - **Files:** `app/dashboard/{live,auth,templating,main}.py`, `app/dashboard/static/{app.css,theme.js,icons.svg,favicon.svg}`, every template in `app/dashboard/templates/` (new `_ui.html`, `live.html`), `tests/unit/test_dashboard.py`, `tests/integration/{test_dashboard,test_screens}.py`, `Docs/technical-design.md` (v1.26), `Docs/runbook.md`, `backlog.md`, `CLAUDE.md`.
 
+### 40. Messages as a CSV file (chore/messages-csv)
+
+- **Asked (2026-11-12):** "As the first task today, I want to make this be able to import and export via CSV files or something. Think hard and do it." (the Messages list)
+- **Changed:**
+  - **Export:** **Messages** has an **Export CSV** button (all staff). One row per message, with every language, the no-name texts, buttons, and triggers. UTF-8 with a BOM so Excel shows Sinhala. Recorded in the audit log.
+  - **Import (admins):** **Import CSV** opens a page with the download, a file box, and the rules. **Check the file** runs the whole import and rolls it back, then lists each message as new, changed (with the names of the changed fields), or no change. **Save these changes** runs it for real (the page carries the file's text in a hidden field, so no second upload). Errors name the row, and nothing is imported if any row is wrong.
+  - **Rules:** the same checks as the editor (the rows go through the YAML importer's code); only the columns in the file change; a blank cell in a column that is there clears it, and a blank language text removes the language; a blank name keeps the name; the status is never changed by an import; new keys are created disabled; unknown or repeated column names are refused.
+  - **Spreadsheet-friendly:** reads UTF-8 with or without a BOM, UTF-16 ("Unicode Text"), and `,`, `;`, or tab files. Cells that start with `=`, `+`, `-`, or `@` are written with a leading `'` and restored on import, so `+94...` is not turned into a number and a formula never runs.
+- **Decisions (defaults, no question needed):** one file with packed button and trigger cells (`a | b | c` lines) rather than several files, because it is one thing to edit and upload; CSV only (no Excel `.xlsx`); no domains in the file (they stay in Settings); the YAML import stays for installs.
+- **Found by the code review and fixed:** a huge number of minutes in a trigger crashed the save (the editor too; the checks now allow 1 to 100,000); a rename alone showed as an empty "Changed" and was lost for a message with no version (names are now listed, and a new `versions.rename` handles drafts); the import now takes the catalog lock before reading the values that absent columns keep; the save step no longer re-checks the size of the carried text; files with old Mac line endings (a single `\r`) are read; row numbers no longer come from splitting error text. Left as is: the importer asks the database a few times per message (fine for tens or hundreds of rows).
+- **Checked:** the real catalog (17 messages, with Sinhala and hidden characters) exported and re-imported in a dry run: all 17 unchanged. A browser run on a private preview (made-up data): the check page, the save, and the new message. That found two things, both fixed: a hidden text box that showed on the page (new `[hidden]` style rule, with a test), and a confusing error when only a language's text was cleared (the language is now removed with its no-name text).
+- **Tests:** 53 new ones (helpers, round trips through encodings, partial columns, clearing, new messages, row-numbered errors, rollback, clashes) and 4 for the screens (download, admin-only, check then save, problems). `make ci` result below.
+- **Docs:** design v1.27 (new §11.4, routes in §16.2, a §24 row), requirements v2.4 (MSG-CAT-02, §13), runbook ("Edit the messages in a spreadsheet"), `CLAUDE.md`.
+- **Files:** `app/tools/messages_csv.py` (new), `app/tools/messages.py` (an optional `outcomes` argument), `app/dashboard/messages_ui.py`, `app/dashboard/templates/{messages,message_import}.html`, `app/dashboard/static/app.css`, `tests/unit/test_messages_csv.py`, `tests/integration/test_messages_csv.py`, `tests/integration/test_screens.py`, `tests/unit/test_dashboard.py`
+
 ---
 
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.3 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.26 draft | `Docs/technical-design.md` |
+| Requirements | 2.4 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.27 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |

@@ -4,16 +4,17 @@ YAML import, and the live checks always agree."""
 
 import difflib
 import json
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from app.dashboard.auth import Admin, Rep
-from app.dashboard.common import page
+from app.dashboard.common import audit, page
 from app.db.models.decisions import OutboundMessage, ReviewItem
 from app.db.models.messages import AllowedLinkDomain, Message, MessageVersion
 from app.db.models.users import User
@@ -21,6 +22,7 @@ from app.db.session import transaction
 from app.messages import versions
 from app.messages.render import NoVariant, render
 from app.messages.validate import LANGUAGES, validate_version
+from app.tools import messages_csv
 
 BLANK_ROWS = 3  # empty button and trigger rows the editor offers
 SAMPLE_NAME = "Nimal"  # preview only
@@ -68,7 +70,9 @@ def form_data(form) -> dict[str, Any]:
                 "phrase": phrase,
                 "language": text(f"t{i}.language").strip() or None,
                 "after_key": text(f"t{i}.after_key").strip() or None,
-                "window_min": int(window) if window.isdecimal() else (window or None),
+                "window_min": int(window)
+                if window.isdecimal() and len(window) < 10
+                else (window or None),
             }
         )
     return data
@@ -139,6 +143,68 @@ def messages_page(request: Request, staff: Rep):
             .order_by(Message.status == "archived", Message.key)
         ).all()
     return page(request, "messages.html", staff, rows=rows, sends=sends, reviews=reviews)
+
+
+@router.get("/messages/export.csv")
+def export_csv(staff: Rep):
+    """Every message as a spreadsheet file. UTF-8 with a BOM, so Excel shows Sinhala right."""
+    with transaction() as session:
+        text = messages_csv.export_csv(session)
+        audit(session, staff.id, "messages_export", "message", "all")
+    return Response(
+        text.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="messages-{date.today()}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/messages/import", response_class=HTMLResponse)
+def import_page(request: Request, staff: Admin):
+    return page(request, "message_import.html", staff, errors=[], changes=None)
+
+
+@router.post("/messages/import")
+async def import_check(request: Request, staff: Admin):
+    """Read the file and show what it would change. Nothing is saved."""
+    file = (await request.form()).get("file")
+    raw = await file.read(messages_csv.MAX_BYTES + 1) if hasattr(file, "read") else b""
+    return await run_in_threadpool(_import, request, staff, raw, False)
+
+
+@router.post("/messages/import/apply")
+async def import_apply(request: Request, staff: Admin):
+    """Save the file the check page showed (it carries the file's text with it)."""
+    text = str((await request.form()).get("csv", ""))
+    return await run_in_threadpool(_import, request, staff, text, True)
+
+
+class _CheckOnly(Exception):
+    """Raised to roll back a check, so nothing it did stays."""
+
+
+def _import(request, staff, source: bytes | str, apply: bool):
+    """The uploaded file's bytes (a check) or the text the check page carried (the save)."""
+    errors, changes, counts, text = [], None, {}, ""
+    try:
+        text = source if isinstance(source, str) else messages_csv.decode(source)
+        with transaction() as session:
+            changes = messages_csv.import_csv(session, text, staff.id)
+            counts = {o: sum(c.outcome == o for c in changes) for o in ("new", "changed")}
+            if not apply:
+                raise _CheckOnly
+            if any(counts.values()):
+                audit(session, staff.id, "messages_import", "message", "all", counts)
+    except _CheckOnly:
+        pass
+    except versions.InvalidMessage as exc:
+        errors = exc.errors
+    return page(
+        request, "message_import.html", staff, 400 if errors else 200, errors=errors,
+        changes=changes, counts=counts, text=text, applied=apply and not errors,
+    )  # fmt: skip
 
 
 @router.get("/messages/new", response_class=HTMLResponse)

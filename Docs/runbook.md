@@ -43,6 +43,16 @@ Every command below starts from that folder.
 3. Read the staff **Telegram** group. Alerts go there too. They never contain customer details.
 4. If the computer restarted (Windows Update or a power cut), follow section 8.
 
+### Edit the messages in a spreadsheet
+
+Use this to change a lot of wording at once, or to add many messages.
+
+1. Open **Messages** and press **Export CSV**. Open the file in Excel or Google Sheets. Sinhala letters show correctly.
+2. Change the cells. Each row is one message. You may delete columns you do not need to change (keep `key`). Leave the `status` column alone: it is only for your information.
+3. Save as **CSV UTF-8** (in Excel: Save As, then "CSV UTF-8"; in Google Sheets: File, Download, Comma-separated values).
+4. Open **Messages**, press **Import CSV**, choose the file, and press **Check the file**. The page lists what would change. Nothing is saved yet. If anything is wrong, it names the row, and nothing is imported.
+5. If the list is what you expect, press **Save these changes**. A changed message that is switched on goes live at once. New messages start switched off: open each one and press Enable when it is ready.
+
 ---
 
 ## 3. Computer settings (once)
