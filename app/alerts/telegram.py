@@ -1,7 +1,7 @@
 """Telegram alerts to the private staff group (design §17.5).
 
-Callers pass only alert keys, severities, counts, ages, and times: never customer text,
-names, PSIDs, or links that carry identifiers.
+Callers pass only the fixed words of app.alerts.wording, counts, ages, and times: never
+customer text, names, PSIDs, or links that carry identifiers.
 """
 
 import httpx

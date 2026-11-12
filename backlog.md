@@ -696,6 +696,19 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Docs:** design v1.27 (new §11.4, routes in §16.2, a §24 row), requirements v2.4 (MSG-CAT-02, §13), runbook ("Edit the messages in a spreadsheet"), `CLAUDE.md`.
 - **Files:** `app/tools/messages_csv.py` (new), `app/tools/messages.py` (an optional `outcomes` argument), `app/dashboard/messages_ui.py`, `app/dashboard/templates/{messages,message_import}.html`, `app/dashboard/static/app.css`, `tests/unit/test_messages_csv.py`, `tests/integration/test_messages_csv.py`, `tests/integration/test_screens.py`, `tests/unit/test_dashboard.py`
 
+### 41. Clearer Telegram alerts and alert timing (chore/alert-messages)
+
+- **Asked (2026-11-12):** "I also want to clean up the Telegram messages too. We should be able to change how far apart the check message sends when the system has no webhook activity. Also make the messages the Telegram bot sends more clear and easy to understand."
+- **Changed:**
+  - **Timing (admins, Settings, new "Alert timing" card):** how many minutes with no Facebook message before the alert (`webhook_silent_minutes`, 30 by default, 5 to 1440) and how often the reminders come while a problem lasts (`alert_repeat_minutes`, 30 by default, 5 to 1440). The reminder number applies to every alert, not only this one.
+  - **Wording:** every message now has a mark (🔴 URGENT, 🟠 WARNING, 🔵 NOTICE), a title in words instead of the key, a plain sentence, **what it means**, **what to do**, and when it started. A reminder says it is a reminder, how long it has lasted, and when the next one comes. The last message is "✅ Fixed", with how long it lasted. The old "Since 17:11 ... for 1 h 30 min" mix (the start of the alert next to the current silence) is gone: the silence text now says "No message from Facebook since 16:41 (31 min ago)".
+  - **Rule summaries** are plain sentences (the scheduler is "scheduler", and blocker codes such as `MANUAL_PAUSE` are explained in words). The dashboard banner shows the same titles.
+- **Found by the code review and fixed:** the orange "Automation is stopped" banner on Overview also shows its reasons in words now (it showed codes such as `MANUAL_PAUSE`); "1 customer label" and "1 of 1 scheduler program has" read correctly in the singular; reminder times read "1 h" and "1 d", not "1 h 0 min"; the title helper sits with the other template helpers; the Settings card says the database alert always reminds every 30 minutes.
+- **Decisions (defaults):** one global reminder interval, not one per alert; the watchdog's database alert always repeats every 30 minutes because it cannot read the database; plain text with emoji marks (Telegram needs no markup); no change to what is sent when (start, reminder, fixed).
+- **Tests:** new ones for the texts (first message, reminder, fixed, unknown alert, every alert has a title, meaning, and step), the silence setting (longer, shorter, unusable, zero), the reminder setting, the Settings card (save, limits, admin only), and the banner title; the old wording tests were updated.
+- **Docs:** design v1.28 (§17.3, §17.5 with a sample message, §6.7 settings, a §24 row), runbook §9 and §2.
+- **Files:** `app/alerts/{wording(new),health,evaluate,watchdog}.py`, `app/dashboard/{settings_ui,overview}.py`, `app/dashboard/templates/{settings,overview}.html`, `tests/unit/test_alerts.py`, `tests/integration/{test_alerts,test_screens}.py`
+
 ---
 
 ## Current state
@@ -703,7 +716,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.4 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.27 draft | `Docs/technical-design.md` |
+| Technical design | 1.28 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
 | Implementation plan | 1.2 | `Docs/implementation-plan.md` |
 | Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |

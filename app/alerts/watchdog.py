@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.exc import OperationalError
 
 from app.alerts.evaluate import REPEAT, evaluate, notify
-from app.display import local
+from app.alerts.wording import firing_text, resolved_text
 from app.jobs.heartbeats import record_heartbeat
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ class Watchdog:
             self.database_down(now)
             return
         if self.db_notified_at is None or notify(
-            f"[RESOLVED] database_down: reachable again at {local(now)}."
+            resolved_text("database_down", self.db_down_since, now)
         ):
             self.db_down_since = self.db_notified_at = None
         evaluate(WATCHED)
@@ -47,10 +47,10 @@ class Watchdog:
             return  # one slow connection is not an outage
         if self.db_notified_at is not None and now - self.db_notified_at < REPEAT:
             return
-        text = (
-            f"[HIGH] database_down: the dashboard cannot reach the database. "
-            f"Since {local(self.db_down_since)}. Check the machine and Docker."
-        )
+        text = firing_text(
+            "database_down", "high", "The dashboard cannot reach the database.",
+            self.db_down_since, now, REPEAT, reminder=self.db_notified_at is not None,
+        )  # fmt: skip
         if notify(text):
             self.db_notified_at = now
 

@@ -248,20 +248,24 @@ When it is back:
 
 ## 9. Alerts
 
-Alerts appear on the dashboard and in Telegram. A message is sent when an alert starts, every 30 minutes while it lasts, and once when it clears.
+Alerts appear on the dashboard and in Telegram. Each Telegram message has a title, what it means, and what to do. A message is sent when an alert starts, as a reminder every 30 minutes while it lasts, and once (✅ Fixed) when it clears.
+
+An admin can change two numbers on **Settings**, in **Alert timing**: how many minutes without a Facebook message before staff are told (30 by default), and how often the reminders come (30 by default). The check for Facebook messages runs only in the **Active hours** next to it.
+
+The table below uses the names the dashboard and Telegram show as titles in the first column.
 
 | Alert | What it means | What to do |
 | --- | --- | --- |
-| `webhook_silent` | No message from Meta for 30 minutes during working hours. | Check the internet and that `cloudflared` and `webhook` are running (`docker compose ps`). Send a test message to the Page. |
-| `worker_down` | A worker stopped. Replies are not processed. | `docker compose up -d`. If it repeats, tell the developer. |
-| `beat_down` | The scheduler stopped. Checks and backups do not run. | `docker compose up -d`. If it repeats, tell the developer. |
-| `queue_stuck` | Replies are waiting too long. | `docker compose up -d`, including `redis`. Then check the health strip. |
-| `blocker_active` | Automated replies are stopped (budget, a staff pause, a Meta token or permission problem, or a restore). | Open **Spend**. It explains the reason and how to resume. |
-| `send_failures` | Many replies failed in 15 minutes. | Check the Meta Page and app status. Tell the developer. |
-| `label_permission` | Labels cannot be set on Meta. | An administrator checks the Page permissions, then presses **Sync labels** in **Settings**. |
-| `budget_near_cap` | The AI budget is nearly used up. | An administrator decides whether to raise the cap on **Spend**. |
-| `backup_failed` | No backup for over 26 hours. | Make a backup now (section 5). If it fails, tell the developer. |
-| `review_backlog` | Replies have waited more than a day for review. | Ask staff to work through the **Review queue**. |
+| Facebook messages stopped arriving (`webhook_silent`) | No message from Facebook for 30 minutes (the setting) during active hours. | Check the internet and that `cloudflared` and `webhook` are running (`docker compose ps`). Send a test message to the Page. |
+| A background worker stopped (`worker_down`) | A worker stopped. Replies are not processed. | `docker compose up -d`. If it repeats, tell the developer. |
+| The scheduler stopped (`beat_down`) | The scheduler stopped. Checks and backups do not run. | `docker compose up -d`. If it repeats, tell the developer. |
+| Replies are stuck in the queue (`queue_stuck`) | Replies are waiting too long. | `docker compose up -d`, including `redis`. Then check the health strip. |
+| Automatic replies are switched off (`blocker_active`) | Automated replies are stopped (budget, a staff pause, a Meta token or permission problem, or a restore). | Open **Spend**. It explains the reason and how to resume. |
+| Replies are failing to send (`send_failures`) | Many replies failed in 15 minutes. | Check the Meta Page and app status. Tell the developer. |
+| Page labels cannot be set (`label_permission`) | Labels cannot be set on Meta. | An administrator checks the Page permissions, then presses **Sync labels** in **Settings**. |
+| The AI budget is almost used up (`budget_near_cap`) | The AI budget is nearly used up. | An administrator decides whether to raise the cap on **Spend**. |
+| The backup is out of date (`backup_failed`) | No backup for over 26 hours. | Make a backup now (section 5). If it fails, tell the developer. |
+| Replies are waiting for review (`review_backlog`) | Replies have waited more than a day for review. | Ask staff to work through the **Review queue**. |
 | `database_down` | The dashboard cannot reach the database. | Check Docker Desktop is running, then `docker compose up -d`. Tell the developer. |
 
 If the computer, Docker, or the internet is down, nothing can send an alert. Staff notice because Business Suite messages go unanswered.

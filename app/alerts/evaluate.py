@@ -1,13 +1,14 @@
 """Evaluate the alert rules, keep the `alerts` table current, and notify Telegram (design §17.3).
 
-A firing alert notifies when it starts, again every 30 minutes while it fires, and once when
-it clears. The dashboard shows firing rows as a banner. Each rule runs in its own transaction
-with its row locked, so the beat task and the watchdog never notify twice.
+A firing alert notifies when it starts, again every `alert_repeat_minutes` (default 30, set on
+the Settings page) while it fires, and once when it clears. The dashboard shows firing rows as
+a banner. Each rule runs in its own transaction with its row locked, so the beat task and the
+watchdog never notify twice. The texts are in app.alerts.wording.
 """
 
 import logging
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -15,25 +16,22 @@ from sqlalchemy.orm import Session
 
 from app.alerts import telegram
 from app.alerts.health import RULES
+from app.alerts.wording import firing_text, resolved_text
 from app.db.models.system import Alert
 from app.db.session import transaction
-from app.display import local
+from app.db.settings import get_int_setting
 from app.jobs.celery_app import app
 
 log = logging.getLogger(__name__)
 
-REPEAT = timedelta(minutes=30)
+DEFAULT_REPEAT = 30  # minutes
+REPEAT = timedelta(minutes=DEFAULT_REPEAT)  # for the watchdog, which cannot read the database
 
 
-def firing_text(key: str, severity: str, summary: str, since: datetime) -> str:
-    return (
-        f"[{severity.upper()}] {key}: {summary}. Since {local(since)}. "
-        "Open the dashboard for details."
+def repeat_every(session: Session) -> timedelta:
+    return timedelta(
+        minutes=max(1, get_int_setting(session, "alert_repeat_minutes", DEFAULT_REPEAT))
     )
-
-
-def resolved_text(key: str, since: datetime, now: datetime) -> str:
-    return f"[RESOLVED] {key}: cleared at {local(now)}. It started {local(since)}."
 
 
 def notify(text: str) -> bool:
@@ -79,8 +77,11 @@ def evaluate_one(session: Session, key: str) -> None:
     if alert.status != "firing":
         alert.status, alert.first_at, alert.last_notified_at = "firing", now, None
     alert.summary = summary
-    due = alert.last_notified_at is None or now - alert.last_notified_at >= REPEAT
-    if due and notify(firing_text(key, severity, summary, alert.first_at)):
+    repeat = repeat_every(session)
+    reminder = alert.last_notified_at is not None
+    if (not reminder or now - alert.last_notified_at >= repeat) and notify(
+        firing_text(key, severity, summary, alert.first_at, now, repeat, reminder)
+    ):
         alert.last_notified_at = now
 
 

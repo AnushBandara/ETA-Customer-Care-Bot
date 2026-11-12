@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import OperationalError
 
 from app import logging as app_logging
-from app.alerts import evaluate, health, telegram, watchdog
+from app.alerts import evaluate, health, telegram, watchdog, wording
 from app.config import get_settings
 
 COLOMBO = ZoneInfo("Asia/Colombo")
@@ -140,15 +140,71 @@ def test_every_rule_has_a_severity():
     assert {severity for severity, _ in health.RULES.values()} == {"high", "medium", "low"}
 
 
-def test_alert_texts_hold_only_the_key_summary_and_times():
-    since = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)
-    assert evaluate.firing_text("queue_stuck", "high", "Oldest waiting 9 min", since) == (
-        "[HIGH] queue_stuck: Oldest waiting 9 min. Since 2026-11-10 10:30. "
-        "Open the dashboard for details."
+SINCE = datetime(2026, 11, 10, 5, 0, tzinfo=UTC)  # 10:30 in Colombo
+HALF_HOUR = timedelta(minutes=30)
+
+
+def test_the_first_message_says_what_happened_what_it_means_and_what_to_do():
+    text = wording.firing_text("queue_stuck", "high", "The oldest reply has been waiting 9 min.",
+                               SINCE, SINCE + timedelta(minutes=9), HALF_HOUR)  # fmt: skip
+    assert text == (
+        "🔴 URGENT · Replies are stuck in the queue\n"
+        "The oldest reply has been waiting 9 min.\n"
+        "\n"
+        "What it means: Customer messages are waiting too long for a reply.\n"
+        "What to do: Check that Docker is running, including redis (docker compose up -d). "
+        "Then look at the health strip on the Overview page.\n"
+        "\n"
+        "Started 2026-11-10 10:30. I will remind you every 30 min until it is fixed."
     )
-    assert evaluate.resolved_text("queue_stuck", since, since + timedelta(minutes=45)) == (
-        "[RESOLVED] queue_stuck: cleared at 2026-11-10 11:15. It started 2026-11-10 10:30."
+
+
+def test_a_reminder_says_it_is_still_not_fixed_and_when_the_next_one_comes():
+    now, every = SINCE + timedelta(minutes=90), timedelta(minutes=45)
+    text = wording.firing_text("webhook_silent", "high", "No message.", SINCE, now, every, True)
+    assert text.splitlines()[0] == "🔴 URGENT (reminder) · Facebook messages stopped arriving"
+    assert text.endswith(
+        "Still not fixed. It started 2026-11-10 10:30 (1 h 30 min ago). Next reminder in 45 min."
     )
+
+
+def test_every_rule_has_a_title_a_meaning_and_a_next_step():
+    assert set(health.RULES) <= set(wording.WORDING)
+    for key, word in wording.WORDING.items():
+        assert word.title and word.meaning.endswith(".") and word.action.endswith("."), key
+    assert wording.title_of("queue_stuck") == "Replies are stuck in the queue"
+
+
+def test_other_severities_and_unknown_alerts_still_read_clearly():
+    warn = wording.firing_text("t_rule", "medium", "Three things.", SINCE, SINCE, HALF_HOUR)
+    assert warn.splitlines()[:2] == ["🟠 WARNING · T rule", "Three things."]
+    assert "What it means" not in warn  # no wording for an unknown alert, only its summary
+    assert wording.firing_text("t_rule", "low", "x", SINCE, SINCE, HALF_HOUR).startswith(
+        "🔵 NOTICE"
+    )
+    assert wording.firing_text("t_rule", "odd", "x", SINCE, SINCE, HALF_HOUR).startswith("⚪ ODD")
+
+
+@pytest.mark.parametrize(
+    ("minutes", "said"),
+    [(5, "5 min"), (30, "30 min"), (60, "1 h"), (90, "1 h 30 min"), (125, "2 h 5 min"),
+     (1440, "1 d"), (2880, "2 d"), (61, "1 h 1 min")],
+)  # fmt: skip
+def test_reminder_intervals_are_said_the_way_a_person_says_them(minutes, said):
+    assert wording.span(timedelta(minutes=minutes)) == said
+
+
+def test_the_resolved_message_says_how_long_it_lasted():
+    assert wording.resolved_text("queue_stuck", SINCE, SINCE + timedelta(minutes=45)) == (
+        "✅ Fixed · Replies are stuck in the queue\n"
+        "It started 2026-11-10 10:30 and cleared 2026-11-10 11:15 (it lasted 45 min)."
+    )
+
+
+def test_blocker_kinds_are_explained_in_words():
+    from app.dashboard.spend import BLOCKER_HELP  # the kinds the Spend page explains
+
+    assert set(BLOCKER_HELP) <= set(wording.BLOCKER_WORDS)
 
 
 # --- Telegram ------------------------------------------------------------------------------
@@ -229,17 +285,22 @@ def test_watchdog_reports_an_unreachable_database_every_30_minutes(dog):
     wd.check(START)
     assert state["sent"] == []  # one failed check may be a slow connection
     wd.check(minutes(1))
-    assert state["sent"] == [
-        "[HIGH] database_down: the dashboard cannot reach the database. "
-        "Since 2026-11-10 10:30. Check the machine and Docker."
-    ]
+    [first] = state["sent"]
+    assert first.startswith("🔴 URGENT · The bot cannot reach its database\n")
+    assert "The dashboard cannot reach the database." in first
+    assert "Started 2026-11-10 10:30. I will remind you every 30 min" in first
     wd.check(minutes(30))
     assert len(state["sent"]) == 1 and state["evaluated"] == []
     wd.check(minutes(31))
-    assert len(state["sent"]) == 2 and "Since 2026-11-10 10:30" in state["sent"][1]
+    assert len(state["sent"]) == 2
+    assert state["sent"][1].startswith("🔴 URGENT (reminder) · The bot cannot reach its database")
+    assert "Still not fixed. It started 2026-11-10 10:30 (31 min ago)" in state["sent"][1]
     state["up"] = True
     wd.check(minutes(32))
-    assert state["sent"][2] == "[RESOLVED] database_down: reachable again at 2026-11-10 11:02."
+    assert state["sent"][2] == (
+        "✅ Fixed · The bot cannot reach its database\n"
+        "It started 2026-11-10 10:30 and cleared 2026-11-10 11:02 (it lasted 32 min)."
+    )
     assert state["evaluated"] == [watchdog.WATCHED]
     wd.check(minutes(33))
     assert len(state["sent"]) == 3 and wd.db_down_since is None
@@ -273,10 +334,10 @@ def test_watchdog_retries_undelivered_database_notices(dog):
     assert wd.db_notified_at == minutes(11)
     state["up"], state["deliver"] = True, False
     wd.check(minutes(12))
-    assert state["sent"][-1].startswith("[RESOLVED]") and wd.db_notified_at == minutes(11)
+    assert state["sent"][-1].startswith("✅ Fixed") and wd.db_notified_at == minutes(11)
     state["deliver"] = True
     wd.check(minutes(13))
-    assert state["sent"][-1].startswith("[RESOLVED]") and wd.db_notified_at is None
+    assert state["sent"][-1].startswith("✅ Fixed") and wd.db_notified_at is None
     assert len(state["sent"]) == 5
 
 
