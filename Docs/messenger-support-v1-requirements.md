@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.3 draft · **Date** 11 November 2026  
+**Version** 2.4 draft · **Date** 11 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -128,7 +128,7 @@ Every handoff is silent. The customer receives no automated message saying a per
 | Links | Must match the administrator's allowlist of domains. |
 | Flags | Enabled or disabled. Available to the model or rules-only. |
 
-**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
+**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. Admins can also export all messages to a CSV file and import one: the import is checked first, saves nothing until confirmed, is all-or-nothing with the same checks as the editor, and never changes a message's status. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
 
 **MSG-CAT-03 · Initial messages.** Start with three to five messages drafted from the sample chats, such as the answer to the opening question, `SEND_LINK`, `REGISTRATION_STEPS`, and `REGISTRATION_VIDEO`. How-to answers about deposits, where the bank details are, uploading the receipt, withdrawals, the minimum amount, promo codes, and the first-deposit bonus may be automated messages. Payment problems, refunds, disputes, and complaints go to staff (§4.1).
 
@@ -334,6 +334,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on the connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply at the threshold; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.4
+
+- Admins can export all messages to a CSV file and import a CSV file (MSG-CAT-02). An import is checked first and saves nothing until the admin confirms, is all-or-nothing, uses the editor's checks, never enables, disables, or archives a message, and is recorded in the audit log.
 
 ### 2.3
 

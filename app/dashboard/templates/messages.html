@@ -3,7 +3,11 @@
 {% block title %}Messages · ETA Support{% endblock %}
 {% block content %}
 {% call page_head("Predefined messages", "The replies the bot may send. Changes are live at once, with a saved version each time.") %}
-  {% if staff.role == "admin" %}<a class="btn" href="/messages/new">Add a message</a>{% endif %}
+  <a class="btn secondary" href="/messages/export.csv">Export CSV</a>
+  {% if staff.role == "admin" %}
+  <a class="btn secondary" href="/messages/import">Import CSV</a>
+  <a class="btn" href="/messages/new">Add a message</a>
+  {% endif %}
 {% endcall %}
 <section class="card">
   <div class="table-wrap">

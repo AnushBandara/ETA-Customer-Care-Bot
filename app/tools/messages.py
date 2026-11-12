@@ -56,14 +56,21 @@ from app.messages.versions import (
     clean,
     create_message,
     load_catalog,
+    rename,
     save_version,
 )
 
 DOMAIN_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
-def import_messages(session: Session, doc: Any, user_id: int) -> dict[str, int]:
-    """Load a parsed YAML document. Returns counts; raises InvalidMessage on any error."""
+def import_messages(
+    session: Session, doc: Any, user_id: int, outcomes: dict[str, str] | None = None
+) -> dict[str, int]:
+    """Load a parsed YAML document. Returns counts; raises InvalidMessage on any error.
+
+    `outcomes`, if given, is filled with what happened to each key: new, changed, or unchanged.
+    """
+    outcomes = {} if outcomes is None else outcomes
     if not isinstance(doc, Mapping) or not isinstance(doc.get("messages", []), list):
         raise InvalidMessage(["the file needs a `messages:` list"])
     _add_domains(session, doc.get("link_domains") or [])
@@ -85,12 +92,25 @@ def import_messages(session: Session, doc: Any, user_id: int) -> dict[str, int]:
             try:
                 message = create_message(session, key, item.get("name"), user_id)
                 counts["created"] += 1
+                outcomes[key] = "new"
             except InvalidMessage as exc:
                 errors += [f"{key}: {e}" for e in exc.errors]
                 continue
         found.append((message, item))
     for message, item in found:
         if "variants" not in item:
+            name = item.get("name")
+            if (
+                isinstance(name, str)
+                and message.current_version_id is None
+                and (name.strip() != message.name and message.key not in outcomes)
+            ):
+                try:
+                    rename(session, message.id, name, user_id)  # a draft has no version for it
+                    outcomes[message.key] = "changed"
+                except InvalidMessage as exc:
+                    errors += [f"{message.key}: {e}" for e in exc.errors]
+            outcomes.setdefault(message.key, "unchanged")
             continue
         fields = ("name", "model_available", "description", "link_message")
         data = {k: item[k] for k in fields if k in item}
@@ -98,10 +118,12 @@ def import_messages(session: Session, doc: Any, user_id: int) -> dict[str, int]:
         data["variants"] = item["variants"]
         if _unchanged(session, message, data):
             counts["unchanged"] += 1
+            outcomes.setdefault(message.key, "unchanged")
             continue
         try:
             save_version(session, message.id, data, user_id)
             counts["saved"] += 1
+            outcomes.setdefault(message.key, "changed")
         except InvalidMessage as exc:
             errors += [f"{message.key}: {e}" for e in exc.errors]
     if errors:

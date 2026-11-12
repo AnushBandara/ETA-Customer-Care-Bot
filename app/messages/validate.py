@@ -18,6 +18,7 @@ LANGUAGES = ("si", "si-Latn", "en")
 MAX_TEXT = 2000  # Meta Send API text limit
 MAX_BUTTONS = 13  # Meta quick replies limit
 MAX_LABEL = 20  # Meta quick reply title limit
+MAX_WINDOW_MIN = 100_000  # a database integer holds more; nobody means more than this
 DESCRIPTION = (20, 500)  # required length when the model may choose the message
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{1,49}")
 BUTTON_ID_RE = re.compile(r"[A-Za-z0-9_]{1,50}")
@@ -214,8 +215,14 @@ def _triggers(triggers: Any, key: str, catalog: Catalog, errors: list[str]) -> N
             errors.append(f"{where}.after_key: no message {after}")
         window = trigger.get("window_min")
         if window is not None:
-            if isinstance(window, bool) or not isinstance(window, int) or window < 1:
-                errors.append(f"{where}.window_min: a whole number of minutes, at least 1")
+            if (
+                isinstance(window, bool)
+                or not isinstance(window, int)
+                or not 1 <= window <= MAX_WINDOW_MIN
+            ):
+                errors.append(
+                    f"{where}.window_min: a whole number of minutes, 1 to {MAX_WINDOW_MIN}"
+                )
             elif after is None:
                 errors.append(f"{where}.window_min: needs an after_key")
         if not normalized:

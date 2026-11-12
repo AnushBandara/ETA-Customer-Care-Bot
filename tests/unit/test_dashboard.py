@@ -116,6 +116,11 @@ def test_assets_are_versioned_by_their_content():
     assert url.endswith(digest)  # a changed file gets a new URL, so no stale look after an upgrade
 
 
+def test_the_stylesheet_keeps_hidden_things_hidden():
+    # The import page carries the checked file in a hidden textarea; form styles must not show it.
+    assert "[hidden] { display: none !important; }" in (STATIC / "app.css").read_text()
+
+
 def test_every_asset_and_icon_a_template_names_exists():
     text = "\n".join(p.read_text() for p in TEMPLATES.glob("*.html"))
     names = set(re.findall(r"asset\('([^']+)'\)", text))

@@ -66,7 +66,7 @@ def load_catalog(session: Session) -> Catalog:
 
 def create_message(session: Session, key: str, name: str, user_id: int) -> Message:
     """A new message, disabled and without a version yet. The key never changes."""
-    _lock_catalog(session)
+    lock_catalog(session)
     errors = []
     if not isinstance(key, str) or not KEY_RE.fullmatch(key):
         errors.append("key: 2-50 capital letters, digits, or _, starting with a letter")
@@ -88,7 +88,7 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     `data` holds description, model_available, variants, buttons, triggers, and optionally
     a new staff-facing name. Raises InvalidMessage with every problem found.
     """
-    _lock_catalog(session)
+    lock_catalog(session)
     message = _message(session, message_id)
     if message.status == "archived":
         raise InvalidMessage(["archived messages cannot change"])
@@ -115,10 +115,23 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     return version
 
 
+def rename(session: Session, message_id: int, name: str, user_id: int) -> None:
+    """Change the staff-facing name of a message that has no version to carry it."""
+    lock_catalog(session)
+    message = _message(session, message_id)
+    errors = _name_errors(name)
+    if message.status == "archived":
+        errors.append("archived messages cannot change")
+    if errors:
+        raise InvalidMessage(errors)
+    message.name = name.strip()
+    _audit(session, user_id, "message_rename", message, {})
+
+
 def enable(session: Session, message_id: int, user_id: int) -> None:
     """Enable the current version. It is checked again, because other messages may have
     taken its triggers or button ids while it was disabled."""
-    _lock_catalog(session)
+    lock_catalog(session)
     message = _message(session, message_id)
     if message.status == "archived":
         raise InvalidMessage(["archived messages cannot be enabled"])
@@ -138,7 +151,7 @@ def disable(session: Session, message_id: int, user_id: int) -> int:
 
     Returns the number of conversations handed off.
     """
-    _lock_catalog(session)
+    lock_catalog(session)
     message = _message(session, message_id)
     if message.status == "archived":
         raise InvalidMessage(["archived messages are already off"])
@@ -161,7 +174,7 @@ def disable(session: Session, message_id: int, user_id: int) -> int:
 
 def archive(session: Session, message_id: int, user_id: int) -> None:
     """Hide a disabled message for good. Its versions stay for history."""
-    _lock_catalog(session)
+    lock_catalog(session)
     message = _message(session, message_id)
     if message.status != "disabled":
         raise InvalidMessage(["disable the message before archiving it"])
@@ -257,7 +270,7 @@ def _rebuild(session: Session, message: Message) -> None:
         )
 
 
-def _lock_catalog(session: Session) -> None:
+def lock_catalog(session: Session) -> None:
     session.execute(text("SELECT pg_advisory_xact_lock(:a, :b)"), CATALOG_LOCK)
 
 

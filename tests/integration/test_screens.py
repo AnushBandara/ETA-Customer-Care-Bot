@@ -3,6 +3,7 @@ actions per page, with a role check, plus the message editor round trip. Data co
 demo seeder (app.tools.demo), which these tests also cover.
 """
 
+import html
 import json
 import re
 
@@ -419,11 +420,120 @@ def test_a_message_needs_a_saved_version_before_enabling():
     assert response.status_code == 400 and "save a version" in response.text
 
 
+def test_a_huge_number_of_minutes_in_the_editor_is_a_message_not_a_crash():
+    c = signed_in("admin")
+    message = message_id(post(c, "/messages", key="T_WIN", name="Window"))
+    form = editor_form(**{"t0.after_key": "DEMO_LINK", "t0.window_min": "9" * 5000})
+    live = post(c, f"/messages/{message}/validate", **form)
+    assert live.status_code == 200 and "a whole number of minutes, 1 to 100000" in live.text
+
+
 def test_odd_row_counts_are_ignored():
     c = signed_in("admin")
     message = message_id(post(c, "/messages", key="T_ROWS", name="Rows"))
     form = editor_form(button_rows="many", trigger_rows="-3")
     assert post(c, f"/messages/{message}/validate", **form).status_code == 200
+
+
+# --- Messages as a CSV file -----------------------------------------------------------------
+
+WELCOME = "Hari {first_name}, app eka ona da?"
+
+
+def welcome_version() -> int:
+    return sql(
+        "SELECT v.version FROM messages m JOIN message_versions v ON v.id = m.current_version_id "
+        "WHERE m.key = 'DEMO_WELCOME'"
+    ).scalar()
+
+
+def upload(c: TestClient, path: str, raw: bytes, **extra):
+    return c.post(
+        path, data={"csrf_token": token(c), **extra}, files={"file": ("messages.csv", raw)}
+    )
+
+
+def test_reps_and_admins_can_download_the_messages_as_a_csv_file():
+    for role in ("rep", "admin"):
+        c = signed_in(role)
+        response = c.get("/messages/export.csv")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "text/csv; charset=utf-8"
+        assert re.fullmatch(
+            r'attachment; filename="messages-\d{4}-\d\d-\d\d\.csv"',
+            response.headers["content-disposition"],
+        )
+        assert response.headers["cache-control"] == "no-store"
+        assert response.content.startswith(b"\xef\xbb\xbfkey,name,status,")  # a BOM: Excel
+        assert WELCOME in response.content.decode("utf-8-sig")
+    audit = "SELECT count(*) FROM audit_log WHERE action = 'messages_export'"
+    assert sql(audit).scalar() >= 2
+    assert "Export CSV" in signed_in("rep").get("/messages").text
+    assert "Import CSV" not in signed_in("rep").get("/messages").text
+    assert "/messages/import" in signed_in("admin").get("/messages").text
+
+
+def test_only_admins_import():
+    c = signed_in("rep")
+    assert c.get("/messages/import").status_code == 403
+    assert upload(c, "/messages/import", b"key\n").status_code == 403
+    assert post(c, "/messages/import/apply", csv="key\n").status_code == 403
+    assert "Check the file" in signed_in("admin").get("/messages/import").text
+
+
+def test_import_checks_first_and_saves_only_when_asked():
+    c = signed_in("admin")
+    file_text = c.get("/messages/export.csv").content.decode("utf-8-sig")
+    assert WELCOME in file_text
+    edited = file_text.replace(WELCOME, WELCOME + " (edited)")
+    before = welcome_version()
+    versions_before = sql("SELECT count(*) FROM message_versions").scalar()
+
+    checked = upload(c, "/messages/import", edited.encode("utf-8-sig"))
+    assert checked.status_code == 200
+    assert "Nothing is saved yet" in checked.text and "Save these changes" in checked.text
+    assert "DEMO_WELCOME" in checked.text and "si-Latn text" in checked.text
+    assert welcome_version() == before  # a check saves nothing
+    audit = "SELECT count(*) FROM audit_log WHERE action = 'messages_import'"
+    assert sql(audit).scalar() == 0
+
+    # The check page carries the file in a hidden field; a browser sends its line breaks as CRLF.
+    hidden = re.search(r'<textarea name="csv" hidden>(.*?)</textarea>', checked.text, re.S)
+    carried = html.unescape(hidden.group(1)).replace("\n", "\r\n")
+    saved = post(c, "/messages/import/apply", csv=carried)
+    assert saved.status_code == 200 and "Done." in saved.text and "1 changed" in saved.text
+    assert welcome_version() == before + 1
+    assert sql("SELECT count(*) FROM message_versions").scalar() == versions_before + 1
+    assert sql(audit).scalar() == 1
+    status = sql("SELECT status FROM messages WHERE key = 'DEMO_WELCOME'").scalar()
+    assert status == "enabled"  # an import never changes the status
+
+    again = upload(c, "/messages/import", edited.encode())
+    assert "changes nothing" in again.text and "Save these changes" not in again.text
+    nothing = post(c, "/messages/import/apply", csv=edited)  # saving a file with no change
+    assert "0 new and 0 changed" in nothing.text and sql(audit).scalar() == 1
+
+
+def test_import_shows_every_problem_and_saves_nothing():
+    c = signed_in("admin")
+    before = welcome_version()
+    bad_header = upload(c, "/messages/import", b"key,descripton\nDEMO_WELCOME,x\n")
+    assert bad_header.status_code == 400 and "Nothing was imported" in bad_header.text
+    assert "unknown columns: descripton" in bad_header.text
+    not_text = upload(c, "/messages/import", b"key\n\xff\xfe\xfa")
+    assert not_text.status_code == 400 and "CSV UTF-8" in not_text.text
+    no_file = post(c, "/messages/import")
+    assert no_file.status_code == 400 and "column names" in no_file.text
+    bad_cell = upload(c, "/messages/import", b"key,en_text\nDEMO_WELCOME,\nNEW_ONE,x\n")
+    assert "row 3 (NEW_ONE): name: 1-100 characters" in bad_cell.text
+    assert "Save these changes" not in bad_cell.text
+    broken_apply = post(c, "/messages/import/apply", csv="key,model_may_choose\nDEMO_LINK,maybe\n")
+    assert broken_apply.status_code == 400 and "write yes or no" in broken_apply.text
+    assert welcome_version() == before
+    forged = c.post(
+        "/messages/import", data={"csrf_token": "wrong"}, files={"file": ("m.csv", b"key\n")}
+    )
+    assert forged.status_code == 403
 
 
 # --- Spend ---------------------------------------------------------------------------------
