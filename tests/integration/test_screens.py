@@ -745,7 +745,7 @@ def test_a_page_s_languages_ai_switch_and_start_message():
     assert (row.menu_human_label, row.start_message_key) == ("Talk to us", "DEMO_WELCOME")
     for bad, words in (
         ({"model_languages": ["si-Latn"]}, "only be on for the Page"),
-        ({"start_message_key": "NOPE"}, "not a message of this Page"),
+        ({"start_message_key": "NOPE"}, "not an enabled message of this Page"),
         ({"languages": []}, "at least one language"),
         ({"languages": ["xx"]}, "Unknown languages"),
         ({"human_label": ""}, "Talk to a person"),

@@ -747,24 +747,36 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 46. S24: several Pages and added languages (stage/s24-multi-page)
+
+- **Asked (2026-11-21):** "om start s24. if you have any questions you can ask me." No questions were needed: the user's earlier answers (one bot, separate messages and budgets per Page, one shared live AI key, admins add Pages and languages in the dashboard) covered it.
+- **Built:** migration 0007 (`languages`, `pages`, `page_labels`; messages, button payloads, budget periods, and blockers get a Page; the first Page from `META_PAGE_ID` with its token encrypted); `app/meta/tokens.py` (Fernet, `PAGE_TOKEN_KEY` secret, new dependency `cryptography`); `app/pages.py` (connect, replace token, languages, pause, resume, remove, the webhook's Page list); per-Page Graph clients; webhook for every connected Page (and at once for a new one); routing per Page (triggers, buttons, menu, start message, candidates, AI only for the Page's AI languages, prompt naming the Page's languages, word for word S21's for the built-in three); detection of added languages by alphabet; budget, blockers, and reconciliation per Page with the shared key checked against the sum; labels and the Messenger menu per Page; YAML and CSV tools per Page (CSV columns follow the Page's languages); copy a message to another Page; dashboard Page switcher, Pages and Languages screens, Spend per Page plus the shared key; Settings keeps only shared settings; alerts name the Page; evaluation runs on a chosen Page; demo data on its own Page.
+- **Code review (high):** 10 findings, all fixed: an unreadable token at send time was left "possibly sent" (now a definite `token_key` failure); shadow mode skipped Pages with the AI off; removing a Page left its blockers and queued replies; alphabet clashes on a language edit; old demo rows; language codes differing only by case; Meta called inside a transaction on token replacement; a disabled start message; Graph clients not closed; duplicated helpers.
+- **Tests:** unit 1,158 and integration 650 (new `tests/unit/test_pages.py`, `tests/integration/test_pages.py`, updated helpers and the fake Meta), acceptance 18 with new T18 (two Pages, own messages, tokens, budgets) and T19 (an added language). `make ci` passes; coverage 99%.
+- **Decisions (defaults, recorded in design §24):** a Page's key is its Meta Page ID; a paused Page is a `MANUAL_PAUSE` blocker for it; the first Page comes from the migration; the Page switcher is a cookie; a new Page is quiet until its cap is set; the AI is off for a new Page's languages until switched on.
+- **Docs:** design v1.30 (§26 as built, §24 row), runbook 1.1 (adding a Page, the Page token key, restore and rotation), plan progress table.
+- **Files:** `migrations/versions/0007_pages.py`, `app/pages.py`, `app/meta/tokens.py`, `app/db/models/pages.py`, `app/dashboard/pages_ui.py`, `app/dashboard/templates/pages.html`, `page.html`, and changes across `app/` (budget, routing, sending, handoff, meta, tools, dashboard, alerts, evaluation), `tests/`, `docker-compose*.yml`, `scripts/dev-secrets.sh`, `.env.example`, `pyproject.toml`, `uv.lock`, `Docs/`, `CLAUDE.md`.
+- **Before the dev bot runs this:** run `scripts/dev-secrets.sh` (makes `secrets/page_token_key.txt`), keep `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` in `.env` for the migration, then `make up`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.5 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.29 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.0 | `Docs/runbook.md` |
+| Technical design | 1.30 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.1 | `Docs/runbook.md` |
 | Implementation plan | 1.3 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4; design 1.28; plan 1.2 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
-| Application code | S0 to S19 done (tags `stage-0` to `stage-19`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S19 and S24 done (tags `stage-0` to `stage-19`, `stage-24`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
 1. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
-2. **S24: multiple Pages and languages** (design §26), before the real Pages.
-3. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-4. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-5. **Remind the user** about the translation option (`futurework.md`) after S24.
-6. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+4. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
+5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

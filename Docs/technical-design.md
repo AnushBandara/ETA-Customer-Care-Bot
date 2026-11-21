@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.29 draft · **Date** 21 November 2026  
+**Version** 1.30 draft · **Date** 21 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.5](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1766,6 +1766,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Messages as CSV (v1.27, requirements v2.4) | Export and import of messages as one CSV file (§11.4): one row per message, a pipe-separated cell for buttons and one for triggers, the same checks as the editor, all-or-nothing with row numbers in the errors, only the columns present change, status never changes, and a check page that saves nothing before the admin confirms. The export is UTF-8 with a BOM; the import also reads UTF-16 and `;` or tab files. Formula-looking cells are guarded and restored. `import_messages` gained an optional `outcomes` argument, and renames a message that has no version through the new `versions.rename` (a change of name alone). `versions.lock_catalog` is now public: the CSV import takes the catalog lock before it reads the values that columns not in the file keep, so it cannot overwrite another admin's save. The minutes of a trigger have an upper limit of 100,000 in the shared checks (the editor crashed on a huge number). A `[hidden]` style rule keeps the check page's carried text hidden. |
 | Alert messages (v1.28) | Telegram alerts rewritten in plain words (§17.5): a title, what it means, what to do, when it started, reminders that say so, and a `✅ Fixed` message with the duration. The rule summaries are plain sentences too (the scheduler is called "scheduler", blockers are explained in words). Two new settings, `webhook_silent_minutes` and `alert_repeat_minutes`, in a new **Alert timing** card on the Settings page. The dashboard banner shows titles, not keys. |
 | Multiple Pages (v1.29, requirements v2.5) | One install serves several Pages, each with its own messages, languages, labels, menu, budget, and pause; admins add Pages in the dashboard, with tokens encrypted by `PAGE_TOKEN_KEY` (new dependency `cryptography`). One shared live Gateway key; per-Page admission on local ledgers; drift and Gateway rejections pause all Pages. Admins can add languages; local detection for added languages works by alphabet only; the model is switched on per Page and language. See §26. |
+| S24 build (v1.30) | As built, §26 changed in these ways: a Page's key is its Meta Page ID (no surrogate id), and its status is `active` or `removed` (a pause is a `MANUAL_PAUSE` blocker for the Page). `message_triggers` is unchanged (the lookup joins `messages`). The first Page is made by migration 0007, not a separate tool. `eval.runs` carries the Page, not cases and results. The webhook reloads the Page list at once for an unknown Page (at most every 5 s). Graph clients are kept per Page and closed when the token changes; an unreadable token at send time is a definite `token_key` failure. Shadow mode tries all of a Page's languages. Removing a Page resolves its blockers, and the send gate hands off its queued replies. The Page switcher is a cookie. Code review fixes: those above, the start message must be enabled, language codes are unique regardless of case, and alphabet clashes are refused on language edits too. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
@@ -1802,15 +1803,15 @@ CREATE TABLE languages (
 );
 
 CREATE TABLE pages (
-  id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  meta_page_id     text NOT NULL UNIQUE,
+  id               text PRIMARY KEY,     -- the Meta Page ID, as conversations.page_id
   name             text NOT NULL,
-  status           text NOT NULL DEFAULT 'paused' CHECK (status IN ('active','paused','removed')),
+  status           text NOT NULL DEFAULT 'active' CHECK (status IN ('active','removed')),
+                                         -- a paused Page has a MANUAL_PAUSE blocker
   token_encrypted  bytea,                -- Fernet; null once removed
   token_checked_at timestamptz,
   languages        text[] NOT NULL DEFAULT '{si,si-Latn,en}',  -- languages.code
   model_languages  text[] NOT NULL DEFAULT '{}',  -- subset of languages where the model may pick
-  menu_labels      jsonb,                -- Talk to a person label; language items come from languages
+  menu_human_label text NOT NULL DEFAULT 'Talk to a person',  -- language items come from languages
   ice_breakers     jsonb NOT NULL DEFAULT '[]',
   start_message_key text,
   created_by       bigint REFERENCES users(id),
@@ -1822,14 +1823,15 @@ Changes to existing tables (one migration):
 
 | Table | Change |
 | --- | --- |
-| `conversations`, `events` | `page_id` gets a foreign key to `pages(meta_page_id)`. `conversations.language` gets a foreign key to `languages(code)` instead of the CHECK. |
-| `messages` | `page_id bigint NOT NULL REFERENCES pages(id)`. `key` is unique per Page: `UNIQUE (page_id, key)`. |
-| `message_triggers`, `button_payloads` | Add `page_id`. Lookup and uniqueness include it. `button_payloads` key becomes `(page_id, payload)`. |
+| `conversations` | `page_id` gets a foreign key to `pages(id)`. `language` gets a foreign key to `languages(code)` instead of the CHECK. Events keep their `page_id` without one. |
+| `messages` | `page_id text NOT NULL REFERENCES pages(id)`. `key` is unique per Page: `UNIQUE (page_id, key)`. |
+| `message_triggers` | Unchanged: the trigger lookup joins `messages` and filters by its Page. |
+| `button_payloads` | Adds `page_id`; the key becomes `(page_id, payload)`. |
 | `label_definitions` | Stays the list of label keys. The Graph ID moves to `page_labels (page_id, label_key, graph_label_id, PRIMARY KEY (page_id, label_key))`. |
-| `budget_periods` | Add `page_id`. Unique `(page_id, period_start)`. `gateway_micro` and `gateway_checked_at` move to `reconciliations`, which keeps the key total per month (`period_start`, no Page). |
+| `budget_periods` | Add `page_id`. Unique `(page_id, period_start)`. `gateway_micro` and `gateway_checked_at` go: `reconciliations` keeps the key total per month (`period_start` instead of `period_id`, no Page). |
 | `automation_blockers` | Add `page_id` (null = every Page). Unique active blocker per `(kind, coalesce(page_id, 0))`. |
 | `settings` | `menu_labels`, `ice_breakers`, and `start_message_key` move to `pages`. The rest stay global. |
-| `eval.cases`, `eval.results` | Add `page` (text, the Meta Page ID) so reports split by Page and language. |
+| `eval.runs` | Add `page`: the Page whose messages and languages a run used. Cases stay Page-free text. |
 
 `allowed_link_domains` and `sensitive_terms` stay global. A Page's language must exist in `languages`. Two languages on one Page cannot share a `script` (the editor refuses), because local detection could not tell them apart.
 
@@ -1837,29 +1839,29 @@ Changes to existing tables (one migration):
 
 - Stored with Fernet (`cryptography`, a new dependency) using `PAGE_TOKEN_KEY` from a secret file. The key is never in the database, a backup, or git. A restore needs the key too: the runbook keeps it with the `age` private key.
 - `app/meta/tokens.py` has `encrypt(token)` and `decrypt(page)`. Only the Graph client calls `decrypt`. The dashboard never shows a saved token, only "saved" and `token_checked_at`.
-- `graph_for(page)` replaces the single client of §12 and §13: it builds the Graph client from that Page's token. Sends, labels, profile lookups, and the Messenger profile push all go through it.
+- `graph(page_id)` replaces the single client of §12 and §13: it reads that Page's token (one small query per call) and keeps one client per Page, closing it when the token changes. Sends, labels, profile lookups, and the Messenger profile push all go through it. A token that cannot be read at send time is a definite failure (`token_key`, a `META_AUTH` blocker for the Page), not an uncertain send.
 
 ### 26.3 Connecting a Page
 
-`POST /pages` (admin) with name and token:
+`POST /pages` (admin) with the token and an optional name:
 
-1. `GET /me?fields=id,name` with the token. The `id` must be a Page ID not already active. Otherwise the form shows the error and saves nothing.
+1. `GET /me?fields=id,name` with the token. The `id` must be a Page not already connected (a removed Page comes back). Otherwise the form shows the error and saves nothing.
 2. `POST /{page-id}/subscribed_apps` with `messages,messaging_postbacks,messaging_referrals,message_echoes` (§7.2).
-3. Insert the Page with `status = 'paused'`, the built-in languages, no model languages, and a `NO_CAP` blocker for that Page. Audit `page.add`.
-4. Queue jobs that resolve or create its labels (§13.3) and push its Messenger profile (§13.4).
+3. Insert the Page as `active` with the built-in languages, no model languages, this month's period with a cap of 0, and a `NO_CAP` blocker for it. Audit `page_add`.
+4. Map its labels (§13.3) and push its Messenger profile (§13.4) in the same request. A failure there is shown; the Page stays connected and **Set up labels and menu** retries.
 
-The webhook keeps the set of connected Pages (`active` or `paused`) in memory and reloads it every 30 s. Events for a paused Page are saved and go to staff like any paused turn. Events for an unknown or removed Page are acknowledged and ignored [MSG-01]. **Remove** sets `status = 'removed'`, clears the token, unsubscribes the app (best effort), and keeps all history.
+The webhook keeps the set of connected Pages in memory. It reloads it every 30 s, and at once (at most every 5 s) when an event names a Page not in it, so a Page just added in the dashboard is heard at once. Events for a paused Page are saved and go to staff like any paused turn. Events for an unknown or removed Page are acknowledged and ignored [MSG-01]. **Remove** unsubscribes the app (best effort), then sets `status = 'removed'`, clears the token, resolves the Page's blockers, and keeps all history; the send gate hands off a reply still queued for it.
 
 ### 26.4 Routing per Page
 
-- The decide handler loads the conversation's Page once. Triggers, button payloads, start message, and model candidates are filtered by `page_id`. A payload or key from another Page is unknown and hands off.
+- The decide handler loads the conversation's Page once. Triggers, button payloads, the language menu, start message, and model candidates are filtered by the Page. A payload, key, or language from another Page is unknown and hands off. A detected language the Page does not use counts as unclear.
 - Pause check: an active blocker with `page_id` null or equal to the Page blocks the turn (§15.6).
-- Model call only when the Page's `model_languages` is not empty and the rule language is null or in `model_languages`. Otherwise the turn hands off with `NO_MATCH` and no model call. A model answer in a language outside `model_languages` hands off with `LANGUAGE_UNCLEAR`.
+- Live, a model call only when the Page's `model_languages` is not empty and the rule language is null or in `model_languages`. Otherwise the turn hands off with `NO_MATCH` and no model call. A model answer in a language outside `model_languages` hands off with `LANGUAGE_UNCLEAR`. Evaluation and shadow mode use all the Page's languages, so a language can be tested before it is switched on.
 - The model's language choices (§10.1) are the Page's languages plus `unknown`. The system prompt names them from `languages`. For a Page with exactly the three built-in languages, the prompt text stays identical, so the S21 results stay valid.
 
 ### 26.5 Language detection for added languages
 
-The built-in detector (§9.4) stays for `si`, `si-Latn`, and `en`. For an added language with a `script`, detection counts letters of that script among all letters: at least 30% returns that language with high confidence, the same rule as Sinhala. An added language without a `script` (written in Latin letters) is never detected locally. It comes from the menu tap, the model (where switched on), or the conversation's remembered language. Exact triggers can be written in any language. The persistent menu has one `MENU:LANG:<code>` item per Page language.
+The built-in detector (§9.4) stays for `si`, `si-Latn`, and `en`. An added language's `script` is one of a fixed list of ISO 15924 codes (`SCRIPTS` in `app/routing/language.py`: Tamil, Devanagari, Arabic, and others). Detection counts letters of that script among all letters: at least 30% returns that language with high confidence, the same rule as Sinhala. An added language without a `script` (written in Latin letters) is never detected locally. It comes from the menu tap, the model (where switched on), or the conversation's remembered language. Exact triggers can be written in any language. The persistent menu has one `MENU:LANG:<code>` item per Page language (at most 19, Meta's limit with "Talk to a person"). Language codes are unique whatever their capitals, because the spreadsheet columns lowercase them. An alphabet change is refused if another language on one of its Pages uses that alphabet.
 
 ### 26.6 Budget per Page
 
@@ -1876,15 +1878,16 @@ The built-in detector (§9.4) stays for `si`, `si-Latn`, and `en`. For an added 
 | Pages | `GET /pages`, `POST /pages`, `GET /pages/{id}`, `POST /pages/{id}` (name, languages, model languages, menu, ice breakers, start message), `POST /pages/{id}/token`, `.../pause`, `.../resume`, `.../remove`, `.../push-profile`, `.../sync-labels` | view all, change admin |
 | Languages | `GET /languages`, `POST /languages`, `POST /languages/{code}` (name, menu label, script; built-in codes cannot be removed) | view all, change admin |
 
-- A Page switcher in the header sets `?page=<id>` (or all). Overview, queue, conversations, review, and spend filter by it, and their lists show a Page column.
-- Messages: the list and the editor work on one Page. The variant tabs are that Page's languages. `POST /messages/{id}/copy` with a target Page creates a disabled copy there, keeping the key if it is free there. CSV export and import take a Page.
+- A Page switcher in the header (shown with two or more Pages) posts to `/page-filter`, which keeps the choice in a cookie for this browser (`eta_page`). Overview, queue, conversations, review, messages, and spend filter by it, and their lists show the Page name.
+- Messages: the editor works on the message's Page, with that Page's languages. **Add a message** and **Import CSV** ask for the Page; **Export CSV** needs the chosen Page. `POST /messages/{id}/copy` with a target Page creates a disabled copy there with the same key, leaving out languages the target does not use; buttons and triggers must point at messages the target has. The YAML tools take `--page` (default: the oldest connected Page).
+- The menu label, ice breakers, and start message moved from Settings to the Page (the start message must be enabled). Settings keeps what is shared.
 - Spend: one block per Page (cap, recorded, pending, available, pause) and one for the shared key (latest Gateway total, sum of caps).
 - Turning on the model for a language shows when that Page and language last passed an evaluation run, or "never tested".
 - Alerts may name a Page. A Page name is not customer data.
 
 ### 26.8 Moving the current install
 
-`python -m app.tools.pages import-env` creates the first Page from `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN`, with status `active`, and the migration assigns every existing message, trigger, payload, label ID, budget period, blocker, and Page setting to it. After that, the two variables are no longer read. The dev demo (`app.tools.demo`) and evaluation runner use that Page.
+Migration 0007 itself creates the first Page from `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` (the token encrypted with `PAGE_TOKEN_KEY`), with status `active` and the model on for its three languages, so the running bot behaves as before. It assigns every existing message, payload, label ID, budget period, `NO_CAP`/`BUDGET`/`META_*` blocker, and Page setting to it. Conversations of any other Page ID get a removed Page row. Without `META_PAGE_ID` there is no first Page; existing messages then stop the upgrade. After that, the two variables are no longer read. The demo tool seeds its own "Demo Page", and the evaluation runner takes `--page`.
 
 ### 26.9 Tests
 

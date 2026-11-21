@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.0 · **Date** 10 November 2026
+**Version** 1.1 · **Date** 21 November 2026 (1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -34,7 +34,8 @@ Every command below starts from that folder.
 ## 2. Every day
 
 1. Open the dashboard. The top bar shows the state at a glance on every page:
-   - The **light** at the top right says **Automation on** (green) or **Automation stopped** (red). Point at it to see why. Click it to open **Spend and controls**.
+   - The **light** at the top right says **Automation on** (green) when every Page is answering, or **Automation stopped** (red). Point at it to see which Page stopped and why. Click it to open **Spend and controls**.
+   - With more than one Page, the box next to the light chooses which Page the lists show (**All Pages**, or one Page). Your choice is kept on this computer.
    - A red number on **Queue** is the customers waiting for a person. A grey number on **Reviews** is replies waiting to be checked.
    - The menu under your name has **Dark theme** or **Light theme** and **Sign out**. The dashboard follows the computer's setting until you pick one.
 2. Look at the **Overview** page.
@@ -47,11 +48,25 @@ Every command below starts from that folder.
 
 Use this to change a lot of wording at once, or to add many messages.
 
-1. Open **Messages** and press **Export CSV**. Open the file in Excel or Google Sheets. Sinhala letters show correctly.
+Each Page has its own messages, so a file is for one Page. Its language columns are that Page's languages.
+
+1. Choose the Page in the box at the top, open **Messages**, and press **Export CSV**. Open the file in Excel or Google Sheets. Sinhala letters show correctly.
 2. Change the cells. Each row is one message. You may delete columns you do not need to change (keep `key`). Leave the `status` column alone: it is only for your information.
 3. Save as **CSV UTF-8** (in Excel: Save As, then "CSV UTF-8"; in Google Sheets: File, Download, Comma-separated values).
-4. Open **Messages**, press **Import CSV**, choose the file, and press **Check the file**. The page lists what would change. Nothing is saved yet. If anything is wrong, it names the row, and nothing is imported.
+4. Open **Messages**, press **Import CSV**, choose the Page and the file, and press **Check the file**. The page lists what would change. Nothing is saved yet. If anything is wrong, it names the row, and nothing is imported.
 5. If the list is what you expect, press **Save these changes**. A changed message that is switched on goes live at once. New messages start switched off: open each one and press Enable when it is ready.
+
+### Add a Facebook Page
+
+An administrator does this in the dashboard. No restart is needed.
+
+1. In the Meta app (Messenger settings), make a **Page access token** for the new Page. Copy it.
+2. Open **Pages**, paste it under **Connect a Page**, and press **Connect**. The bot checks the token with Meta, starts listening to the Page, and sets up its labels and menu. The token is stored locked and never shown again.
+3. The new Page stays quiet until it has a budget: on **Spend**, set its monthly cap. Also raise the live AI key's budget on Vercel to at least the total of all the caps (the Spend page shows that total).
+4. Add the Page's messages: write them, copy them from another Page (open a message, then **Copy to Page**), or import a spreadsheet.
+5. Open the Page on **Pages** to choose its languages, its start message, and the languages where the AI may choose a message. Leave the AI off for a language until it has passed a test.
+
+To add a **language** (for example Tamil), use **Add a language** on the **Pages** screen, then tick it on the Page and write that language's version of each message. To pause one Page, open it and press **Pause this Page**. **Remove** stops a Page for good; its history stays.
 
 ---
 
@@ -95,7 +110,11 @@ These settings keep the bot running day and night.
 The developer usually does this with you.
 
 1. Apply the computer settings in section 3.
-2. Copy the project folder to the computer. In it, copy `.env.example` to `.env` and fill in every value. The developer gives you the values. Create the files in `secrets/` (the developer explains which).
+2. Copy the project folder to the computer. In it, copy `.env.example` to `.env` and fill in every value. The developer gives you the values. `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` may stay empty: Pages are added in the dashboard (step 7). Create the files in `secrets/` (the developer explains which). One of them, `secrets/page_token_key.txt`, is the key that locks the Page tokens: make it with
+   ```
+   openssl rand -base64 32 | tr '+/' '-_' > secrets/page_token_key.txt
+   ```
+   and keep a copy with the backup key (step 3). Without it, a restored database cannot use its Page tokens.
 3. **Create the backup key.** This makes a key pair: a public key that encrypts backups, and a private key that is the only way to open them.
    ```
    docker compose run --rm --no-deps migrate age-keygen -o /backups/backup-key.txt
@@ -111,19 +130,15 @@ The developer usually does this with you.
    ```
    docker compose exec dashboard python -m app.tools.users create-admin
    ```
-7. Connect the Page labels and the Messenger menu:
-   ```
-   docker compose exec dashboard python -m app.tools.labels sync
-   docker compose exec dashboard python -m app.tools.messenger_profile push
-   ```
-8. In the Meta app settings, set the webhook address to `https://hooks.<your domain>/webhooks/meta`, verify it, and subscribe the Page.
+7. In the Meta app settings, set the webhook address to `https://hooks.<your domain>/webhooks/meta` and verify it.
+8. Log in to the dashboard and connect each Page on **Pages** (see "Add a Facebook Page" in section 2). This also sets up its labels and Messenger menu.
 9. On each staff computer, install Caddy's root certificate once, so the browser trusts the dashboard. The developer shows you where it is.
 10. Load the first messages and the list of sensitive words (use your admin email). The messages arrive switched off:
     ```
-    docker compose exec dashboard python -m app.tools.messages import seed/messages.yaml --user you@example.com
+    docker compose exec dashboard python -m app.tools.messages import seed/messages.yaml --user you@example.com --page <Page ID>
     docker compose exec dashboard python -m app.tools.sensitive import seed/sensitive_terms.yaml --user you@example.com
     ```
-11. Log in to the dashboard. On **Spend**, set the monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
+11. Log in to the dashboard. On **Spend**, set each Page's monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
 
 ---
 
@@ -169,7 +184,7 @@ Do this only when the database is lost or broken, and only with the developer's 
    docker compose up -d postgres redis
    ```
 2. **Choose the backup**: normally the newest file in `backups`. If the `backups` folder is gone, copy the files back from the external drive.
-3. **Bring the key**: copy the private key into the backups folder as `backups/restore-key.txt`.
+3. **Bring the key**: copy the private key into the backups folder as `backups/restore-key.txt`. On a new computer, also put the saved `secrets/page_token_key.txt` back. Without it, open each Page on **Pages** after the restore and paste its token again.
 4. **Load the backup** (use the real file name):
    ```
    docker compose run --rm --no-deps migrate python -m app.tools.restore load /backups/eta-20261110T2030Z.dump.age --key /backups/restore-key.txt
@@ -278,7 +293,8 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 
 | Secret | Steps |
 | --- | --- |
-| Meta Page access token (`META_PAGE_ACCESS_TOKEN`) | Create the new token in Meta. Put it in `.env`. Run `docker compose up -d`. If the **Spend** page shows a Meta token blocker, an administrator resolves it there. |
+| A Page's access token | Create the new token in Meta. Open the Page on **Pages** and use **Replace the token**. No restart is needed. If **Spend** shows a Meta token blocker for that Page, an administrator resolves it there. |
+| Page token key (`secrets/page_token_key.txt`) | Changing it makes every saved Page token unreadable. Only change it if it leaked: make a new one (section 4, step 2), run `docker compose up -d --force-recreate`, then paste each Page's token again on **Pages**. Keep the new key with the backup key. |
 | Meta app secret (`META_APP_SECRET`) | Reset it in the Meta app, then **immediately** put it in `.env` and run `docker compose up -d`. Meta signs messages with the new secret at once; messages in the gap are refused and Meta sends them again. |
 | Webhook verify token (`META_VERIFY_TOKEN`) | Put a new random value in `.env`, run `docker compose up -d`, then verify the webhook again in the Meta app with the new value. |
 | AI Gateway keys (`AI_GATEWAY_KEY_LIVE`, `AI_GATEWAY_KEY_EVAL`) | Create the new key with **the same budget limit** first. Put it in `.env`, run `docker compose up -d`, then revoke the old key. |
