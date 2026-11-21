@@ -13,6 +13,7 @@ A bot for the Messenger inboxes of one or more Facebook Pages (each with its own
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [Docs/meta-feasibility.md](Docs/meta-feasibility.md) | B3 results: what the real Meta platform does on the test Page (token permissions, labels, echoes, deep link, open items). |
+| [Docs/meta-verification-guide.md](Docs/meta-verification-guide.md) | Step-by-step guide for ETA: business portfolio, Pages, domain, business verification, the production app in ETA's portfolio, website privacy pages, and App Review (B1.4). |
 | [Docs/model-evaluation.md](Docs/model-evaluation.md) | S21 model evaluation: how it was measured (silver labels), results for rules, Jev, and a challenger, and what is next. |
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
 | [futurework.md](futurework.md) | Ideas and decisions deferred to later. |
