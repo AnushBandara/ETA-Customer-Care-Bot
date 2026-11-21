@@ -109,6 +109,7 @@ def shadow_select(decision_id: int) -> str:
                 language=verdict.language or result.language,
                 choice=result.choice,
                 suitability=result.suitability,
+                probability=result.probability,
                 reason=verdict.reason,
                 latency_ms=latency_ms,
                 cost_micro=session.scalar(

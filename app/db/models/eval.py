@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     ARRAY,
     CheckConstraint,
+    Float,
     ForeignKey,
     Integer,
     Text,
@@ -79,6 +80,8 @@ class EvalResult(Base):
     language: Mapped[str | None]
     choice: Mapped[str | None]  # message key or HANDOFF
     suitability: Mapped[str | None]
+    # A decision model: the chosen option's probability, to tune the cut-off (S21).
+    probability: Mapped[float | None] = mapped_column(Float)
     reason: Mapped[str | None]
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     cost_micro: Mapped[int | None]

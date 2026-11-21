@@ -43,6 +43,17 @@ def test_prelabel():
     image = labels.prelabel(row(1, text="", attachment_types=["image"], reply="download now"),
                             terms, keys)  # fmt: skip
     assert (image["acceptable_keys"], image["reason"]) == ("", "MEDIA")  # a handoff wins
+    # The client's script: another message counts as right too.
+    equal = labels.prelabel(row(1, text="link eka", reply="Tap Download now"), terms, keys,
+                            {"SEND_LINK": ["OFFER_LINK"]})  # fmt: skip
+    assert equal["acceptable_keys"] == "SEND_LINK OFFER_LINK"
+
+
+def test_also_right_file(tmp_path):
+    assert labels.load_also_right(tmp_path / "missing.yaml") == {}
+    assert labels.load_also_right(None) == {}
+    shipped = labels.load_also_right(labels.ALSO_RIGHT)
+    assert shipped["SEND_LINK"] == ["OFFER_LINK"]
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 # First messages and sensitive terms (plan B2), and the Page wording map for evaluation (S17).
 COPY seed ./seed
-COPY eval/page_keys.yaml ./eval/page_keys.yaml
+COPY eval/page_keys.yaml eval/also_right.yaml ./eval/
 
 RUN useradd --system --uid 1000 --no-create-home app
 USER app

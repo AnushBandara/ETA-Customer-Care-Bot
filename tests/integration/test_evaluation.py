@@ -229,6 +229,18 @@ def test_rules_and_model_run_uses_the_evaluation_key(cases, gateway):
     assert run.note.startswith("prompt ")
 
 
+def test_a_decision_model_run_keeps_the_probability(cases, gateway, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_api", "decisions")
+    gateway.script({"language": "si-Latn", "choice": "T_LINK", "probability": 0.81})
+    run_id = run_eval.run("rules+model")
+    rows = dict(sql(
+        "SELECT c.thread_id, r.probability FROM eval.results r "
+        "JOIN eval.cases c ON c.id = r.case_id WHERE r.run_id = :r", r=run_id,
+    ).all())  # fmt: skip
+    assert rows["t2"] == pytest.approx(0.81)
+    assert rows["t1"] is None  # a rule answer has no probability
+
+
 def test_model_answers_that_must_not_send_are_handoffs(cases, gateway):
     gateway.script({"language": "si-Latn", "choice": "HANDOFF", "suitability": "high"})
     assert results(run_eval.run("rules+model", split="tune"))["t2"][3] == "MODEL_HANDOFF"
@@ -288,6 +300,27 @@ def test_page_wording_counts_as_the_earlier_message(tmp_path):
     assert found["t9"][2] == "T_NEXT"  # "ow" after the mapped Page reply
     assert results(run_eval.run("rules", limit=limit, page_keys=None))["t9"][2] == "HANDOFF"
     assert run_eval.load_page_keys(tmp_path / "missing.yaml") == {}
+
+
+def test_the_model_sees_a_mapped_page_reply_as_a_bot_turn(tmp_path, catalog, gateway):
+    context = [{"from": "customer", "text": "mata app eka one", "media": []},
+               {"from": "page", "text": "Oya gawa app eka dthiyenawada?", "media": []}]  # fmt: skip
+    turns_file = tmp_path / "turns.jsonl"
+    turns_file.write_text(json.dumps(turn("t9", 1, "hmm mokakda", context=context)) + "\n")
+    out = tmp_path / "labels.csv"
+    labels.main(["export", str(turns_file), str(out)])
+    labels.main(["import", str(turns_file), str(out)])
+    keys = tmp_path / "page_keys.yaml"
+    keys.write_text("T_PLAIN: ['gawa app eka dthiyenawada']\n")
+    gateway.script({"language": "si-Latn", "choice": "HANDOFF", "suitability": "high"})
+    before = counts()
+    case = sql("SELECT id FROM eval.cases WHERE thread_id = 't9'").scalar()
+    limit = sql("SELECT count(*) FROM eval.cases WHERE id <= :i", i=case).scalar()
+    run_eval.run("rules+model", limit=limit, page_keys=keys)
+    body = json.dumps(gateway.calls("/chat/completions")[-1]["body"], ensure_ascii=False)
+    assert '{\\"from\\": \\"bot\\", \\"message_key\\": \\"T_PLAIN\\"}' in body
+    assert "dthiyenawada" not in body  # staff text never reaches the model
+    assert counts() == before  # the staged send is rolled back
 
 
 def test_a_broken_case_is_recorded_and_the_run_goes_on(cases, monkeypatch):
