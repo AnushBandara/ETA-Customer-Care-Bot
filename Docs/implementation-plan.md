@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.4 · **Date** 21 November 2026  
+**Version** 1.5 · **Date** 21 November 2026  
+**Changes in 1.5:** new stage S26 (translate first, design v1.33 §28, requirements v2.7), built before S20.  
 **Changes in 1.4:** new stage S25 (files in messages, design v1.32 §27, requirements v2.6), built before S20.  
 **Changes in 1.3:** new stage S24 (multiple Pages and languages, design v1.29 §26), built before S20.  
 **Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
@@ -43,7 +44,8 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S24 | Multiple Pages and languages | L | S19 | done |
 | S25 | Files in messages | M | S24 | done |
-| S20 | Production install and rules-only pilot | M | S19, S24, S25 | todo |
+| S26 | Translate first | M | S21, S24 | todo |
+| S20 | Production install and rules-only pilot | M | S19, S24, S25, S26 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
 | S23 | Model pilot | S | S22 | todo |
@@ -67,7 +69,7 @@ flowchart LR
   S6-->B2
   B1 & S9-->B3
   S18 & B3-->S19-->S20-->S21-->S22-->S23
-  S19-->S24-->S25-->S20
+  S19-->S24-->S25-->S26-->S20
 ```
 
 Track B runs in parallel. Start **B1 now**, because Meta App Review can take days to weeks (§B1).
@@ -609,9 +611,27 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 **Done when:** T20 passes, a reply with a picture, a video, and a voice recording arrives in order on the test Page, and the gate passes.  
 **Tag:** `stage-25`.
 
+### S26. Translate first
+
+**Goal:** an option, per Page and language, to translate the customer's turns to English before Jev chooses a message. Off by default; switched on only after an evaluation with translation.  
+**Read:** requirements RPL-05, EVAL-02, T21; design §28.
+
+| # | Task | Output |
+| --- | --- | --- |
+| 26.1 | **Check with the eval key first:** pin the Gemini Flash-Lite model ID on the Gateway, send one translation request with real-shaped redacted Sinhala and Singlish text, and record the answer shape, usage, cost, and latency. Add the `model_prices` row. Adjust §28 if the Gateway differs. | notes in `Docs/model-evaluation.md` |
+| 26.2 | Migration: `pages.translate_languages`, `model_attempts.task`, `decisions.translation` and `translation_status`, `eval.runs.translate`, the two settings. Config `TRANSLATE_MODEL`, `TRANSLATE_PRICE_VERSION`. | migration |
+| 26.3 | `app/routing/translate.py`: request, schema check, outcome. Fake Gateway serves translation answers. | |
+| 26.4 | Decide handler: the second admission, translate in phase B with fallback, content swap and re-trim, 402 handling; shadow follows the switch. Delete customer data and the retention purge null the translation. | |
+| 26.5 | Evaluation: `run_eval --translate`, `eval.runs.translate`, reports show it. Run the tune split with and without translation and show the user. | evaluation numbers |
+| 26.6 | Dashboard: the switch per Page and language with the "never tested" gate and the last runs; the translation on the review and conversation screens; task on Spend. | |
+| 26.7 | Tests per §28.9; acceptance T21. Runbook: how to test and switch on translation. | |
+
+**Done when:** T21 passes, the with-and-without comparison is shown to the user, and the gate passes.  
+**Tag:** `stage-26`.
+
 ### S20. Production install and rules-only pilot
 
-**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19, S24, and S25 done.
+**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19, S24, S25, and S26 done.
 
 1. On the host: clone the repository from the Mac (copy the folder or a `git bundle`, since there is no remote), fill `.env` and `secrets/` for production, and create the `eta-prod` tunnel.
 2. Follow `Docs/runbook.md` install. Create the admin and staff users.
