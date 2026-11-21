@@ -64,6 +64,7 @@ class EvalRun(Base):
     model: Mapped[str | None]
     price_version: Mapped[str | None]
     note: Mapped[str | None]
+    translate: Mapped[bool] = mapped_column(server_default=false())  # §28.6
     started_at: Mapped[CreatedAt]
     finished_at: Mapped[datetime | None]
 

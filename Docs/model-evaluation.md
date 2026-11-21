@@ -52,6 +52,35 @@ The EVAL-03 target of at least 90% right when the model chooses is met on silver
 3. **Cut-off 0.90** (user's choice): fewer model answers, more of them right. Every model answer now saves its probability, so a higher cut-off can be scored from one run (a lower one needs a new run: below the cut-off the model's pick is not kept).
 4. Evaluation must run from `worker-bg`: the `migrate` container has no internet, so every call failed (run 8).
 
+## Translate first: the translator (S26.1, 21 November)
+
+Checked with the eval key on made-up Sinhala and Singlish lines (no customer data), through the Gateway's chat API with a strict JSON schema:
+
+| Model | Median time (5 calls) | Cost per call (3 short lines) | Notes |
+| --- | --- | --- | --- |
+| `google/gemini-2.5-flash-lite` | 1.3 s (first call 7.9 s) | $0.00002 | Good translations; kept `<NAME>`; ignored an instruction inside a message |
+| `google/gemini-3.1-flash-lite` | 1.5 s | $0.00008 | Same quality |
+| `google/gemini-3.5-flash-lite` | 1.5 s | $0.00009 | Same quality, slightly looser wording |
+
+Pinned: `google/gemini-2.5-flash-lite` (cheapest, same quality), price row `gemini-2.5-flash-lite-2026-11` ($0.10 / $0.40 per million tokens). The Gateway reports the cost as `usage.cost`. A first call can be slow, so the 4 s limit with fallback to the original text stays.
+
+## Translate first: with and without translation (S26.5, tune split, 754 turns)
+
+Runs 14 (no translation) and 16 (`--translate`, Gemini 2.5 Flash-Lite), same code, cut-off 0.90, scoring with `also_right.yaml`.
+
+| | Without translation | With translation |
+| --- | --- | --- |
+| AI answers | 113 | 146 (+29%) |
+| Right when the AI chose | 95.8% | 93.3% |
+| All automatic answers (rules + AI) | 253, 96.0% right | 286, 94.8% right |
+| Sinhala: AI answers, right | 63, 94.5% | 81, 94.3% |
+| Singlish: AI answers, right | 43, 100% | 57, 93.0% |
+| Sent when staff were required | 0 | 0 |
+| Cost for 754 turns | $0.029 | $0.041 |
+| Median AI time | 0.5 s | 1.7 s |
+
+Translation lets the AI answer about a third more questions, at a slightly lower rate of right answers that is still above the 90% target. For Sinhala it adds answers at the same quality; for Singlish it adds answers but loses some accuracy. Translation stays off; the user decides per Page and language on the Pages screen, where both numbers now show.
+
 ## First results (held-out, 746 turns, 11 November)
 
 | | Rules alone | Rules + Jev | Rules + Gemini 2.5 Flash-Lite |

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.budget.blockers import paused
 from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
 from app.config import get_settings
+from app.db.models.budget import ModelAttempt
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
@@ -35,7 +36,7 @@ from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, call_after_commit, publish_after_commit
 from app.pages import detection_scripts, prompt_languages
-from app.routing import context, model_client, shadow
+from app.routing import context, model_client, shadow, translate
 from app.routing.acceptance import judge, unsendable
 from app.routing.language import Detection, Resolution, detect, resolve
 from app.routing.model_client import BUILTIN, Languages, ModelOutcome
@@ -68,6 +69,11 @@ class ModelCall:
     keys: list[str]
     max_tokens: int
     languages: Languages = BUILTIN  # the Page's, as the model sees them (§26.4)
+    # Translate first (§28): whether to, and the translation's own ledger attempt (None in
+    # evaluation) and request id.
+    translate: bool = False
+    translate_attempt_id: int | None = None
+    translate_request_id: uuid.UUID | None = None
 
 
 def handle_decide(job: Job) -> None:
@@ -80,14 +86,42 @@ def handle_decide(job: Job) -> None:
             complete(session, job)
     if isinstance(outcome, ModelCall):
         call = outcome
-        result = model_client.select(
-            call.content, call.keys, "live", call.request_id, call.max_tokens, call.languages
-        )  # phase B
+        result, _ = run_model(call, "live")  # phase B
         outcome = finish(job, call, result)
     log.info("decide event %s: %s", job.ref_id, outcome)  # ids and reason codes only
 
 
 HANDLERS["decide"] = handle_decide
+
+
+def run_model(call: ModelCall, purpose: str) -> tuple[ModelOutcome, int | None]:
+    """Phase B, outside any lock: translate first where switched on (§28.4), then select.
+    Returns the selection outcome and the translation's cost (None when there was none),
+    so evaluation can count both calls."""
+    content, translate_cost = call.content, None
+    if call.translate:
+        content, status, english = translate.english_content(
+            call.content, call.keys, call.languages, purpose,
+            call.translate_request_id or uuid.uuid4(), call.translate_attempt_id,
+        )  # fmt: skip
+        translate_cost = english.cost_micro
+        if call.attempt_id is not None:  # live: staff see the English (evaluation keeps none)
+            with transaction() as session:
+                decision = session.get(Decision, call.decision_id)
+                decision.translation_status = status
+                if status == "ok":
+                    decision.translation = english.translations[-1]
+        if status == "budget_rejected":
+            # The Gateway refused for budget or credit; settling the translation opened the
+            # BUDGET blocker (live). No selection call: in evaluation the run stops as for a
+            # refused selection; live the turn hands off when acting (BUDGET_PAUSED).
+            if call.attempt_id is None:
+                return ModelOutcome(status="budget_rejected"), translate_cost
+            return ModelOutcome(status="rejected", tokens_in=0, tokens_out=0), translate_cost
+    result = model_client.select(
+        content, call.keys, purpose, call.request_id, call.max_tokens, call.languages
+    )
+    return result, translate_cost
 
 
 def finish(job: Job, call: ModelCall, result: ModelOutcome) -> str:
@@ -106,7 +140,9 @@ def finish(job: Job, call: ModelCall, result: ModelOutcome) -> str:
     return outcome
 
 
-def decide(session: Session, event_id: int, evaluation: str | None = None) -> "str | ModelCall":
+def decide(
+    session: Session, event_id: int, evaluation: str | None = None, translate: bool = False
+) -> "str | ModelCall":
     """Phase A for one event, in design §9.1 order. Returns a short outcome code, or the
     model call to make.
 
@@ -139,7 +175,7 @@ def decide(session: Session, event_id: int, evaluation: str | None = None) -> "s
     if conv.bot_resume_after is not None and event.meta_ts <= conv.bot_resume_after:
         return "before_resume"  # backlog from before a return to bot (HND-02)
 
-    turn = Turn(session, conv, event, page, evaluation)
+    turn = Turn(session, conv, event, page, evaluation, translate)
     if event.kind == "attachment" or conv.pending_attachment:
         return turn.handoff(attachment_reason(session, conv, event))
     if page.status != "active":
@@ -171,9 +207,10 @@ class Turn:
     """One customer turn being decided: its language and the ways it can end."""
 
     def __init__(self, session: Session, conv: Conversation, event: Event, page: Page,
-                 evaluation: str | None = None):  # fmt: skip
+                 evaluation: str | None = None, translate: bool = False):  # fmt: skip
         self.session, self.conv, self.event, self.page = session, conv, event, page
         self.evaluation = evaluation
+        self.translate = translate  # evaluation only: translate every model turn (§28.6)
         detection = detect(event.text or "", detection_scripts(session, page))
         if detection.language not in page.languages and detection.confident:
             # Not a language of this Page: as if unclear (LANG-01).
@@ -262,15 +299,26 @@ class Turn:
         keys = [c.key for c in found]
         if self.evaluation is not None:
             decision = self._decision("model", "awaiting_model")
-            return ModelCall(decision.id, None, uuid.uuid4(), content, keys, max_tokens, languages)
+            return ModelCall(
+                decision.id, None, uuid.uuid4(), content, keys, max_tokens, languages,
+                translate=self.translate,
+            )  # fmt: skip
         attempt = admit(self.session, self.page.id)
         if attempt is None:
             return self.handoff("BUDGET_PAUSED")  # no budget for the call (BUD-03)
         decision = self._decision("model", "awaiting_model", model_attempt_id=attempt.id)
         attempt.decision_id = decision.id
+        translation = None
+        if language is not None and language in (self.page.translate_languages or ()):
+            translation = admit(self.session, self.page.id, decision.id, task="translate")
+            if translation is None:
+                decision.translation_status = "no_budget"  # the original text it is (§28.4)
         return ModelCall(
-            decision.id, attempt.id, attempt.request_id, content, keys, max_tokens, languages
-        )
+            decision.id, attempt.id, attempt.request_id, content, keys, max_tokens, languages,
+            translate=translation is not None,
+            translate_attempt_id=translation.id if translation else None,
+            translate_request_id=translation.request_id if translation else None,
+        )  # fmt: skip
 
     def select(self, path: str, message_id: int) -> str:
         """Queue the message for sending (S9 renders and sends it), or hand off."""
@@ -348,6 +396,13 @@ def recover(session: Session, decision: Decision) -> str:
     """A worker died between phases A and C. The call may have been made and billed, so the
     cost stays uncertain, and the turn is not sent to the model again (RPL-03)."""
     settle(session, decision.model_attempt_id, "timeout")
+    for attempt_id in session.scalars(  # a translation that was under way (§28.4)
+        select(ModelAttempt.id).where(
+            ModelAttempt.decision_id == decision.id, ModelAttempt.task == "translate",
+            ModelAttempt.state == "reserved",
+        )
+    ):  # fmt: skip
+        settle(session, attempt_id, "timeout")
     return act(session, decision.id, ModelOutcome(status="timeout"))
 
 

@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 import httpx
-from sqlalchemy import any_, func, literal, select, update
+from sqlalchemy import any_, func, literal, select, text, update
 from sqlalchemy.orm import Session
 
 from app.budget.blockers import open_blocker, resolve_blocker
@@ -210,8 +210,11 @@ def replace_token(page_id: str, token: str, user_id: int) -> None:
 
 def update_page(session: Session, page_id: str, user_id: int, *, name: str,
                 languages: list[str], model_languages: list[str], human_label: str,
-                start_message_key: str | None) -> None:  # fmt: skip
-    """Change a Page's name, languages, model languages, menu label, and start message."""
+                start_message_key: str | None,
+                translate_languages: list[str] | None = None) -> None:  # fmt: skip
+    """Change a Page's name, languages, model and translation languages, menu label, and
+    start message. Without `translate_languages` the current ones stay (those still under
+    the model)."""
     page = _page(session, page_id)
     known = {lang.code: lang for lang in session.scalars(select(Language))}
     languages = list(dict.fromkeys(languages))
@@ -226,6 +229,15 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
         problems.append("Two languages with the same alphabet cannot share a Page.")
     if not set(model_languages) <= set(languages):
         problems.append("The AI can only be on for the Page's own languages.")
+    wanted = page.translate_languages if translate_languages is None else translate_languages
+    wanted = [c for c in dict.fromkeys(wanted) if c in set(model_languages)]
+    newly = set(wanted) - set(page.translate_languages or ())
+    untested = sorted(newly - set(translation_tested(session, page.id)))
+    if untested:  # RPL-05: only after an evaluation run with translation
+        problems.append(
+            f"Translation for {', '.join(untested)} needs an evaluation run with translation "
+            f"first (at least {MIN_TRANSLATED_CASES} scored cases in that language)."
+        )
     label = (human_label or "").strip()
     if not 1 <= len(label) <= MAX_MENU_LABEL:
         problems.append(f"'Talk to a person' label: 1-{MAX_MENU_LABEL} characters.")
@@ -242,10 +254,12 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
         problems.append(str(exc))
     if problems:
         raise PageError(" ".join(problems))
-    before = {"languages": page.languages, "model_languages": page.model_languages}
+    before = {"languages": page.languages, "model_languages": page.model_languages,
+              "translate_languages": page.translate_languages}  # fmt: skip
     page.name = name
     page.languages = languages
     page.model_languages = [c for c in languages if c in set(model_languages)]
+    page.translate_languages = [c for c in page.model_languages if c in set(wanted)]
     page.menu_human_label = label
     page.start_message_key = key
     _audit(session, user_id, "page_update", page.id, {"before": before})
@@ -383,3 +397,49 @@ def _audit(session: Session, user_id: int, action: str, target: str, details: di
     target_type = "language" if action.startswith("language") else "page"
     session.add(AuditLog(actor_id=user_id, action=action, target_type=target_type,
                          target_id=target, details=details))  # fmt: skip
+
+
+MIN_TRANSLATED_CASES = 20  # scored cases in a language before translation can be switched on
+
+# Per language: the Page's latest finished rules+model evaluation run, with or without
+# translation, that scored enough cases in it, with that run's precision for the language
+# (design §28.7). A case whose call failed (eval_error, model_timeout, ...) is not scored.
+_TRANSLATION_RUNS = """
+WITH per_run AS (
+  SELECT r.id, r.finished_at, c.expected_language AS language,
+         count(*) FILTER (WHERE (cardinality(c.acceptable_keys) > 0
+                                 OR c.handoff_required IS NOT NULL)
+                          AND (x.reason IS NULL OR (x.reason NOT LIKE 'eval\\_error%'
+                                                   AND x.reason NOT LIKE 'model\\_%'))) AS scored,
+         count(*) FILTER (WHERE x.reason IS NULL AND x.choice <> 'HANDOFF'
+                          AND (cardinality(c.acceptable_keys) > 0
+                               OR c.handoff_required IS NOT NULL)) AS sent,
+         count(*) FILTER (WHERE x.reason IS NULL AND c.handoff_required IS NOT TRUE
+                          AND x.choice = ANY(c.acceptable_keys)) AS correct
+  FROM eval.runs r JOIN eval.results x ON x.run_id = r.id JOIN eval.cases c ON c.id = x.case_id
+  WHERE r.translate = :translate AND r.route = 'rules+model' AND r.page = :page
+    AND r.finished_at IS NOT NULL
+  GROUP BY r.id, r.finished_at, c.expected_language
+)
+SELECT DISTINCT ON (language) language, id, finished_at, scored, sent, correct
+FROM per_run WHERE scored >= :least AND language IS NOT NULL
+ORDER BY language, id DESC
+"""
+
+
+def translation_tested(session: Session, page_id: str, translate: bool = True) -> dict[str, dict]:
+    """language -> the latest qualifying evaluation run with translation (or, with
+    translate=False, without it, for comparison) (§28.7)."""
+    rows = session.execute(
+        text(_TRANSLATION_RUNS),
+        {"page": page_id, "least": MIN_TRANSLATED_CASES, "translate": translate},
+    ).all()
+    return {
+        row.language: {
+            "run": row.id,
+            "at": row.finished_at,
+            "scored": row.scored,
+            "precision": round(100 * row.correct / row.sent, 1) if row.sent else None,
+        }  # fmt: skip
+        for row in rows
+    }

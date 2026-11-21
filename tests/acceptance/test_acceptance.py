@@ -320,3 +320,28 @@ def test_t20_a_reply_sends_its_files_in_order_and_uploads_each_once():
             pass
         else:
             raise AssertionError("a non-media file was stored")
+
+
+# --- T21 translate first ------------------------------------------------------------------------
+
+
+def test_t21_a_translated_turn_is_chosen_from_english_and_answered_as_before():
+    from tests.support.flow import PAGE
+
+    sql("INSERT INTO model_prices VALUES ('test-tr-v1', 'test-translate', 100000, 400000, now()) "
+        "ON CONFLICT DO NOTHING")  # fmt: skip
+    sql("UPDATE pages SET translate_languages = '{en}' WHERE id = :p", p=PAGE)
+    answer = {"language": "en", "suitability": "high", "choice": "T_MODEL"}
+    GATEWAY.script({}, answer)  # the translation, then the choice
+    say("acc-t21", "how do I begin with this game please")
+    assert texts("acc-t21") == ["Start like this"], decisions("acc-t21")
+    d = decisions("acc-t21")[-1]
+    assert (d.translation_status, d.translation) == (
+        "ok", "EN: how do I begin with this game please",
+    )  # fmt: skip
+    tasks = sql("SELECT task FROM model_attempts WHERE decision_id = :d ORDER BY id",
+                d=d.id).scalars().all()  # fmt: skip
+    assert tasks == ["select", "translate"]
+    say("acc-t21b", "plain please")  # a rule: no translation
+    assert texts("acc-t21b") == ["Here it is"]
+    assert decisions("acc-t21b")[-1].translation_status is None

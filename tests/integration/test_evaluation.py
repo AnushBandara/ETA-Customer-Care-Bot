@@ -326,10 +326,10 @@ def test_the_model_sees_a_mapped_page_reply_as_a_bot_turn(tmp_path, catalog, gat
 def test_a_broken_case_is_recorded_and_the_run_goes_on(cases, monkeypatch):
     real = run_eval.evaluate
 
-    def flaky(case, route, page_id, keys):
+    def flaky(case, route, page_id, keys, *rest):
         if case.thread_id == "t2":
             raise ValueError("broken")
-        return real(case, route, page_id, keys)
+        return real(case, route, page_id, keys, *rest)
 
     monkeypatch.setattr(run_eval, "evaluate", flaky)
     found = results(run_eval.run("rules"))

@@ -25,6 +25,10 @@ class Decision(Base):
     handoff_reason: Mapped[str | None]
     model_attempt_id: Mapped[int | None]
     suitability: Mapped[str | None]
+    # Translate first (§28): the latest turn in English, for staff (customer content), and
+    # ok or why the original text was used (timeout, rejected, invalid, no_budget).
+    translation: Mapped[str | None]
+    translation_status: Mapped[str | None]
     # awaiting_model, selected, superseded, handed_off, sent, cancelled
     status: Mapped[str]
     created_at: Mapped[CreatedAt]

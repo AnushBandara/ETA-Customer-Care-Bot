@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 MARGIN_PERCENT = 125  # the bound covers billing up to 25% above the token limits (§15.1)
 DEFAULT_MAX_INPUT_TOKENS = 3000  # S21: 16 candidates need about 1500 alone
 DEFAULT_MAX_OUTPUT_TOKENS = 60
+TRANSLATE_MAX_INPUT_TOKENS = 1500  # the customer turns of one context, with the prompt
+TRANSLATE_MAX_OUTPUT_TOKENS = 800
 
 
 def cost_bound(max_input_tokens: int, max_output_tokens: int, price: ModelPrice) -> int:
@@ -44,23 +46,38 @@ def usage_cost(tokens_in: int, tokens_out: int, price: ModelPrice) -> int:
 
 
 def admit(
-    session: Session, page_id: str, decision_id: int | None = None, purpose: str = "live"
-) -> ModelAttempt | None:
+    session: Session, page_id: str, decision_id: int | None = None, purpose: str = "live",
+    task: str = "select",
+) -> ModelAttempt | None:  # fmt: skip
     """Reserve the cost bound for one model call against the Page's budget (design §15.2).
-    None means no call: the turn goes to staff. Commit before calling the model, so the
-    reservation is durable.
+    None means no call: for `select` the turn goes to staff; for `translate` (§28.4) the
+    model reads the original text. Commit before calling the model, so the reservation is
+    durable.
     """
     live = purpose == "live"
     period = current_period(session, page_id, lock=live)
     settings = get_settings()
-    price = session.get(ModelPrice, settings.ai_price_version or "")
-    if price is None or price.model != settings.ai_model:
-        if live:  # no conservative bound can be set, so pause for review (BUD-04)
+    translating = task == "translate"
+    model, version = (
+        (settings.translate_model, settings.translate_price_version)
+        if translating
+        else (settings.ai_model, settings.ai_price_version)
+    )
+    price = session.get(ModelPrice, version or "")
+    if price is None or price.model != model:
+        if live and not translating:  # no conservative bound: pause for review (BUD-04)
             open_blocker(session, "LEDGER_DRIFT", "No price row for the configured model.")
-        return None
+        return None  # a translation without a price row is simply not made
+    limits = (
+        ("translate_max_input_tokens", TRANSLATE_MAX_INPUT_TOKENS,
+         "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS)
+        if translating
+        else ("model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS,
+              "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+    )  # fmt: skip
     bound = cost_bound(
-        get_int_setting(session, "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS),
-        get_int_setting(session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+        get_int_setting(session, limits[0], limits[1]),
+        get_int_setting(session, limits[2], limits[3]),
         price,
     )
     if live:
@@ -74,6 +91,7 @@ def admit(
         period_id=period.id,
         decision_id=decision_id,
         purpose=purpose,
+        task=task,
         model=price.model,
         price_version=price.price_version,
         reserved_micro=bound,

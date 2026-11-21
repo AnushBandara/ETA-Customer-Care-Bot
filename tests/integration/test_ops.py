@@ -119,7 +119,7 @@ def test_retention_nulls_old_text_and_keeps_counts(db):
     assert ("mata link eka ona", None) in kept["events"]
     assert db.execute(text("SELECT count(*) FROM events")).scalar() == before
     assert purge.forget(db, conversation_id=old.conv.id) == {
-        "events": 0, "outbound_messages": 0, "conversations": 0, "milestones": 0,
+        "events": 0, "outbound_messages": 0, "conversations": 0, "milestones": 0, "decisions": 0,
         "review_items": 0,
     }  # fmt: skip
 
@@ -137,7 +137,7 @@ def test_a_bad_retention_value_is_ignored(db, value, caplog):
 def test_forget_one_conversation_leaves_the_others(db):
     one, other = customer(db, "one", timedelta(days=1)), customer(db, "two", timedelta(days=1))
     assert purge.forget(db, conversation_id=one.conv.id) == {
-        "events": 2, "outbound_messages": 1, "conversations": 1, "milestones": 0,
+        "events": 2, "outbound_messages": 1, "conversations": 1, "milestones": 0, "decisions": 0,
         "review_items": 0,
     }  # fmt: skip
     assert texts(db, one)["name"] is None and texts(db, other)["name"] == "Nimal"

@@ -85,7 +85,13 @@ def build(
         "turns": [*earlier_turns(session, conv, event, context_turns), latest],
         "candidates": [{"key": c.key, "description": c.description} for c in found],
     }
-    keys = [c.key for c in found]
+    return fit(content, [c.key for c in found], languages, max_input_tokens)
+
+
+def fit(content: dict, keys: list[str], languages: Languages, max_input_tokens: int) -> dict | None:
+    """Drop turns from the oldest end until the estimated input fits; None if even the
+    latest turn alone is too long. Also used after a translation changed the texts (§28.4)."""
+    content = {**content, "turns": list(content["turns"])}
     while estimate_request(content, keys, languages) > max_input_tokens:
         if len(content["turns"]) == 1:
             return None

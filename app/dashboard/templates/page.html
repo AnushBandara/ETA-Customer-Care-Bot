@@ -32,13 +32,16 @@
     <label>Name for staff <input name="name" value="{{ p.name }}" maxlength="100" required></label>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Language</th><th>This Page uses it</th><th>The AI may choose a message</th></tr></thead>
+        <thead><tr><th>Language</th><th>This Page uses it</th><th>The AI may choose a message</th><th>Translate to English first</th></tr></thead>
         <tbody>
           {% for lang in languages %}
           <tr>
             <td>{{ lang.name }} ({{ lang.code }})</td>
             <td><input type="checkbox" name="languages" value="{{ lang.code }}" aria-label="{{ lang.name }} on this Page"{% if lang.code in own %} checked{% endif %}></td>
             <td><input type="checkbox" name="model_languages" value="{{ lang.code }}" aria-label="AI for {{ lang.name }}"{% if lang.code in p.model_languages %} checked{% endif %}></td>
+            <td>{% set t = tested.get(lang.code) %}
+              <input type="checkbox" name="translate_languages" value="{{ lang.code }}" aria-label="Translate {{ lang.name }} first"{% if lang.code in p.translate_languages %} checked{% endif %}{% if not t and lang.code not in p.translate_languages %} disabled{% endif %}>
+              <span class="muted">{% set b = baseline.get(lang.code) %}{% if t %}tested {{ t.at|local }}{% if t.precision is not none %}: {{ t.precision }}% right with translation{% endif %}{% if b and b.precision is not none %}, {{ b.precision }}% without{% endif %}{% else %}never tested{% endif %}</span></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -97,6 +100,7 @@
   <dl class="facts">
     <dt>Languages</dt><dd>{{ own|join(", ") }}</dd>
     <dt>AI chooses in</dt><dd>{{ p.model_languages|join(", ") or "None" }}</dd>
+    <dt>Translated to English first</dt><dd>{{ p.translate_languages|join(", ") or "None" }}</dd>
     <dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>
   </dl>
 </section>

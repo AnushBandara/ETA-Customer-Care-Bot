@@ -156,7 +156,8 @@ def write(run: EvalRun, table: list[dict], out: Path, now: datetime) -> tuple[Pa
     )
     about = (
         f"Run {run.id}: route {run.route}, model {run.model or '—'}, "
-        f"price {run.price_version or '—'}, {run.note or 'no note'}. "
+        f"price {run.price_version or '—'}, "
+        f"{'translated to English first, ' if run.translate else ''}{run.note or 'no note'}. "
         f"Started {local(run.started_at)}, finished {local(run.finished_at)}. "
         f"Report {local(now)}."
     )

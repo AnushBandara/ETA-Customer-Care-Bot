@@ -28,6 +28,7 @@ from app.pages import (
     resume,
     set_ice_breakers,
     setup_page,
+    translation_tested,
     unsubscribe_quietly,
     update_language,
     update_page,
@@ -116,10 +117,13 @@ def _page_view(request, page_id: str, staff, notice=None, error=None, status=200
             b.kind == "MANUAL_PAUSE" and b.page_id == page_id for b in active_blockers(session)
         )
         languages = _languages(session)
+        tested = translation_tested(session, page_id)
+        baseline = translation_tested(session, page_id, translate=False)
         session.expunge(found)
     return page(request, "page.html", staff, status, p=found, languages=languages, own=own,
                 keys=keys, mapped=mapped, paused=paused, notice=notice, error=error,
-                max_ice_breakers=MAX_ICE_BREAKERS)  # fmt: skip
+                max_ice_breakers=MAX_ICE_BREAKERS, tested=tested,
+                baseline=baseline)  # fmt: skip
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)
@@ -146,6 +150,7 @@ async def change_page(request: Request, page_id: str, staff: Admin):
             name=str(form.get("name", "")),
             languages=[str(c) for c in form.getlist("languages")],
             model_languages=[str(c) for c in form.getlist("model_languages")],
+            translate_languages=[str(c) for c in form.getlist("translate_languages")],
             human_label=str(form.get("human_label", "")),
             start_message_key=str(form.get("start_message_key", "")),
         )  # fmt: skip

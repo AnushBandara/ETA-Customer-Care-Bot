@@ -2,6 +2,7 @@
 
     python -m app.evaluation.run_eval --route rules [--split heldout] [--limit 100]
     python -m app.evaluation.run_eval --route rules+model --model <gateway model id>
+    ... [--translate]      translate each model turn to English first (design §28.6)
     ... [--page PAGE_ID]   the Page whose messages and languages are used (default: the
                            oldest connected Page)
 
@@ -38,8 +39,9 @@ from app.db.session import SessionLocal, get_engine, transaction
 from app.jobs.locks import conversation_lock
 from app.pages import oldest_page
 from app.routing import model_client
-from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide
+from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide, run_model
 from app.routing.language import detect, resolve
+from app.routing.translate import total_cost
 
 ROUTES = tuple(EVALUATION_MODES)
 STOPS_RUN = "budget_rejected"  # the evaluation key's Gateway budget is spent
@@ -131,21 +133,19 @@ def stage(session, case: EvalCase, page_id: str,
 
 
 def evaluate(case: EvalCase, route: str, page_id: str,
-             page_keys: dict[str, list[str]] | None = None) -> dict:  # fmt: skip
+             page_keys: dict[str, list[str]] | None = None,
+             translate: bool = False) -> dict:  # fmt: skip
     """One case through the route on the Page. Nothing it does to live tables is kept."""
     with SessionLocal(bind=get_engine()) as session:
         try:
             event = stage(session, case, page_id, page_keys)
             started = time.monotonic()
-            outcome = decide(session, event.id, evaluation=route)
+            outcome = decide(session, event.id, evaluation=route, translate=translate)
             cost = suitability = probability = failure = None
             if isinstance(outcome, ModelCall):
-                result = model_client.select(
-                    outcome.content, outcome.keys, "eval", outcome.request_id,
-                    outcome.max_tokens, outcome.languages,
-                )  # fmt: skip
+                result, translate_cost = run_model(outcome, "eval")  # translates if asked
                 cost, suitability, probability = (
-                    result.cost_micro,
+                    total_cost(result.cost_micro, translate_cost),
                     result.suitability,
                     result.probability,
                 )
@@ -170,7 +170,7 @@ def evaluate(case: EvalCase, route: str, page_id: str,
 
 def run(route: str, split: str | None = None, limit: int | None = None,
         note: str | None = None, page_keys: Path | None = None,
-        page_id: str | None = None) -> int:  # fmt: skip
+        page_id: str | None = None, translate: bool = False) -> int:  # fmt: skip
     """Evaluate the cases (by id) on a Page and return the run id."""
     if route not in ROUTES:
         raise ValueError(f"route must be one of {', '.join(ROUTES)}")
@@ -187,6 +187,7 @@ def run(route: str, split: str | None = None, limit: int | None = None,
             route=route, page=page_id, model=settings.ai_model if with_model else None,
             price_version=settings.ai_price_version if with_model else None,
             note=note or (f"prompt {model_client.PROMPT_VERSION}" if with_model else None),
+            translate=translate and with_model,
         )  # fmt: skip
         session.add(run_row)
         session.flush()
@@ -196,7 +197,7 @@ def run(route: str, split: str | None = None, limit: int | None = None,
     try:
         for case in cases:
             try:
-                values = evaluate(case, route, page_id, keys)
+                values = evaluate(case, route, page_id, keys, translate and with_model)
             except Exception as exc:  # one broken case is recorded, the run goes on
                 values = {"path": None, "language": None, "choice": HANDOFF, "suitability": None,
                           "probability": None, "reason": f"eval_error:{type(exc).__name__}",
@@ -226,11 +227,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--note")
     parser.add_argument("--page-keys", type=Path, default=PAGE_KEYS)
     parser.add_argument("--page", help="Page ID; default the oldest connected Page")
+    parser.add_argument(
+        "--translate",
+        action="store_true",
+        help="translate every model turn to English first (design §28.6)",
+    )
     args = parser.parse_args(argv)
     if args.model:
         os.environ["AI_MODEL"] = args.model
         get_settings.cache_clear()
-    run_id = run(args.route, args.split, args.limit, args.note, args.page_keys, args.page)
+    run_id = run(args.route, args.split, args.limit, args.note, args.page_keys, args.page,
+                 args.translate)  # fmt: skip
     print(f"Run {run_id} done. Report: python -m app.evaluation.report {run_id}")
     return 0
 

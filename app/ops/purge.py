@@ -2,7 +2,8 @@
 
 `forget` nulls customer text and names but keeps rows, counts, and ids, so metrics and
 history stay whole: `events.text` (and a referral event's `ref`), `outbound_messages.
-rendered_text`, `conversations.first_name`, referral details beyond the ad id and time, and
+rendered_text`, `decisions.translation`, `conversations.first_name`, referral details beyond
+the ad id and time, and
 the free text staff wrote about the customer (milestone evidence, review notes). Staff use
 it on one conversation (Delete customer data). The purge applies it to everything older
 than `retention_days_text` once the owner sets that; until then it keeps all text.
@@ -57,6 +58,10 @@ _MILESTONES = f"""
 UPDATE milestones SET evidence = '{DELETED}'
 WHERE ({{where}}) AND recorded_by IS NOT NULL AND evidence <> '{DELETED}'
 """  # noqa: S608
+# The English of a turn the bot translated (design §28) is customer content too.
+_DECISIONS = """
+UPDATE decisions SET translation = NULL WHERE ({where}) AND translation IS NOT NULL
+"""
 _REVIEWS = """
 UPDATE review_items SET note = NULL WHERE ({where}) AND note IS NOT NULL
 """
@@ -70,6 +75,7 @@ _FORGET = {
     ),
     "conversations": (_CONVERSATIONS, "id = :v", "coalesce(last_inbound_at, created_at) < :v"),
     "milestones": (_MILESTONES, "conversation_id = :v", "recorded_at < :v"),
+    "decisions": (_DECISIONS, "conversation_id = :v", "created_at < :v"),
     "review_items": (_REVIEWS, _OUTBOUND_OF, "created_at < :v"),
 }  # fmt: skip
 

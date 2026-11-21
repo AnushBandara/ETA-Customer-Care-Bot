@@ -8,6 +8,8 @@ Script shortcuts:
 - `cost`: USD added as `usage.cost`
 - `status` 402 without a body: a budget (insufficient credits) error; other 4xx/5xx: a
   generic error
+- a translation request (schema `translation`, design §28) answers "EN: <text>" for each
+  message, or the step's `translations` list
 
 On /v1/decisions the same shortcuts apply: `suitability` sets the chosen option's
 probability (high 0.95, medium 0.6, low 0.3), `probability` sets it exactly, and `cost` is
@@ -45,6 +47,12 @@ def create_app() -> FastAPI:
             return JSONResponse(INVALID_BODY, status_code=400)
         if "content" in step:
             content = step["content"]
+        elif _translation(call["body"]):
+            # Translate first (design §28): "EN: <text>" per message, or the scripted list.
+            texts = json.loads(call["body"]["messages"][-1]["content"])["messages"]
+            content = json.dumps(
+                {"translations": step.get("translations", [f"EN: {t}" for t in texts])}
+            )
         else:
             content = json.dumps({k: step.get(k, v) for k, v in DEFAULT_OUTPUT.items()})
         tokens_in, tokens_out = step.get("tokens_in", 300), step.get("tokens_out", 20)
@@ -70,6 +78,10 @@ def create_app() -> FastAPI:
             ],
             "usage": usage,
         }
+
+    def _translation(body: dict) -> bool:
+        schema = (body.get("response_format") or {}).get("json_schema") or {}
+        return schema.get("name") == "translation"
 
     @app.post("/v1/decisions")
     async def decisions(request: Request):

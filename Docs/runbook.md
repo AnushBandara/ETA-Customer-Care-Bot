@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.2 · **Date** 21 November 2026 (1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.3 · **Date** 21 November 2026 (1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -69,6 +69,16 @@ An administrator does this in the message editor.
 The spreadsheet shows which files a message has, but files are added only here: importing a spreadsheet keeps a message's files. Files are kept in the database, so the backups include them.
 
 If a file cannot be sent, the bot stops that reply and puts the chat in the **Queue**, so a person can finish it.
+
+### Translate to English first (for a language the AI handles poorly)
+
+The AI can read a customer's message after it is translated into English. The reply is still the normal message in the customer's language. It is off until it has been tested.
+
+1. Ask the developer to run the test with translation for that Page (it takes a few minutes and costs a few cents).
+2. Open **Pages**, open the Page. In the language table, the **Translate to English first** column shows when it was tested and how often it was right, or **never tested**.
+3. Tick it for the language (the AI must be on for that language too) and press **Save**.
+
+Staff then see an **English translation (by the bot)** on the review and conversation screens. If a translation fails, the AI simply reads the original. Translation costs appear on **Spend** under the translation model.
 
 ### Add a Facebook Page
 

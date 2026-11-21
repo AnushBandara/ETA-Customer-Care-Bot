@@ -22,7 +22,7 @@ from app.db.session import transaction
 from app.db.settings import get_int_setting
 from app.jobs.celery_app import app
 from app.pages import prompt_languages
-from app.routing import context, model_client
+from app.routing import context, model_client, translate
 from app.routing.acceptance import judge
 
 log = logging.getLogger(__name__)
@@ -91,8 +91,18 @@ def shadow_select(decision_id: int) -> str:
         run_id = current_run(session, page_id)
         max_tokens = get_int_setting(session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
         rule_language, rule_reason = decision.language, decision.language_reason
+        translation = None
+        if rule_language is not None and rule_language in (page.translate_languages or ()):
+            translation = admit(session, page_id, purpose="shadow", task="translate")
+        translation = (translation.id, translation.request_id) if translation else None
     keys = [c.key for c in found]
     started = time.monotonic()
+    translate_cost = None
+    if translation is not None:  # the switch is on for this language (§28.6)
+        content, _, english = translate.english_content(
+            content, keys, languages, "shadow", translation[1], translation[0]
+        )
+        translate_cost = english.cost_micro
     result = model_client.select(content, keys, "shadow", request_id, max_tokens, languages)
     latency_ms = round((time.monotonic() - started) * 1000)
     with transaction() as session:
@@ -101,6 +111,9 @@ def shadow_select(decision_id: int) -> str:
             result.cost_micro, result.tokens_in, result.tokens_out,
         )  # fmt: skip
         verdict = judge(session, result, rule_language, rule_reason, page_id, allowed)
+        select_cost = session.scalar(
+            select(ModelAttempt.cost_micro).where(ModelAttempt.id == attempt_id)
+        )
         session.add(
             EvalResult(
                 run_id=run_id,
@@ -112,9 +125,7 @@ def shadow_select(decision_id: int) -> str:
                 probability=result.probability,
                 reason=verdict.reason,
                 latency_ms=latency_ms,
-                cost_micro=session.scalar(
-                    select(ModelAttempt.cost_micro).where(ModelAttempt.id == attempt_id)
-                ),
+                cost_micro=translate.total_cost(select_cost, translate_cost),  # both calls (§28.6)
             )
         )
     return verdict.reason or "would_send"
