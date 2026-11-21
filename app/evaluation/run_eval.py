@@ -41,6 +41,7 @@ from app.pages import oldest_page
 from app.routing import model_client
 from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide, run_model
 from app.routing.language import detect, resolve
+from app.routing.translate import total_cost
 
 ROUTES = tuple(EVALUATION_MODES)
 STOPS_RUN = "budget_rejected"  # the evaluation key's Gateway budget is spent
@@ -142,9 +143,9 @@ def evaluate(case: EvalCase, route: str, page_id: str,
             outcome = decide(session, event.id, evaluation=route, translate=translate)
             cost = suitability = probability = failure = None
             if isinstance(outcome, ModelCall):
-                result = run_model(outcome, "eval")  # translates first if asked (§28.6)
+                result, translate_cost = run_model(outcome, "eval")  # translates if asked
                 cost, suitability, probability = (
-                    result.cost_micro,
+                    total_cost(result.cost_micro, translate_cost),
                     result.suitability,
                     result.probability,
                 )

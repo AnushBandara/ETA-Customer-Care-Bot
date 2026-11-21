@@ -44,7 +44,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S24 | Multiple Pages and languages | L | S19 | done |
 | S25 | Files in messages | M | S24 | done |
-| S26 | Translate first | M | S21, S24 | todo |
+| S26 | Translate first | M | S21, S24 | done (off by default; comparison in `Docs/model-evaluation.md`) |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |

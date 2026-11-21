@@ -41,7 +41,7 @@
             <td><input type="checkbox" name="model_languages" value="{{ lang.code }}" aria-label="AI for {{ lang.name }}"{% if lang.code in p.model_languages %} checked{% endif %}></td>
             <td>{% set t = tested.get(lang.code) %}
               <input type="checkbox" name="translate_languages" value="{{ lang.code }}" aria-label="Translate {{ lang.name }} first"{% if lang.code in p.translate_languages %} checked{% endif %}{% if not t and lang.code not in p.translate_languages %} disabled{% endif %}>
-              <span class="muted">{% if t %}tested {{ t.at|local }}{% if t.precision is not none %}, {{ t.precision }}% right{% endif %}{% else %}never tested{% endif %}</span></td>
+              <span class="muted">{% set b = baseline.get(lang.code) %}{% if t %}tested {{ t.at|local }}{% if t.precision is not none %}: {{ t.precision }}% right with translation{% endif %}{% if b and b.precision is not none %}, {{ b.precision }}% without{% endif %}{% else %}never tested{% endif %}</span></td>
           </tr>
           {% endfor %}
         </tbody>

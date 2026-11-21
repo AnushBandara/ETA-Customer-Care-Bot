@@ -401,20 +401,24 @@ def _audit(session: Session, user_id: int, action: str, target: str, details: di
 
 MIN_TRANSLATED_CASES = 20  # scored cases in a language before translation can be switched on
 
-# Per language: the Page's latest finished evaluation run with translation that scored
-# enough cases in it, with that run's precision for the language (design §28.7).
+# Per language: the Page's latest finished rules+model evaluation run, with or without
+# translation, that scored enough cases in it, with that run's precision for the language
+# (design §28.7). A case whose call failed (eval_error, model_timeout, ...) is not scored.
 _TRANSLATION_RUNS = """
 WITH per_run AS (
   SELECT r.id, r.finished_at, c.expected_language AS language,
-         count(*) FILTER (WHERE cardinality(c.acceptable_keys) > 0
-                          OR c.handoff_required IS NOT NULL) AS scored,
+         count(*) FILTER (WHERE (cardinality(c.acceptable_keys) > 0
+                                 OR c.handoff_required IS NOT NULL)
+                          AND (x.reason IS NULL OR (x.reason NOT LIKE 'eval\\_error%'
+                                                   AND x.reason NOT LIKE 'model\\_%'))) AS scored,
          count(*) FILTER (WHERE x.reason IS NULL AND x.choice <> 'HANDOFF'
                           AND (cardinality(c.acceptable_keys) > 0
                                OR c.handoff_required IS NOT NULL)) AS sent,
          count(*) FILTER (WHERE x.reason IS NULL AND c.handoff_required IS NOT TRUE
                           AND x.choice = ANY(c.acceptable_keys)) AS correct
   FROM eval.runs r JOIN eval.results x ON x.run_id = r.id JOIN eval.cases c ON c.id = x.case_id
-  WHERE r.translate AND r.page = :page AND r.finished_at IS NOT NULL
+  WHERE r.translate = :translate AND r.route = 'rules+model' AND r.page = :page
+    AND r.finished_at IS NOT NULL
   GROUP BY r.id, r.finished_at, c.expected_language
 )
 SELECT DISTINCT ON (language) language, id, finished_at, scored, sent, correct
@@ -423,10 +427,12 @@ ORDER BY language, id DESC
 """
 
 
-def translation_tested(session: Session, page_id: str) -> dict[str, dict]:
-    """language -> the latest qualifying evaluation run with translation (§28.7)."""
+def translation_tested(session: Session, page_id: str, translate: bool = True) -> dict[str, dict]:
+    """language -> the latest qualifying evaluation run with translation (or, with
+    translate=False, without it, for comparison) (§28.7)."""
     rows = session.execute(
-        text(_TRANSLATION_RUNS), {"page": page_id, "least": MIN_TRANSLATED_CASES}
+        text(_TRANSLATION_RUNS),
+        {"page": page_id, "least": MIN_TRANSLATED_CASES, "translate": translate},
     ).all()
     return {
         row.language: {

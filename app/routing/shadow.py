@@ -11,13 +11,7 @@ import time
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.budget.ledger import (
-    DEFAULT_MAX_INPUT_TOKENS,
-    DEFAULT_MAX_OUTPUT_TOKENS,
-    TRANSLATE_MAX_OUTPUT_TOKENS,
-    admit,
-    settle,
-)
+from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
 from app.config import get_settings
 from app.db.models.budget import ModelAttempt
 from app.db.models.conversations import Conversation, Event
@@ -101,26 +95,14 @@ def shadow_select(decision_id: int) -> str:
         if rule_language is not None and rule_language in (page.translate_languages or ()):
             translation = admit(session, page_id, purpose="shadow", task="translate")
         translation = (translation.id, translation.request_id) if translation else None
-        limit = get_int_setting(session, "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS)
-        translate_tokens = get_int_setting(
-            session, "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS
-        )
     keys = [c.key for c in found]
     started = time.monotonic()
+    translate_cost = None
     if translation is not None:  # the switch is on for this language (§28.6)
-        english = translate.translate(
-            translate.customer_texts(content), "shadow", translation[1], translate_tokens
+        content, _, english = translate.english_content(
+            content, keys, languages, "shadow", translation[1], translation[0]
         )
-        with transaction() as session:
-            settle(
-                session, translation[0], english.attempt_outcome, english.cost_micro,
-                english.tokens_in, english.tokens_out,
-            )  # fmt: skip
-        if english.status == "ok":
-            swapped = context.fit(
-                translate.swap(content, english.translations), keys, languages, limit
-            )
-            content = swapped or content
+        translate_cost = english.cost_micro
     result = model_client.select(content, keys, "shadow", request_id, max_tokens, languages)
     latency_ms = round((time.monotonic() - started) * 1000)
     with transaction() as session:
@@ -129,6 +111,9 @@ def shadow_select(decision_id: int) -> str:
             result.cost_micro, result.tokens_in, result.tokens_out,
         )  # fmt: skip
         verdict = judge(session, result, rule_language, rule_reason, page_id, allowed)
+        select_cost = session.scalar(
+            select(ModelAttempt.cost_micro).where(ModelAttempt.id == attempt_id)
+        )
         session.add(
             EvalResult(
                 run_id=run_id,
@@ -140,9 +125,7 @@ def shadow_select(decision_id: int) -> str:
                 probability=result.probability,
                 reason=verdict.reason,
                 latency_ms=latency_ms,
-                cost_micro=session.scalar(
-                    select(ModelAttempt.cost_micro).where(ModelAttempt.id == attempt_id)
-                ),
+                cost_micro=translate.total_cost(select_cost, translate_cost),  # both calls (§28.6)
             )
         )
     return verdict.reason or "would_send"

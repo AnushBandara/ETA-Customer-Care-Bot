@@ -118,10 +118,12 @@ def _page_view(request, page_id: str, staff, notice=None, error=None, status=200
         )
         languages = _languages(session)
         tested = translation_tested(session, page_id)
+        baseline = translation_tested(session, page_id, translate=False)
         session.expunge(found)
     return page(request, "page.html", staff, status, p=found, languages=languages, own=own,
                 keys=keys, mapped=mapped, paused=paused, notice=notice, error=error,
-                max_ice_breakers=MAX_ICE_BREAKERS, tested=tested)  # fmt: skip
+                max_ice_breakers=MAX_ICE_BREAKERS, tested=tested,
+                baseline=baseline)  # fmt: skip
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)

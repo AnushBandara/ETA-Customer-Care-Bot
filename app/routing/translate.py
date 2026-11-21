@@ -74,7 +74,7 @@ def translate(
     key = settings.ai_gateway_key_live if purpose == "live" else settings.ai_gateway_key_eval
     body = request_body(texts, purpose, request_id, max_tokens)
     future = model_client.CALLS.submit(
-        model_client._post, settings.ai_gateway_base_url, key, body, "chat/completions"
+        model_client._post, settings.ai_gateway_base_url, key, body, "chat/completions", TIMEOUT
     )
     try:
         response = future.result(timeout=TIMEOUT)
@@ -119,6 +119,12 @@ def parse(response: httpx.Response, count: int) -> TranslateOutcome:
     return TranslateOutcome(status="ok", translations=[t.strip() for t in translations], **measured)
 
 
+def total_cost(*costs: int | None) -> int | None:
+    """The calls' cost together (§28.6), or None if none reported one."""
+    known = [c for c in costs if c is not None]
+    return sum(known) if known else None
+
+
 def customer_texts(content: dict) -> list[str]:
     """The customer texts of the model content, oldest first."""
     return [t["text"] for t in content["turns"] if t.get("from") == "customer"]
@@ -133,3 +139,62 @@ def swap(content: dict, translations: list[str]) -> dict:
         for turn in content["turns"]
     ]
     return {**content, "turns": turns}
+
+
+def fit_input(content: dict, max_input_tokens: int) -> dict:
+    """Drop the oldest turns until the translation request's estimated input fits its
+    bound (the reservation was sized for it, §28.2); the latest turn always stays."""
+    from app.routing.context import estimate_tokens
+
+    content = {**content, "turns": list(content["turns"])}
+    while (
+        len(content["turns"]) > 1
+        and estimate_tokens(
+            SYSTEM_PROMPT + json.dumps({"messages": customer_texts(content)}, ensure_ascii=False)
+        )
+        > max_input_tokens
+    ):
+        content["turns"].pop(0)
+    return content
+
+
+def english_content(
+    content: dict, keys: list[str], languages, purpose: str, request_id: uuid.UUID,
+    attempt_id: int | None,
+) -> tuple[dict, str, TranslateOutcome]:  # fmt: skip
+    """Translate the content's customer texts and settle the translation's attempt. Returns
+    the content to send (English, or the original if the translation failed), the status
+    (ok, timeout, rejected, invalid, budget_rejected, too_long), and the outcome. Used by
+    the live decide handler, shadow mode, and evaluation (§28.4, §28.6)."""
+    from app.budget.ledger import (
+        DEFAULT_MAX_INPUT_TOKENS,
+        TRANSLATE_MAX_INPUT_TOKENS,
+        TRANSLATE_MAX_OUTPUT_TOKENS,
+        settle,
+    )
+    from app.db.session import transaction
+    from app.db.settings import get_int_setting
+    from app.routing.context import fit
+
+    with transaction() as session:
+        bound_in = get_int_setting(
+            session, "translate_max_input_tokens", TRANSLATE_MAX_INPUT_TOKENS
+        )
+        bound_out = get_int_setting(
+            session, "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS
+        )
+        model_limit = get_int_setting(session, "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS)
+    source = fit_input(content, bound_in)
+    result = translate(customer_texts(source), purpose, request_id, bound_out)
+    if attempt_id is not None:
+        with transaction() as session:
+            settle(
+                session, attempt_id, result.attempt_outcome, result.cost_micro,
+                result.tokens_in, result.tokens_out,
+            )  # fmt: skip
+    if result.status != "ok":
+        return content, result.status, result
+    fitted = fit(swap(source, result.translations), keys, languages, model_limit)
+    if fitted is None:
+        return content, "too_long", result
+    return fitted, "ok", result

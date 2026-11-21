@@ -184,11 +184,17 @@ def test_evaluation_with_translate(live, catalog, tmp_path):
     case = sql("SELECT id FROM eval.cases WHERE thread_id = 'tr1'").scalar()
     limit = sql("SELECT count(*) FROM eval.cases WHERE id <= :i", i=case).scalar()
     sql("UPDATE pages SET translate_languages = '{}' WHERE id = :p", p=PAGE)  # off live
-    live.script({}, PICK_LINK)
+    live.script({"cost": 0.00002}, {**PICK_LINK, "cost": 0.0004})
     run_id = run_eval.run("rules+model", limit=limit, translate=True)
     assert sql("SELECT translate FROM eval.runs WHERE id = :r", r=run_id).scalar() is True
-    assert any(is_translation(c) for c in calls(live))  # translated whatever the switch
-    assert calls(live)[0]["headers"]["authorization"] == "Bearer eval-key"
+    first, second = calls(live)  # translated whatever the switch, then the choice
+    assert is_translation(first) and first["headers"]["authorization"] == "Bearer eval-key"
+    content = json.loads(second["body"]["messages"][1]["content"])
+    assert content["turns"][-1]["text"] == f"EN: {LINK_TEXT}"
+    result = sql("SELECT r.path, r.choice, r.reason, r.cost_micro FROM eval.results r "
+                 "JOIN eval.cases c ON c.id = r.case_id WHERE r.run_id = :r AND "
+                 "c.thread_id = 'tr1'", r=run_id).one()  # fmt: skip
+    assert tuple(result) == ("model", "T_LINK", None, 420)  # both calls' cost
 
 
 def test_shadow_mode_follows_the_switch_and_writes_nothing_live(live, catalog, monkeypatch):
@@ -224,19 +230,23 @@ def test_the_switch_needs_an_evaluation_run_with_translation(live, catalog):
     # A finished run with translation, scoring 20 Singlish cases on this Page.
     run = sql("INSERT INTO eval.runs (route, page, translate, finished_at) VALUES "
               "('rules+model', :p, true, now()) RETURNING id", p=PAGE).scalar()  # fmt: skip
-    for n in range(20):
+    for n in range(25):
         case = sql(
             "INSERT INTO eval.cases (thread_id, turn_index, split, text, expected_language, "
             "acceptable_keys, handoff_required, source) VALUES (:t, 0, 'tune', 'x', 'si-Latn', "
             "'{T_LINK}', false, 'synthetic') RETURNING id", t=f"tr-gate-{n}",
         ).scalar()  # fmt: skip
-        sql("INSERT INTO eval.results (run_id, case_id, path, choice) VALUES "
-            "(:r, :c, 'model', 'T_LINK')", r=run, c=case)  # fmt: skip
+        # Five of them failed: they are not scored, so 20 are needed besides them.
+        reason = "model_timeout" if n < 5 else None
+        sql("INSERT INTO eval.results (run_id, case_id, path, choice, reason) VALUES "
+            "(:r, :c, 'model', 'T_LINK', :why)", r=run, c=case, why=reason)  # fmt: skip
     with transaction() as session:
         tested = pages.translation_tested(session, PAGE)
         pages.update_page(session, PAGE, catalog["user"], translate_languages=["si-Latn"],
                           **common)  # fmt: skip
     assert tested["si-Latn"]["scored"] == 20 and tested["si-Latn"]["precision"] == 100.0
+    with transaction() as session:
+        assert pages.translation_tested(session, PAGE, translate=False) == {}  # no baseline
     assert sql("SELECT translate_languages FROM pages WHERE id = :p", p=PAGE).scalar() == [
         "si-Latn"
     ]
@@ -245,3 +255,35 @@ def test_the_switch_needs_an_evaluation_run_with_translation(live, catalog):
         pages.update_page(session, PAGE, catalog["user"], **{**common,
                           "model_languages": ["en"]})  # fmt: skip
     assert sql("SELECT translate_languages FROM pages WHERE id = :p", p=PAGE).scalar() == []
+
+
+def test_a_crash_during_the_translation_settles_both_attempts(live, catalog):
+    from app.routing import decide as decide_module
+
+    post(wh.text(PSID, LINK_TEXT))
+    sql("UPDATE jobs SET due_at = now() WHERE kind = 'decide'")
+    job_id = sql("SELECT id FROM jobs WHERE kind = 'decide' ORDER BY id DESC LIMIT 1").scalar()
+    from app.jobs.locks import conversation_lock
+
+    with transaction() as session:  # phase A only: the worker dies before phase B
+        conversation_lock(session, conv(PSID).id, wait=True)
+        event = sql("SELECT ref_id FROM jobs WHERE id = :j", j=job_id).scalar()
+        decide_module.decide(session, event)
+    d = decisions(PSID)[-1]
+    assert d.status == "awaiting_model"
+    with transaction() as session:
+        from app.db.models.decisions import Decision
+
+        conversation_lock(session, conv(PSID).id, wait=True)
+        decide_module.recover(session, session.get(Decision, d.id))
+    assert [row[:2] for row in attempts(d.id)] == [("select", "uncertain"),
+                                                  ("translate", "uncertain")]  # fmt: skip
+
+
+def test_the_translation_input_is_kept_within_its_bound():
+    content = {"turns": [{"from": "customer", "text": "x" * 3000},
+                         {"from": "bot", "message_key": "K"},
+                         {"from": "customer", "text": "latest"}]}  # fmt: skip
+    kept = translate.fit_input(content, 200)
+    assert translate.customer_texts(kept) == ["latest"]
+    assert translate.customer_texts(translate.fit_input(content, 100_000)) == ["x" * 3000, "latest"]

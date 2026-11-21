@@ -199,10 +199,14 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
     return reader(response, keys, codes(languages))
 
 
-def _post(base_url: str, key, body: dict, path: str = "chat/completions") -> httpx.Response:
+def _post(
+    base_url: str, key, body: dict, path: str = "chat/completions", timeout: float = TIMEOUT
+) -> httpx.Response:
     token = key.get_secret_value() if key is not None else ""
     headers = {"Authorization": f"Bearer {token}"} if token else {}  # no key: the Gateway says 401
-    return CLIENT.post(f"{base_url.rstrip('/')}/{path}", json=body, headers=headers)
+    return CLIENT.post(
+        f"{base_url.rstrip('/')}/{path}", json=body, headers=headers, timeout=timeout
+    )
 
 
 def parse_decision(

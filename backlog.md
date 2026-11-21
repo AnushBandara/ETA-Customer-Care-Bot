@@ -820,6 +820,19 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 52. S26: translate first (stage/s26-translate)
+
+- **Asked (2026-11-21):** "start".
+- **Gateway check (26.1):** three Flash-Lite versions translated made-up Sinhala and Singlish lines equally well, kept `<NAME>`, and ignored an instruction inside a message; about 1.3–1.5 s each after the first call. Pinned `google/gemini-2.5-flash-lite` (cheapest, $0.10 / $0.40 per million tokens); price row `gemini-2.5-flash-lite-2026-11` added to the dev database; the Gateway reports cost as `usage.cost`.
+- **Built:** migration 0010 (`pages.translate_languages`, `model_attempts.task`, `decisions.translation` and `translation_status`, `eval.runs.translate`); settings `TRANSLATE_MODEL`, `TRANSLATE_PRICE_VERSION`; `app/routing/translate.py` (request, strict schema, checks, input bound, one helper for live, shadow, and evaluation); budget admission for a translation (its own reservation; no price row means no translation); the decide handler translates in phase B and falls back to the original on failure, timeout, or no budget, and a Gateway 402 pauses as before; recovery settles both attempts; Delete customer data and the purge null the translation; `run_eval --translate`, report header; Pages screen switch per language with the "tested first" gate (20 scored cases, failed calls not counted) showing precision with and without translation; the translation on the review and conversation screens.
+- **Code review (high):** 10 findings. Fixed 9: evaluation with translation crashed on every case (it looked for the decision outside the case transaction); the gate counted failed cases; a crashed turn left the translation reservation behind; the translation timeout did not drop the connection; the translation input was not kept to its reservation's size; evaluation and shadow left out the translation's cost; the report did not say a run translated; the Pages screen showed no comparison; duplicated code between live and shadow. Noted, not changed: the translator repeats a few lines of the selection client (ponytail note in design §28).
+- **Comparison (26.5, tune split):** without translation 113 AI answers at 95.8% right; with translation 146 at 93.3%. Sinhala 63 → 81 answers at the same quality (94.5% → 94.3%); Singlish 43 → 57, 100% → 93.0%. No send where staff were required. Cost $0.029 → $0.041 for 754 turns; AI time 0.5 s → 1.7 s. Translation stays off until the user switches it on.
+- **Tests:** unit (new `tests/unit/test_translate.py`), integration (new `tests/integration/test_translate.py`: end to end, fallbacks, 402, rules never translate, purge, evaluation, shadow, the gate, crash recovery, input bound), acceptance T21. `make ci` passes.
+- **Docs:** design v1.33 §28 as built, runbook 1.3 (how to test and switch on translation), `Docs/model-evaluation.md` (translator check and comparison), plan progress table.
+- **Files:** `migrations/versions/0010_translate.py`, `app/routing/{translate,decide,shadow,model_client,context}.py`, `app/budget/ledger.py`, `app/config.py`, `app/db/models/{pages,decisions,budget,eval}.py`, `app/pages.py`, `app/ops/purge.py`, `app/evaluation/{run_eval,report}.py`, `app/dashboard/pages_ui.py`, templates (`page`, `reviews`, `conversation`), `.env.example`, `docker-compose.test.yml`, `tests/`, `Docs/`, `CLAUDE.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -835,7 +848,6 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S26: translate first** (design §28): start with the Gateway check (26.1).
-2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+3. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

@@ -64,6 +64,23 @@ Checked with the eval key on made-up Sinhala and Singlish lines (no customer dat
 
 Pinned: `google/gemini-2.5-flash-lite` (cheapest, same quality), price row `gemini-2.5-flash-lite-2026-11` ($0.10 / $0.40 per million tokens). The Gateway reports the cost as `usage.cost`. A first call can be slow, so the 4 s limit with fallback to the original text stays.
 
+## Translate first: with and without translation (S26.5, tune split, 754 turns)
+
+Runs 14 (no translation) and 16 (`--translate`, Gemini 2.5 Flash-Lite), same code, cut-off 0.90, scoring with `also_right.yaml`.
+
+| | Without translation | With translation |
+| --- | --- | --- |
+| AI answers | 113 | 146 (+29%) |
+| Right when the AI chose | 95.8% | 93.3% |
+| All automatic answers (rules + AI) | 253, 96.0% right | 286, 94.8% right |
+| Sinhala: AI answers, right | 63, 94.5% | 81, 94.3% |
+| Singlish: AI answers, right | 43, 100% | 57, 93.0% |
+| Sent when staff were required | 0 | 0 |
+| Cost for 754 turns | $0.029 | $0.041 |
+| Median AI time | 0.5 s | 1.7 s |
+
+Translation lets the AI answer about a third more questions, at a slightly lower rate of right answers that is still above the 90% target. For Sinhala it adds answers at the same quality; for Singlish it adds answers but loses some accuracy. Translation stays off; the user decides per Page and language on the Pages screen, where both numbers now show.
+
 ## First results (held-out, 746 turns, 11 November)
 
 | | Rules alone | Rules + Jev | Rules + Gemini 2.5 Flash-Lite |
