@@ -8,6 +8,7 @@ Page starts with a cap of 0, so its NO_CAP blocker keeps it quiet until an admin
 import logging
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import httpx
@@ -29,6 +30,7 @@ from app.routing.model_client import BUILTIN, Languages
 log = logging.getLogger(__name__)
 
 RELOAD_SECONDS = 30.0  # how long the webhook trusts its list of connected Pages (§26.3)
+UNKNOWN_RELOAD_SECONDS = 5.0  # an event for an unknown Page reloads it, at most this often
 MAX_NAME = 100
 MAX_MENU_LABEL = 30  # Meta persistent menu title limit
 CODE_RE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")  # BCP 47 style: ta, hi, si-Latn
@@ -39,12 +41,16 @@ class PageError(ValueError):
     """A Page or language change that cannot be made. The message is for the admin."""
 
 
-def connected_ids() -> frozenset[str]:
-    """IDs of the Pages whose events are accepted: every Page not removed. Reloaded at most
-    every RELOAD_SECONDS, so a Page added in the dashboard is heard within half a minute."""
+def connected_ids(wanted: Iterable[str] = ()) -> frozenset[str]:
+    """IDs of the Pages whose events are accepted: every Page not removed. Reloaded every
+    RELOAD_SECONDS, and sooner when an event names a Page not in the list (`wanted`), so a
+    Page just added in the dashboard is heard at once. Unknown Pages reload it at most every
+    UNKNOWN_RELOAD_SECONDS, so a stream of foreign events cannot load the database."""
     global _connected
     loaded_at, ids = _connected
-    if loaded_at and time.monotonic() - loaded_at < RELOAD_SECONDS:
+    age = time.monotonic() - loaded_at
+    unknown = any(page_id not in ids for page_id in wanted)
+    if loaded_at and age < RELOAD_SECONDS and not (unknown and age >= UNKNOWN_RELOAD_SECONDS):
         return ids
     with transaction() as session:
         ids = frozenset(session.scalars(select(Page.id).where(Page.status == "active")))

@@ -185,3 +185,39 @@ def test_model_language_with_the_ai_off_goes_to_staff(monkeypatch):
     result = ModelOutcome(status="ok", choice="A", suitability="high", language="ta")
     verdict = acceptance.judge(OneMessage(), result, None, "unclear", "p1", ("en",))
     assert verdict.reason == "LANGUAGE_UNCLEAR"
+
+
+# --- the webhook's list of connected Pages ---------------------------------------------------
+
+
+def test_connected_ids_reload_rules(monkeypatch):
+    from contextlib import contextmanager
+
+    loads = []
+
+    class Session:
+        def scalars(self, _query):
+            loads.append(1)
+            return ["a"]
+
+    @contextmanager
+    def tx():
+        yield Session()
+
+    clock = [1000.0]
+    monkeypatch.setattr(pages, "transaction", tx)
+    monkeypatch.setattr(pages.time, "monotonic", lambda: clock[0])
+    pages.forget_connected()
+    try:
+        assert pages.connected_ids() == {"a"} and len(loads) == 1
+        clock[0] += 1
+        assert pages.connected_ids(["a"]) == {"a"} and len(loads) == 1  # known: cached
+        assert pages.connected_ids(["b"]) == {"a"} and len(loads) == 1  # unknown, too soon
+        clock[0] += 5
+        pages.connected_ids(["b"])
+        assert len(loads) == 2  # an unknown Page reloads the list
+        clock[0] += 31
+        pages.connected_ids()
+        assert len(loads) == 3  # and it is reloaded every half minute anyway
+    finally:
+        pages.forget_connected()

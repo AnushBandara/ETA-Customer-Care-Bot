@@ -62,8 +62,12 @@ async def receive(request: Request) -> Response:
     except ValueError:  # JSONDecodeError is a ValueError
         return Response(status_code=400)
     # The Page list is read from the database, so it runs in a thread like the ingest.
+    entries = body.get("entry") if isinstance(body, dict) else None
+    named = (
+        [e.get("id") for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+    )
     try:
-        page_ids = await run_in_threadpool(connected_ids)
+        page_ids = await run_in_threadpool(connected_ids, [str(n) for n in named if n])
     except Exception:  # database unreachable: Meta retries (MSG-02)
         log.warning("webhook could not read the Page list")
         return Response(status_code=503)

@@ -118,6 +118,9 @@ def create_app(
         if message is None:  # sender_action: typing_on, mark_seen
             return {"recipient_id": psid}
         mid = f"m_sent_{next(fake.ids)}"
+        # The echo comes from the Page whose token sent it (several Pages, design §26).
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        page_id = fake.tokens.get(token, {}).get("id", fake.page_id)
         if fake.echo_url and "text" in message:
             echo = webhook.bot_echo(
                 psid,
@@ -125,9 +128,9 @@ def create_app(
                 message.get("metadata"),
                 app_id=fake.app_id,
                 mid=mid,
-                page_id=fake.page_id,
+                page_id=page_id,
             )
-            event = webhook.event(echo, page_id=fake.page_id)
+            event = webhook.event(echo, page_id=page_id)
             background.add_task(post_signed, fake.echo_url, event, fake.app_secret)
         return {"recipient_id": psid, "message_id": mid}
 

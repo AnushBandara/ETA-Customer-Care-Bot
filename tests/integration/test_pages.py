@@ -205,7 +205,7 @@ def test_a_replaced_token_is_used_at_once():
 def test_the_webhook_asks_meta_to_retry_when_the_page_list_cannot_be_read(monkeypatch):
     from app.webhook import main as webhook_main
 
-    def down():
+    def down(*_):
         raise ConnectionError("database down")
 
     monkeypatch.setattr(webhook_main, "connected_ids", down)
