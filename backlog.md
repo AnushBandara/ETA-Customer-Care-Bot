@@ -760,12 +760,30 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 47. Dev bot moved to the S24 code, and S21 tuning (stage/s21-tuning)
+
+- **Asked (2026-11-21):** "start Finish tuning the AI ... before that, we are in a old version for live bot ... do it first and then do this."
+- **Dev bot switched to the S24 code:** a manual backup first (`eta-20261121T1416Z-manual.dump.age`); `scripts/dev-secrets.sh` made `secrets/page_token_key.txt`; rebuilt and started; migration 0007 moved the test Page into `pages`; the smoke check passed. The quick tunnel has a new address; the app webhook was re-registered by API (`POST /{app-id}/subscriptions`), the challenge answered through the tunnel, and the test Page is still subscribed to the four fields.
+- **Found and fixed while tuning:**
+  1. Evaluation must run from `worker-bg`: `migrate` has no internet, so run 8 failed every call (`model_rejected`).
+  2. **Evaluation did not match live:** the model never saw earlier bot replies in evaluation, so it repeated the opening answer. `stage()` now records a Page reply that matches a message as a sent bot reply (decision and outbound row, rolled back with the case).
+  3. Every model answer keeps its probability (`ModelOutcome.probability`, `eval.results.probability`, migration 0008, shadow mode too), so cut-offs are scored from one run.
+  4. GAMES_LIST description: for customers who have the app, not new customers asking how to start.
+- **Decisions (user):** count the client's script step as right too (`eval/also_right.yaml`, from the tune split only: OFFER_LINK with SEND_LINK or OPENER_ANSWER, DEPOSIT_HOW with BONUS or BANK_DETAILS); the user does the fluent check; Jev's "high" cut-off 0.90 (was 0.75).
+- **Results:** tune split 70.5% → 81.4% strict when the model chose (93.8% with `also_right`). Held-out, run once (run 13): 34.6% answered, 96.2% right overall, 94.8% when the model chose (73 of 77), none sent when staff were required, no wrong language, $0.028. The labels of all 1,500 cases were re-exported and re-imported; only acceptable keys changed (446 cases gained an "also right" key).
+- **For the user:** `eval/data/fluent-check-run13.csv` (100 held-out answers: all 88 model answers and 12 rule answers; open in Excel; local only).
+- **Tests:** unit (probability kept, the new cut-off edges, `also_right` in pre-labels and the shipped file), integration (a decision run stores the probability; a mapped Page reply reaches the model as a bot turn and never as text; shadow results). `make ci` passes.
+- **Docs:** design v1.31 (§10.1 cut-off, §20, §24 row), `Docs/model-evaluation.md` 1.1 (backup `Docs/model-evaluation.v1.0.md`), plan progress table.
+- **Files:** `app/routing/{model_client,shadow}.py`, `app/evaluation/{run_eval,labels}.py`, `app/db/models/eval.py`, `migrations/versions/0008_eval_probability.py`, `eval/also_right.yaml`, `seed/messages.yaml`, `Dockerfile`, `.dockerignore`, `tests/fakes/gateway.py`, `tests/unit/{test_model,test_evaluation}.py`, `tests/integration/{test_evaluation,test_model}.py`, `Docs/technical-design.md`, `Docs/model-evaluation.md`, `Docs/implementation-plan.md`, `backlog.md`, `CLAUDE.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.5 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.30 draft | `Docs/technical-design.md` |
+| Technical design | 1.31 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.1 | `Docs/runbook.md` |
 | Implementation plan | 1.3 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4; design 1.28; plan 1.2 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
@@ -775,7 +793,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
+1. **Finish S21:** the user marks `eval/data/fluent-check-run13.csv` (100 answers), Claude adds the true accuracy to `Docs/model-evaluation.md`, then the user approves the model, the 0.90 cut-off, and the report. Then `git tag stage-21`.
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
 4. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.

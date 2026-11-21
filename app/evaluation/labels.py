@@ -7,7 +7,8 @@
 it on this machine with the bot's own detectors: the expected language (this turn, else the
 last clear one before it), and a handoff for media and sensitive terms. Otherwise the
 acceptable key is the predefined message the Page's own reply matches (eval/page_keys.yaml),
-a silver label (S21); a reply that matches none leaves the case unlabeled. The fluent
+a silver label (S21); a reply that matches none leaves the case unlabeled. The messages
+`eval/also_right.yaml` lists for that message count as right too (the client's script). The fluent
 reviewer corrects the whole file.
 Pre-labels come from the same code the rules route uses, so only reviewed labels give a
 fair score. The CSV opens in Excel with Sinhala intact (UTF-8 with a byte order mark).
@@ -25,6 +26,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -38,6 +40,7 @@ from app.routing.language import detect
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN, Term, load_terms, match
 
+ALSO_RIGHT = Path("eval/also_right.yaml")
 SAMPLE = 400
 CAP_SHARE = 10  # openers and media turns: at most 1 in 10 of the sample each
 SHOWN_CONTEXT = 4
@@ -81,7 +84,14 @@ def sample(rows: Iterable[dict], size: int = SAMPLE) -> list[dict]:
     return chosen
 
 
-def prelabel(row: dict, terms: Iterable[Term], page_keys: dict | None = None) -> dict[str, str]:
+def load_also_right(path: Path | None) -> dict[str, list[str]]:
+    if path is None or not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def prelabel(row: dict, terms: Iterable[Term], page_keys: dict | None = None,
+             also_right: dict | None = None) -> dict[str, str]:  # fmt: skip
     language = detect(row["text"])
     expected = language.language if language.confident else ""
     if not expected:  # the last clear language before this turn
@@ -98,7 +108,8 @@ def prelabel(row: dict, terms: Iterable[Term], page_keys: dict | None = None) ->
         reason = "HUMAN_REQUESTED" if topic == HUMAN else "SENSITIVE_TOPIC"
         labels |= {"handoff_required": YES, "reason": reason}
     elif key := page_key(row.get("reply") or "", page_keys or {}):
-        labels |= {"acceptable_keys": key, "handoff_required": NO}  # what the staff sent
+        keys = [key, *(also_right or {}).get(key, [])]  # what the staff sent, and its equals
+        labels |= {"acceptable_keys": " ".join(keys), "handoff_required": NO}
     return labels
 
 
@@ -111,9 +122,9 @@ def _shown(row: dict) -> str:
 
 
 def export(session: Session, turns: Path, out: Path, size: int = SAMPLE,
-           page_keys: Path = PAGE_KEYS) -> int:  # fmt: skip
+           page_keys: Path = PAGE_KEYS, also_right: Path = ALSO_RIGHT) -> int:  # fmt: skip
     terms = load_terms(session)
-    replies = load_page_keys(page_keys)
+    replies, equals = load_page_keys(page_keys), load_also_right(also_right)
     chosen = sample(read_turns(turns).values(), size)
     with out.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, COLUMNS)
@@ -124,7 +135,7 @@ def export(session: Session, turns: Path, out: Path, size: int = SAMPLE,
                 "opener": YES if row["opener"] else NO,
                 "media": " ".join(row["attachment_types"] or []),
                 "context": _shown(row), "text": row["text"], "notes": "auto pre-label",
-                **prelabel(row, terms, replies),
+                **prelabel(row, terms, replies, equals),
             })  # fmt: skip
     return len(chosen)
 

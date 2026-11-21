@@ -268,7 +268,7 @@ messages:
 - key: GAMES_LIST
   name: Which games there are
   model_available: true
-  description: For a customer who asks how to play or which games there are. Lists a few of the more than 500 games and says they can play any of them.
+  description: For a customer who has the app or is registered and asks which games there are or how to play a game. Not for a new customer who asks how to start or how it works (that is the opening answer or the offer of the link). Lists a few of the more than 500 games and says they can play any of them.
   variants:
     si:
       text: "Carrom, දාම්, ඕමී, Aviator, Chicken Rush වගේ Games තියෙනවා 500කට වඩා.. ඔයාට එතනින් ඕ​න ගේම් එකක් ගහන්න පුලුවන් "

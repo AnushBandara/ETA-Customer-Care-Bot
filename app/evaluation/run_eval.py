@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.db.models.conversations import Conversation, Event
-from app.db.models.decisions import Decision
+from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.eval import EvalCase, EvalResult, EvalRun
 from app.db.models.messages import Message
 from app.db.session import SessionLocal, get_engine, transaction
@@ -87,11 +87,12 @@ def stage(session, case: EvalCase, page_id: str,
         media = earlier.get("media") or None
         kind = ("attachment" if media else "text") if customer else "echo_staff"
         at = now - timedelta(seconds=count - i)
-        session.add(Event(
+        earlier_event = Event(
             page_id=page_id, source_key=str(uuid.uuid4()), conversation_id=conv.id, kind=kind,
             direction="in" if customer else "out", meta_ts=at,
             text=earlier["text"] or None, attachment_types=media if customer else None,
-        ))  # fmt: skip
+        )  # fmt: skip
+        session.add(earlier_event)
         key = None if customer else page_key(earlier["text"], page_keys or {})
         message_id = (
             session.scalar(select(Message.id).where(Message.page_id == page_id, Message.key == key))
@@ -99,6 +100,19 @@ def stage(session, case: EvalCase, page_id: str,
             else None
         )
         if message_id is not None:
+            # A Page reply that is one of the messages counts as the bot's send, so the model
+            # sees it as a bot turn, as it would live (S21: it repeated the opening answer).
+            session.flush()
+            decision = Decision(
+                conversation_id=conv.id, trigger_event_id=earlier_event.id, revision=1,
+                path="rule", status="sent", message_id=message_id,
+            )  # fmt: skip
+            session.add(decision)
+            session.flush()
+            session.add(OutboundMessage(
+                decision_id=decision.id, conversation_id=conv.id, message_id=message_id,
+                status="sent", accepted_at=at,
+            ))  # fmt: skip
             conv.last_bot_message_id, conv.last_bot_sent_at = message_id, at
     event = Event(
         page_id=page_id, source_key=str(uuid.uuid4()), conversation_id=conv.id,
@@ -120,13 +134,17 @@ def evaluate(case: EvalCase, route: str, page_id: str,
             event = stage(session, case, page_id, page_keys)
             started = time.monotonic()
             outcome = decide(session, event.id, evaluation=route)
-            cost = suitability = failure = None
+            cost = suitability = probability = failure = None
             if isinstance(outcome, ModelCall):
                 result = model_client.select(
                     outcome.content, outcome.keys, "eval", outcome.request_id,
                     outcome.max_tokens, outcome.languages,
                 )  # fmt: skip
-                cost, suitability = result.cost_micro, result.suitability
+                cost, suitability, probability = (
+                    result.cost_micro,
+                    result.suitability,
+                    result.probability,
+                )
                 act(session, outcome.decision_id, result, evaluation=True)
                 failure = None if result.status == "ok" else f"model_{result.status}"
             latency_ms = round((time.monotonic() - started) * 1000)
@@ -140,7 +158,7 @@ def evaluate(case: EvalCase, route: str, page_id: str,
                 "path": decision.path, "language": decision.language, "choice": key or HANDOFF,
                 # A failed model call is not the model's choice: the report counts it apart.
                 "reason": failure or decision.handoff_reason, "suitability": suitability,
-                "latency_ms": latency_ms, "cost_micro": cost,
+                "probability": probability, "latency_ms": latency_ms, "cost_micro": cost,
             }  # fmt: skip
         finally:
             session.rollback()
@@ -177,8 +195,8 @@ def run(route: str, split: str | None = None, limit: int | None = None,
                 values = evaluate(case, route, page_id, keys)
             except Exception as exc:  # one broken case is recorded, the run goes on
                 values = {"path": None, "language": None, "choice": HANDOFF, "suitability": None,
-                          "reason": f"eval_error:{type(exc).__name__}", "latency_ms": None,
-                          "cost_micro": None}  # fmt: skip
+                          "probability": None, "reason": f"eval_error:{type(exc).__name__}",
+                          "latency_ms": None, "cost_micro": None}  # fmt: skip
             with transaction() as session:
                 session.add(EvalResult(run_id=run_id, case_id=case.id, **values))
             if values["reason"] == f"model_{STOPS_RUN}":

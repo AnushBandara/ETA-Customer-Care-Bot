@@ -71,6 +71,7 @@ class ModelOutcome(BaseModel):
     language: str | None = None  # one of the Page's languages, or unknown
     choice: str | None = None  # message key or HANDOFF
     suitability: Literal["high", "medium", "low"] | None = None
+    probability: float | None = None  # decision model only: the chosen option's (S21 tuning)
     tokens_in: int | None = None
     tokens_out: int | None = None
     cost_micro: int | None = None  # when the Gateway reports cost
@@ -128,8 +129,9 @@ def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.
 
 
 # A decision model answers with the probability of each option; the chosen one's maps to
-# the suitability the acceptance rule reads. ponytail: fixed cut-offs, tune them in S21.
-SUITABILITY_CUTOFFS = (("high", 0.75), ("medium", 0.5))
+# the suitability the acceptance rule reads. "high" at 0.90: tuned in S21 on the tune split
+# (user, 2026-11-21; Docs/model-evaluation.md).
+SUITABILITY_CUTOFFS = (("high", 0.9), ("medium", 0.5))
 UNKNOWN_CHOICE = {"value": UNKNOWN, "description": "None of these, or too short to tell"}
 
 
@@ -236,7 +238,12 @@ def parse_decision(
     lang = language.get("choice") if language.get("type") == "choice" else None
     lang = lang if lang in allowed else UNKNOWN
     return ModelOutcome(
-        status="ok", choice=choice, suitability=suitability, language=lang, **measured
+        status="ok",
+        choice=choice,
+        suitability=suitability,
+        probability=probability,
+        language=lang,
+        **measured,
     )
 
 

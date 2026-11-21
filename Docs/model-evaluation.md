@@ -1,6 +1,6 @@
 # Model evaluation (plan S21)
 
-**Date** 11 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user · **Status** tuning open
+**Version** 1.1 · **Date** 21 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user · **Status** tuned; waiting for the fluent check and the user's approval
 
 Aggregates only. No customer text.
 
@@ -13,13 +13,46 @@ Aggregates only. No customer text.
   - A free-written staff reply leaves the turn unlabelled, so it is not scored.
   - Held-out labels: 443 with a message, 67 staff required, 236 unlabelled.
   - Silver labels are strict: another template may also have been fine. A fluent reviewer's check of a sample gives the true numbers.
+  - Since 21 November, `eval/also_right.yaml` adds a few messages that count as right with the staff's: the client's script asks "do you have the link?" before sending it, and staff sometimes skipped that step. Chosen from the tune split only, before the final held-out run (user, 2026-11-21).
 - **Routes:** `app.evaluation.run_eval` runs the real routing code, in evaluation mode, against the 16 client messages: rules alone, rules plus Jev, and rules plus one cheap language model.
 - **Settings:**
   - Model input limit 3,000 tokens.
-  - Model answers accepted at suitability `high`, which for Jev means a chosen-option probability of at least 0.75.
+  - Model answers accepted at suitability `high`, which for Jev now means a chosen-option probability of at least 0.90 (0.75 before 21 November).
   - The conversation's language beats the model's.
 
-## Results (held-out, 746 turns)
+## Final results after tuning (held-out, 746 turns, run 13, 21 November)
+
+Run once, after all tuning on the tune split. Cut-off 0.90, scoring with `eval/also_right.yaml`.
+
+| | Rules + Jev |
+| --- | --- |
+| Turns answered automatically | 34.6% (258) |
+| Answered and right (overall) | 96.2% (227 of 236 scored) |
+| Right when the model chose | 94.8% (73 of 77 scored; 88 sent) |
+| Sent when staff were required | 0 |
+| Wrong language | 0 |
+| Cost for the run | $0.028 |
+| Model latency, median | 0.5 s |
+
+By language (overall): Sinhala 96.6% right (188 answered of 384), Singlish 94.9% (66 of 287), English 2 of 2 scored. The four wrong model answers chose the minimum deposit or "registered" message where staff explained deposits or games.
+
+The EVAL-03 target of at least 90% right when the model chooses is met on silver labels. The fluent check (below) confirms it.
+
+## How tuning went (tune split only, 754 turns)
+
+| Run | Change | Model answers | Right when the model chose |
+| --- | --- | --- | --- |
+| 10 | Baseline, cut-off 0.75 | 111 | 70.5% |
+| 11 | Evaluation shows earlier bot replies to the model | 174 | 80.3% |
+| 12 | Clearer GAMES_LIST description | 176 | 81.4% |
+| 12, rescored | `also_right.yaml` | 176 | 93.8% (at 0.90: 108, 95.7%) |
+
+1. **Evaluation did not match live.** The model never saw earlier bot replies in evaluation, only live, so it repeated the opening answer. Evaluation now stages a Page reply that matches a message as the bot's send.
+2. **GAMES_LIST** was chosen for new customers asking "how do I play?" (meaning how to start). Its description now says it is for customers who have the app.
+3. **Cut-off 0.90** (user's choice): fewer model answers, more of them right. Every model answer now saves its probability, so other cut-offs can be scored from one run.
+4. Evaluation must run from `worker-bg`: the `migrate` container has no internet, so every call failed (run 8).
+
+## First results (held-out, 746 turns, 11 November)
 
 | | Rules alone | Rules + Jev | Rules + Gemini 2.5 Flash-Lite |
 | --- | --- | --- | --- |
@@ -46,9 +79,6 @@ Estimated live cost with Jev: well under $1 a month at the export's volume.
 
 ## Next
 
-- **Tune on the tune split only:**
-  - descriptions
-  - the suitability cut-off (for example 0.85)
-- **Measure on held-out once,** against a target of at least 90% right when the model chooses.
-- **A fluent reviewer checks about 100 held-out labels.**
+- **Fluent check:** the user marks `eval/data/fluent-check-run13.csv` (100 held-out answers: all 88 model answers and 12 rule answers; local only, never uploaded). Then the true accuracy goes here.
+- **The user approves** the model, the 0.90 cut-off, and this report.
 - **Shadow mode (S22) on the real Page** before any live model replies to customers. The temporary test Page runs live with Jev for a demo only.

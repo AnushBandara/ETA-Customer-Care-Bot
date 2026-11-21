@@ -1,0 +1,8 @@
+# Evaluation only (plan S21): when the staff sent the first message, these messages count as
+# right too. Silver labels hold only what the staff sent, but the staff sometimes skipped a
+# step of the client's script that the bot follows. Chosen from the tune split only, before
+# the held-out run (user, 2026-11-21). No customer data.
+SEND_LINK: [OFFER_LINK]  # "tell me on Messenger": the script asks first whether they have the link
+OPENER_ANSWER: [OFFER_LINK]  # the opening answer was already sent: the script's next step
+BONUS: [DEPOSIT_HOW]  # "how do I deposit": the staff often answered with the bonus code
+BANK_DETAILS: [DEPOSIT_HOW]  # both explain how to deposit

@@ -10,7 +10,7 @@ Script shortcuts:
   generic error
 
 On /v1/decisions the same shortcuts apply: `suitability` sets the chosen option's
-probability (high 0.9, medium 0.6, low 0.3), `probability` sets it exactly, and `cost` is
+probability (high 0.95, medium 0.6, low 0.3), `probability` sets it exactly, and `cost` is
 reported as a string at provider_metadata.gateway.cost.
 
 Request bodies are recorded, so tests can assert no customer names were sent.
@@ -107,5 +107,5 @@ def create_app() -> FastAPI:
     return app
 
 
-PROBABILITY = {"high": 0.9, "medium": 0.6, "low": 0.3}
+PROBABILITY = {"high": 0.95, "medium": 0.6, "low": 0.3}
 app = create_app()

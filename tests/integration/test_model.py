@@ -597,6 +597,7 @@ def test_shadow_hands_off_and_records_what_the_model_would_do(catalog, fake_gate
     first = results[0]
     assert (first.language, first.cost_micro, first.case_id) == ("si-Latn", 300, None)
     assert first.latency_ms >= 0
+    assert first.probability is None  # a chat model gives no probability
     assert first.run_id == results[1].run_id
     run = sql("SELECT * FROM eval.runs WHERE id = :r", r=first.run_id).one()
     assert (run.route, run.model, run.price_version, run.note) == (

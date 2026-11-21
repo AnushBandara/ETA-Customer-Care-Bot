@@ -300,13 +300,15 @@ def test_decision_body(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("p", "suitability"), [(0.9, "high"), (0.75, "high"), (0.6, "medium"), (0.49, "low")]
+    ("p", "suitability"),
+    [(0.95, "high"), (0.9, "high"), (0.89, "medium"), (0.6, "medium"), (0.49, "low")],
 )
 def test_parse_decision(p, suitability):
     got = model_client.parse_decision(decision(p=p), KEYS)
     assert (got.status, got.choice, got.language, got.suitability) == (
         "ok", "SEND_LINK", "si", suitability)  # fmt: skip
     assert (got.tokens_in, got.tokens_out, got.cost_micro) == (484, 93, 21)
+    assert got.probability == p  # kept, so evaluation can tune the cut-off
 
 
 def test_parse_decision_handoff_and_odd_language():
