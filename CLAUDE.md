@@ -1,15 +1,15 @@
 # ETA Customer Care V1: Messenger Support Agent
 
-A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, Singlish, or English using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap stops all automated replies when reached.
+A bot for the Messenger inboxes of one or more Facebook Pages (each with its own messages, languages, and budget). It answers customers in Sinhala, Singlish, or English (admins can add languages) using **predefined messages that admins manage in a dashboard**, inserts the customer's first name where a message uses `{first_name}`, hands everything else **silently** to human staff, and sends **every automated reply to a review queue**. A monthly AI budget cap per Page stops that Page's automated replies when reached.
 
-**Stage:** S0 to S19, B2, and B3 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling, evaluation tooling, full stack, Meta feasibility, end to end on the test Page). B1 (the user's account setup) is partly done: the test Meta app and Page, Telegram, and the backup key; business verification, a domain, the host, and Vercel are still open. S21 is in progress: Jev (`typesafe-ai/jev-1.14.0`, Decisions API) is chosen and tuning is open (`Docs/model-evaluation.md`); the dev bot runs live with Jev on the temporary test Page for a demo. Next: finish S21, then **S20** (the real Page), which needs B1.4 business verification and App Review, a domain, the host, and a separate live key. Check the progress table in the implementation plan for the current stage.
+**Stage:** S0 to S19, B2, and B3 are done (bootstrap, schema, test fakes, job system, handoff core, webhook intake, predefined messages core, text and language tools, rules routing, sending, labels and review, budget and blockers, model selection, dashboard foundation, dashboard screens, logging and alerts, ops tooling, evaluation tooling, full stack, Meta feasibility, end to end on the test Page). B1 (the user's account setup) is partly done: the test Meta app and Page, Telegram, and the backup key; business verification, a domain, the host, and Vercel are still open. S21 is in progress: Jev (`typesafe-ai/jev-1.14.0`, Decisions API) is chosen and tuning is open (`Docs/model-evaluation.md`); the dev bot runs live with Jev on the temporary test Page for a demo. Next: finish S21, then **S24** (multiple Pages and added languages, design §26), then **S20** (the real Pages), which needs B1.4 business verification and App Review, a domain, the host, and a separate live key. Check the progress table in the implementation plan for the current stage.
 
 ## Read first
 
 | File | What it is |
 | --- | --- |
-| [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.4. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
-| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.28. Source of truth for *how*: stack, schema, flows, tests. |
+| [Docs/messenger-support-v1-requirements.md](Docs/messenger-support-v1-requirements.md) | Requirements, v2.5. Source of truth for *what* to build. Requirement IDs like MSG-02 and REV-01. |
+| [Docs/technical-design.md](Docs/technical-design.md) | Technical design, v1.29. Source of truth for *how*: stack, schema, flows, tests. |
 | [Docs/implementation-plan.md](Docs/implementation-plan.md) | Stage-by-stage build plan (S0–S23, B1–B3), progress table, stage gate, start prompt. **Follow it when building.** |
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [Docs/meta-feasibility.md](Docs/meta-feasibility.md) | B3 results: what the real Meta platform does on the test Page (token permissions, labels, echoes, deep link, open items). |
@@ -17,7 +17,7 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
 | [futurework.md](futurework.md) | Ideas and decisions deferred to later. |
 
-`Docs/*.v1.0-original.md` and `Docs/*.v1.1.md` are old versions kept as backups. Never edit them.
+`Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, and other `Docs/*.v<version>.md` files are old versions kept as backups. Never edit them.
 
 ## Settled decisions (do not reopen without the user)
 
@@ -27,7 +27,8 @@ A bot for one Facebook Page's Messenger inbox. It answers customers in Sinhala, 
 - Every sent automated reply goes to the review queue. A sample mode exists for later.
 - Admins add, edit, enable, and disable predefined messages. Changes are live at once, with automatic versions.
 - Name: `{first_name}` placeholder from the Meta profile. A no-name version is required. Never sent to the AI or logs.
-- Budget cap reached means **every** automated reply stops, including button and rule replies.
+- Budget cap reached means **every** automated reply on that Page stops, including button and rule replies. One cap per Page; all Pages share one live AI key (user, 2026-11-21).
+- Several Pages in one install, added by admins in the dashboard with encrypted tokens. Each Page has its own messages and languages (user, 2026-11-21).
 - Buttons and exact rules first. The AI only *chooses* a message ID or `HANDOFF` and never writes text. A rules-only pilot comes before any model goes live.
 - Product: the user asked to keep the documents product-neutral, with no gambling or compliance content. How-to answers about money (deposit, bank details, receipt, withdrawal, minimum, promo code, first-deposit bonus) are automated messages from the client's templates (user, 2026-11-11). Payment problems (money not received, receipt will not upload, failed withdrawal), refunds, disputes, complaints, and age questions go to staff.
 

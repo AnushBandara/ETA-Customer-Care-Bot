@@ -26,6 +26,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 
 | Item | When | Source | Added |
 | --- | --- | --- | --- |
+| **Remind the user:** a translation option that admins can switch on: detect the customer's language, translate the message to English, choose the message from the English text, then send the chosen message in the customer's language. It would sit alongside today's direct method (the AI reads the original text). | The user asked to be reminded of this. Raise it after S24, or when a language is added that the AI handles poorly. | User, multi-Page discussion; requirements §1 exclusions, LANG-04 | 2026-11-21 |
 | Replace the ad's pre-filled opener with ice-breaker buttons | If step 1 confirms the opener comes from an ad template. | Requirements §1 evidence, BTN-02 | 2026-11-09 |
 | Automatic Gateway spend reconciliation via API | If Vercel offers a usable usage API. V1 uses a manual weekly entry. | BUD-07, design §15.4 | 2026-11-09 |
 | Check the ad referral and whether the opener is an ad template message (B3 item 10) | In the rules-only pilot (S20), from the first real ad messages, or with a small test ad on the test Page. | B3 | 2026-11-11 |
@@ -52,4 +53,3 @@ From the V1 exclusions in requirements §1:
 - Payments
 - WhatsApp automation
 - A custom agent inbox for replying from the dashboard
-- Support for more than one Facebook Page

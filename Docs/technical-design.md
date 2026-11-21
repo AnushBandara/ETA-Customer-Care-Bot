@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.28 draft · **Date** 11 November 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.4](messenger-support-v1-requirements.md)  
+**Version** 1.29 draft · **Date** 21 November 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.5](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -10,7 +10,7 @@ Requirement IDs in brackets, such as [MSG-02], point to the requirements documen
 
 ## 1. Summary
 
-The system answers Facebook Messenger customers of one Page with predefined messages, in Sinhala, Singlish, or English. It hands everything else silently to human staff, and puts every automated reply into a review queue. It runs on one local machine (Windows or macOS) as a Docker Compose stack:
+The system answers Facebook Messenger customers of one or more Pages with predefined messages, in Sinhala, Singlish, or English, or in a language an admin adds. Each Page has its own messages, languages, and budget (§26). It hands everything else silently to human staff, and puts every automated reply into a review queue. It runs on one local machine (Windows or macOS) as a Docker Compose stack:
 
 - **FastAPI** for two apps: a public webhook and a private staff dashboard.
 - **Celery** workers and Celery beat for all background work.
@@ -347,7 +347,7 @@ CREATE TABLE conversations (
   psid               text NOT NULL,
   first_name         text,                    -- local only, never sent to the model
   first_name_at      timestamptz,
-  language           text CHECK (language IN ('si','si-Latn','en')),
+  language           text,                    -- a languages.code (§26.1); was a CHECK on si, si-Latn, en
   language_reason    text,
   ownership          text NOT NULL DEFAULT 'bot' CHECK (ownership IN ('bot','human')),
   bot_resume_after   timestamptz,             -- only turns after this can get replies
@@ -731,7 +731,7 @@ Evaluation data lives in a separate PostgreSQL schema, `eval`, that the live cod
 2. Reads the raw body bytes.
 3. Verifies `X-Hub-Signature-256`, which is `sha256=` followed by the hex of HMAC-SHA256(app secret, raw body). It compares with `hmac.compare_digest`. On a mismatch it returns 401 and saves nothing [MSG-01].
 4. Parses JSON with Pydantic. It requires `object == "page"`.
-5. For each `entry`, ignores entries whose `id` is not `META_PAGE_ID`. Each `messaging[]` item becomes one `NormalizedEvent`.
+5. For each `entry`, ignores entries whose `id` is not a connected Page (§26.3). Each `messaging[]` item becomes one `NormalizedEvent`.
 6. Calls `ingest_batch(events)` in a thread. Each event commits in its own transaction, so one bad event cannot block the others [MSG-02].
 7. If every event committed or was intentionally ignored, returns 200. If the database is unreachable or out of connections, or a conversation stayed locked for 5 s, returns 503 so Meta retries. An event that fails for any other reason would fail on every retry, so it is logged (error type only) and skipped.
 8. After the commits, publishes Celery tasks for the new jobs. A Redis failure here is logged and ignored, because the sweeper picks up the jobs within about ten seconds (§8.4).
@@ -1579,7 +1579,8 @@ The dashboard shows the same alerts as a banner, with the same titles.
 | `DATABASE_URL` | `postgresql+psycopg://eta:<pw>@postgres:5432/eta` |
 | `REDIS_URL` | `redis://:<pw>@redis:6379/0` |
 | `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN` | Webhook verification |
-| `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` | Page and Send API |
+| `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` | Read once by `app.tools.pages import-env` to create the first Page row (§26.8). Pages and tokens then live in the `pages` table |
+| `PAGE_TOKEN_KEY` | Fernet key that encrypts Page tokens in the database (secret file; §26.2) |
 | `GRAPH_API_VERSION` | Pinned in B3: `v27.0` |
 | `IGNORED_ECHO_APP_IDS` | Comma-separated, usually empty |
 | `AI_GATEWAY_BASE_URL` | `https://ai-gateway.vercel.sh/v1` |
@@ -1764,6 +1765,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Dashboard look (v1.26) | New look for every screen without changing a route, a form field, or a role: light and dark themes, a header with the current tab, live counts and an automation light (`GET /live`, §16.2), the conversation as a chat, colour-coded waiting times in the queue, buttons that tell safe from risky actions, a quick-jump bar and a scrollable terms list in Settings, and phone layouts. The live poll does not extend the session (`require(slide=False)`; tests check it). Static files are versioned by content and cached for a year. Tests cover the poll, the marked tab, the cache headers, and that every asset and icon a template names exists. |
 | Messages as CSV (v1.27, requirements v2.4) | Export and import of messages as one CSV file (§11.4): one row per message, a pipe-separated cell for buttons and one for triggers, the same checks as the editor, all-or-nothing with row numbers in the errors, only the columns present change, status never changes, and a check page that saves nothing before the admin confirms. The export is UTF-8 with a BOM; the import also reads UTF-16 and `;` or tab files. Formula-looking cells are guarded and restored. `import_messages` gained an optional `outcomes` argument, and renames a message that has no version through the new `versions.rename` (a change of name alone). `versions.lock_catalog` is now public: the CSV import takes the catalog lock before it reads the values that columns not in the file keep, so it cannot overwrite another admin's save. The minutes of a trigger have an upper limit of 100,000 in the shared checks (the editor crashed on a huge number). A `[hidden]` style rule keeps the check page's carried text hidden. |
 | Alert messages (v1.28) | Telegram alerts rewritten in plain words (§17.5): a title, what it means, what to do, when it started, reminders that say so, and a `✅ Fixed` message with the duration. The rule summaries are plain sentences too (the scheduler is called "scheduler", blockers are explained in words). Two new settings, `webhook_silent_minutes` and `alert_repeat_minutes`, in a new **Alert timing** card on the Settings page. The dashboard banner shows titles, not keys. |
+| Multiple Pages (v1.29, requirements v2.5) | One install serves several Pages, each with its own messages, languages, labels, menu, budget, and pause; admins add Pages in the dashboard, with tokens encrypted by `PAGE_TOKEN_KEY` (new dependency `cryptography`). One shared live Gateway key; per-Page admission on local ledgers; drift and Gateway rejections pause all Pages. Admins can add languages; local detection for added languages works by alphabet only; the model is switched on per Page and language. See §26. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
@@ -1779,3 +1781,113 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Text retention period | Keep until the owner decides. The purge job is ready. |
 | Reviewer staffing and the switch to sample review | All replies reviewed. |
 | Coverage of Sinhala and Singlish lexicons | Built from the export, then reviewed by a fluent speaker before step 3. |
+
+---
+
+## 26. Multiple Pages and languages (v1.29)
+
+One installation serves several Pages of the same business [§3.1 of the requirements, PAGE-01 to PAGE-04]. Each Page has its own messages, triggers, buttons, languages, labels, Messenger profile, budget, and pause. Staff, queues, review, alerts, link domains, sensitive terms, the language list, and model thresholds are shared. Everything already keyed by `page_id` (conversations, events, deduplication) stays as it is.
+
+### 26.1 Schema
+
+```sql
+CREATE TABLE languages (
+  code       text PRIMARY KEY,           -- si, si-Latn, en (built in), ta, hi, ...
+  name       text NOT NULL,              -- shown to staff
+  menu_label text NOT NULL,              -- persistent menu item, e.g. සිංහල
+  script     text,                       -- Unicode script for local detection (e.g. Taml); null = none
+  builtin    boolean NOT NULL DEFAULT false,
+  created_by bigint REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE pages (
+  id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  meta_page_id     text NOT NULL UNIQUE,
+  name             text NOT NULL,
+  status           text NOT NULL DEFAULT 'paused' CHECK (status IN ('active','paused','removed')),
+  token_encrypted  bytea,                -- Fernet; null once removed
+  token_checked_at timestamptz,
+  languages        text[] NOT NULL DEFAULT '{si,si-Latn,en}',  -- languages.code
+  model_languages  text[] NOT NULL DEFAULT '{}',  -- subset of languages where the model may pick
+  menu_labels      jsonb,                -- Talk to a person label; language items come from languages
+  ice_breakers     jsonb NOT NULL DEFAULT '[]',
+  start_message_key text,
+  created_by       bigint REFERENCES users(id),
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Changes to existing tables (one migration):
+
+| Table | Change |
+| --- | --- |
+| `conversations`, `events` | `page_id` gets a foreign key to `pages(meta_page_id)`. `conversations.language` gets a foreign key to `languages(code)` instead of the CHECK. |
+| `messages` | `page_id bigint NOT NULL REFERENCES pages(id)`. `key` is unique per Page: `UNIQUE (page_id, key)`. |
+| `message_triggers`, `button_payloads` | Add `page_id`. Lookup and uniqueness include it. `button_payloads` key becomes `(page_id, payload)`. |
+| `label_definitions` | Stays the list of label keys. The Graph ID moves to `page_labels (page_id, label_key, graph_label_id, PRIMARY KEY (page_id, label_key))`. |
+| `budget_periods` | Add `page_id`. Unique `(page_id, period_start)`. `gateway_micro` and `gateway_checked_at` move to `reconciliations`, which keeps the key total per month (`period_start`, no Page). |
+| `automation_blockers` | Add `page_id` (null = every Page). Unique active blocker per `(kind, coalesce(page_id, 0))`. |
+| `settings` | `menu_labels`, `ice_breakers`, and `start_message_key` move to `pages`. The rest stay global. |
+| `eval.cases`, `eval.results` | Add `page` (text, the Meta Page ID) so reports split by Page and language. |
+
+`allowed_link_domains` and `sensitive_terms` stay global. A Page's language must exist in `languages`. Two languages on one Page cannot share a `script` (the editor refuses), because local detection could not tell them apart.
+
+### 26.2 Page tokens
+
+- Stored with Fernet (`cryptography`, a new dependency) using `PAGE_TOKEN_KEY` from a secret file. The key is never in the database, a backup, or git. A restore needs the key too: the runbook keeps it with the `age` private key.
+- `app/meta/tokens.py` has `encrypt(token)` and `decrypt(page)`. Only the Graph client calls `decrypt`. The dashboard never shows a saved token, only "saved" and `token_checked_at`.
+- `graph_for(page)` replaces the single client of §12 and §13: it builds the Graph client from that Page's token. Sends, labels, profile lookups, and the Messenger profile push all go through it.
+
+### 26.3 Connecting a Page
+
+`POST /pages` (admin) with name and token:
+
+1. `GET /me?fields=id,name` with the token. The `id` must be a Page ID not already active. Otherwise the form shows the error and saves nothing.
+2. `POST /{page-id}/subscribed_apps` with `messages,messaging_postbacks,messaging_referrals,message_echoes` (§7.2).
+3. Insert the Page with `status = 'paused'`, the built-in languages, no model languages, and a `NO_CAP` blocker for that Page. Audit `page.add`.
+4. Queue jobs that resolve or create its labels (§13.3) and push its Messenger profile (§13.4).
+
+The webhook keeps the set of connected Pages (`active` or `paused`) in memory and reloads it every 30 s. Events for a paused Page are saved and go to staff like any paused turn. Events for an unknown or removed Page are acknowledged and ignored [MSG-01]. **Remove** sets `status = 'removed'`, clears the token, unsubscribes the app (best effort), and keeps all history.
+
+### 26.4 Routing per Page
+
+- The decide handler loads the conversation's Page once. Triggers, button payloads, start message, and model candidates are filtered by `page_id`. A payload or key from another Page is unknown and hands off.
+- Pause check: an active blocker with `page_id` null or equal to the Page blocks the turn (§15.6).
+- Model call only when the Page's `model_languages` is not empty and the rule language is null or in `model_languages`. Otherwise the turn hands off with `NO_MATCH` and no model call. A model answer in a language outside `model_languages` hands off with `LANGUAGE_UNCLEAR`.
+- The model's language choices (§10.1) are the Page's languages plus `unknown`. The system prompt names them from `languages`. For a Page with exactly the three built-in languages, the prompt text stays identical, so the S21 results stay valid.
+
+### 26.5 Language detection for added languages
+
+The built-in detector (§9.4) stays for `si`, `si-Latn`, and `en`. For an added language with a `script`, detection counts letters of that script among all letters: at least 30% returns that language with high confidence, the same rule as Sinhala. An added language without a `script` (written in Latin letters) is never detected locally. It comes from the menu tap, the model (where switched on), or the conversation's remembered language. Exact triggers can be written in any language. The persistent menu has one `MENU:LANG:<code>` item per Page language.
+
+### 26.6 Budget per Page
+
+- Admission (§15.2) locks the Page's `budget_periods` row. The basis is the Page's own `settled_micro`. Two Pages never wait on each other's lock.
+- Reaching a cap opens a `BUDGET` blocker for that Page only. A Gateway budget or credit rejection opens a `BUDGET` blocker with `page_id` null, since the key is shared [BUD-08].
+- Reconciliation records the key's month total once. `LEDGER_DRIFT` (Page null) opens when it differs from the sum of all Pages' settled amounts by more than `max(0.50 USD, 10%)`.
+- Rollover creates next month's row for every non-removed Page, with the same cap.
+- The Gateway budget on the live key is set to at least the sum of the caps. The Spend screen warns when the caps add up to more than the key budget an admin recorded.
+
+### 26.7 Dashboard
+
+| Page | Routes | Roles |
+| --- | --- | --- |
+| Pages | `GET /pages`, `POST /pages`, `GET /pages/{id}`, `POST /pages/{id}` (name, languages, model languages, menu, ice breakers, start message), `POST /pages/{id}/token`, `.../pause`, `.../resume`, `.../remove`, `.../push-profile`, `.../sync-labels` | view all, change admin |
+| Languages | `GET /languages`, `POST /languages`, `POST /languages/{code}` (name, menu label, script; built-in codes cannot be removed) | view all, change admin |
+
+- A Page switcher in the header sets `?page=<id>` (or all). Overview, queue, conversations, review, and spend filter by it, and their lists show a Page column.
+- Messages: the list and the editor work on one Page. The variant tabs are that Page's languages. `POST /messages/{id}/copy` with a target Page creates a disabled copy there, keeping the key if it is free there. CSV export and import take a Page.
+- Spend: one block per Page (cap, recorded, pending, available, pause) and one for the shared key (latest Gateway total, sum of caps).
+- Turning on the model for a language shows when that Page and language last passed an evaluation run, or "never tested".
+- Alerts may name a Page. A Page name is not customer data.
+
+### 26.8 Moving the current install
+
+`python -m app.tools.pages import-env` creates the first Page from `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN`, with status `active`, and the migration assigns every existing message, trigger, payload, label ID, budget period, blocker, and Page setting to it. After that, the two variables are no longer read. The dev demo (`app.tools.demo`) and evaluation runner use that Page.
+
+### 26.9 Tests
+
+- Unit: token encrypt and decrypt, Page validation, per-Page filtering of triggers and candidates, prompt language list, script detection, blocker scope.
+- Integration: two Pages in the test database; admission locks per Page; a Gateway rejection blocks both; label sync and sends use each Page's token against the fake Graph (which accepts several Page IDs).
+- Acceptance: T18 and T19 of the requirements.
