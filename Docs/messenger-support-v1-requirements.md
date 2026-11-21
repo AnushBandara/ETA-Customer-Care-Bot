@@ -1,19 +1,19 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.4 draft · **Date** 11 November 2026  
+**Version** 2.5 draft · **Date** 21 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
 ## 1. Purpose and scope
 
-Reduce repetitive support work for one Facebook Page. Answer customers in Sinhala, Singlish, or English using predefined messages that admins manage in the dashboard, with the customer's first name where the message calls for it. Pass everything else silently to the human team in Meta Business Suite. Send every automated reply to a human review queue after it goes out. Give the owner a local dashboard with an enforceable AI budget.
+Reduce repetitive support work for the business's Facebook Pages. One installation serves one or more Pages, each with its own predefined messages, languages, and AI budget (§3.1). Answer customers in Sinhala, Singlish, or English, or in another language an admin adds (LANG-04), using predefined messages that admins manage in the dashboard, with the customer's first name where the message calls for it. Pass everything else silently to the human team in Meta Business Suite. Send every automated reply to a human review queue after it goes out. Give the owner a local dashboard with an enforceable AI budget.
 
 Guide customers with buttons and exact rules first. Use a model only to choose a predefined message for free text that rules cannot decide. The model never writes customer-facing text.
 
 **V1 includes** Messenger text and button actions, predefined messages with a `{first_name}` placeholder, dashboard management of those messages (add, edit, enable, disable), language switching, ad referral tracking where available, predefined Meta contact labels, silent human handoff, review of every sent automated reply, cost tracking, and offline model evaluations. Everything runs locally on one machine with Docker Compose: FastAPI, Celery workers, Celery beat, Redis, and PostgreSQL. Outbound connections go only to the Meta Graph API, the AI API (Vercel AI Gateway), and the Telegram Bot API for operator alerts that contain no customer data.
 
-**V1 exclusions** Generated customer-facing text, messages telling the customer they were handed off, OCR, image classification, voice transcription, attachment downloads, outbound campaigns, proactive reminders, payments, automated eligibility or financial decisions, WhatsApp automation, a custom agent inbox for sending messages, and multi-Page support.
+**V1 exclusions** Generated customer-facing text, messages telling the customer they were handed off, OCR, image classification, voice transcription, attachment downloads, outbound campaigns, proactive reminders, payments, automated eligibility or financial decisions, WhatsApp automation, a custom agent inbox for sending messages, and translating customer text before choosing a message (see `futurework.md`).
 
 ### Evidence from the supplied material
 
@@ -25,7 +25,7 @@ The Page addresses customers by name in 5,470 of its 14,341 text messages, acros
 
 | Item | V1 decision |
 | --- | --- |
-| Production scope | One Facebook Page, one local installation. |
+| Production scope | One local installation serving one or more Facebook Pages of the same business. Admins add Pages in the dashboard (§3.1). |
 | Runtime | FastAPI with a server-rendered dashboard, Celery workers and Celery beat, Redis as the broker, PostgreSQL as the database. All run locally in Docker Compose. |
 | External services | Meta Graph API, the AI API, and Telegram for operator alerts. The inbound webhook reaches the machine through Cloudflare Tunnel. |
 | Predefined messages | Admins add, edit, enable, and disable them in the dashboard. Changes apply immediately. Every save creates a version. |
@@ -33,8 +33,8 @@ The Page addresses customers by name in 5,470 of its 14,341 text messages, acros
 | Reply selection | Buttons and exact rules first. The model handles only free text that rules cannot decide, and goes live after a rules-only pilot (§12). |
 | Handoff | Silent. The bot stops and the conversation appears in the staff queue with a Meta label. The customer receives no automated message about it. |
 | Reply review | Every automated reply Meta accepts goes to the review queue. Review never delays sending. |
-| Live budget | Calendar month in UTC, measured in USD of AI Gateway model usage before credits and taxes. Production starts paused until an owner sets a cap. |
-| Reaching the cap | Pause every automated reply, including button and rule replies. Keep intake, staff work, review, and label sync active. |
+| Live budget | One cap per Page. Calendar month in UTC, measured in USD of AI Gateway model usage before credits and taxes. A new Page starts paused until an admin sets its cap. All Pages share one live Gateway key (BUD-08). |
+| Reaching the cap | Pause every automated reply on that Page, including button and rule replies. Other Pages keep running. Keep intake, staff work, review, and label sync active. |
 | Images and voice notes | Silent handoff, including when sent with text. Staff send the first response. |
 | Customer reply channel | Messenger. Staff reply in Meta Business Suite. |
 | Model | Test a pinned Jev version through Vercel AI Gateway. Enable it live only after evaluation and privacy approval. |
@@ -68,7 +68,7 @@ Use individual staff accounts. Record the actor and timestamp for budget changes
 
 ## 3. Messenger integration
 
-**MSG-01 · Receive and verify.** Expose one HTTPS webhook path. Support Meta's verification challenge. On POST, verify `X-Hub-Signature-256` against the original request bytes with the app secret and use a constant-time comparison. Enforce body size limits. Accept events only for the configured Page and validate fields before use. Keep test and production credentials separate.
+**MSG-01 · Receive and verify.** Expose one HTTPS webhook path. Support Meta's verification challenge. On POST, verify `X-Hub-Signature-256` against the original request bytes with the app secret and use a constant-time comparison. Enforce body size limits. Accept events only for connected Pages (PAGE-01) and validate fields before use. Keep test and production credentials separate.
 
 **MSG-02 · Save before acknowledging.** In one PostgreSQL transaction, persist the normalized event, update the conversation revision for actionable inbound events, and insert the pending job row. Return success only after that commit. Then enqueue a Celery task carrying the job ID (QUE-01). Return a retryable failure when the database is unavailable. A Redis failure after commit must not fail the webhook, because the sweeper recovers the job. Acknowledge valid events the app intentionally ignores. Use Meta's inbound message ID plus Page ID to deduplicate messages, and stable event identities or canonical fingerprints where a message ID is absent. Treat a webhook body as a batch of independently handled events. A retry of a partly accepted batch must be safe.
 
@@ -84,13 +84,23 @@ Use individual staff accounts. Record the actor and timestamp for budget changes
 
 [Meta Messenger API collection](https://www.postman.com/meta/messenger-platform-api/documentation/iyp204x/messenger-platform-api?entity=folder-22794852-9fcfb7b7-1d80-422d-b5c8-eb2b1003d4fc) · [Meta Business Suite Conversation Routing](https://z-p4-lookaside.fbsbx.com/business/help/415420934987251)
 
+### 3.1 Multiple Pages
+
+**PAGE-01 · Connect a Page.** An administrator adds a Page in the dashboard with its name and Page access token. The system checks that the token belongs to that Page and has the needed permissions, subscribes the app to the Page's webhook fields, sets up the Page's labels (LBL-01), and pushes its Messenger profile (BTN-02). A new Page starts paused with a cap of zero. The token is stored encrypted, is never shown again, and can be replaced. Adding, changing, pausing, and removing a Page is audited. All Pages use the same Meta app, which needs App Review once, not once per Page.
+
+**PAGE-02 · Each Page stands alone.** Each Page has its own predefined messages, buttons, triggers, languages, labels, Messenger menu, ice breakers, start message, budget cap, and pause. A customer only ever receives messages of the Page they wrote to. Customers are identified by Page and PSID (MSG-03), so the same person on two Pages is two conversations.
+
+**PAGE-03 · Shared across Pages.** Staff accounts and roles, the review queue, the human queue, the link allowlist, sensitive terms, alerts, the language list (LANG-04), and model thresholds are shared. Every list in the dashboard shows the Page and can be filtered by it. A pause can apply to one Page or to all Pages.
+
+**PAGE-04 · Remove a Page.** Removing a Page stops intake and automated replies for it and deletes its token. Its conversations, messages, reviews, and spend history stay for reporting.
+
 ## 4. Routing and predefined messages
 
 ### 4.1 Decision order
 
 1. Ignore non-customer events for reply purposes. Save valid customer content or the minimum attachment metadata.
 2. Honor existing human ownership. Route images, audio, voice notes, videos, stickers, files, shared content, and unknown attachment types to a human. Treat an attachment plus caption as an attachment case. Skip inference and reply dispatch for these events. A later text fragment cannot bypass an unprocessed attachment in the same conversation. If an attachment arrives while a text reply is being prepared, invalidate the unsent decision and open or update the handoff.
-3. If automation is globally paused, budget-blocked, or the reply deadline has passed, route the message to staff. Skip inference and every automated send.
+3. If automation is paused for all Pages or for this Page, the Page is budget-blocked, or the reply deadline has passed, route the message to staff. Skip inference and every automated send.
 4. Route explicit requests for a person, payment problems (money not received, a receipt that will not upload, a failed withdrawal), refunds, disputes, complaints, suspected fraud, account security, age or eligibility questions, and other configured sensitive topics to staff. Put button payloads (§4.5) and exact trigger rules ahead of inference.
 5. Determine language and eligible predefined messages. Call the model once if rules cannot safely decide. Hand off when the result is uncertain, invalid, or empty.
 6. Revalidate, render the message for the chosen language and name (§4.4), and send it, or record a handoff reason. A new inbound message or a staff takeover invalidates a pending decision based on older context. When multiple messages arrive together, use the latest actionable turn and its context and avoid sending stale replies to each earlier fragment.
@@ -99,11 +109,13 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 ### 4.2 Language behavior
 
-**LANG-01 · Identify the current turn.** Use `si` for Sinhala script, `si-Latn` for Singlish, `en` for English, and `unknown` for a turn without sufficient evidence. Sinhala script is a strong signal when it carries the meaning of the message. English product names in Sinhala or Singlish sentences do not make those sentences English. For meaningful mixed messages, use the dominant language of the request when clear. An explicit request to switch languages takes precedence.
+**LANG-01 · Identify the current turn.** The built-in languages are `si` for Sinhala script, `si-Latn` for Singlish, and `en` for English. Languages added by an admin (LANG-04) use their own codes. Use `unknown` for a turn without sufficient evidence. Only the languages the Page uses count. Sinhala script is a strong signal when it carries the meaning of the message. English product names in Sinhala or Singlish sentences do not make those sentences English. For meaningful mixed messages, use the dominant language of the request when clear. An explicit request to switch languages takes precedence.
 
 **LANG-02 · Use recent context.** Remember the last clear customer language and the last successfully sent question or message ID. Reuse that language for “ok,” emoji-only text, or a similarly ambiguous turn. Reusing the language alone gives no authorization to send a reply. A meaningful question in a different language updates the remembered language immediately. If there is no reliable language and a reply depends on it, hand off. Store the detected language and the reason a different reply language was used. Guided buttons (§4.5) remove most of this ambiguity, because the customer taps an option instead of typing “hari.”
 
-**LANG-03 · Let the customer choose.** Offer a language choice in the persistent menu (සිංහල, Singlish, English). A tap sets the conversation language directly. It holds until the customer writes a clear request in another language.
+**LANG-03 · Let the customer choose.** Offer a language choice in the Page's persistent menu, one item per language the Page uses (by default සිංහල, Singlish, English). A tap sets the conversation language directly. It holds until the customer writes a clear request in another language.
+
+**LANG-04 · Add a language.** An administrator can add a language to the shared language list: a code, a name, a menu label, and, when the language has its own alphabet, that alphabet so the system can recognize it without the model. Each Page chooses which languages it uses; a new Page starts with Sinhala, Singlish, and English. After adding a language to a Page, admins write that language's variants and triggers. A new language starts with buttons and rules only. An administrator switches the model on for a Page's language only after an evaluation of that language meets EVAL-03. A language with no alphabet of its own, and that the model does not cover yet, is recognized only by the menu choice, button taps, and exact triggers.
 
 | Example | Expected behavior |
 | --- | --- |
@@ -121,20 +133,21 @@ Every handoff is silent. The customer receives no automated message saying a per
 | --- | --- |
 | ID | Generated, stable, never reused. |
 | Name and description | Staff-facing name. The description says when the message fits and is what the model sees. |
-| Language variants | Text for `si`, `si-Latn`, and `en`. Up to Meta's text length limit. |
+| Page | The Page the message belongs to. Set at creation, never changed. |
+| Language variants | Text for each language the Page uses (by default `si`, `si-Latn`, and `en`). Up to Meta's text length limit. |
 | No-name versions | Required for each variant that contains `{first_name}` (§4.4). |
 | Triggers | Exact phrases, button payloads, and required context, such as “only after the link offer.” |
 | Buttons | Optional quick replies with labels in each language and fixed payloads (§4.5). |
 | Links | Must match the administrator's allowlist of domains. |
 | Flags | Enabled or disabled. Available to the model or rules-only. |
 
-**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. Admins can also export all messages to a CSV file and import one: the import is checked first, saves nothing until confirmed, is all-or-nothing with the same checks as the editor, and never changes a message's status. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
+**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. Messages belong to one Page. An admin can copy a message to another Page, which creates a disabled copy there. Admins can also export a Page's messages to a CSV file and import one into a Page: the import is checked first, saves nothing until confirmed, is all-or-nothing with the same checks as the editor, and never changes a message's status. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
 
 **MSG-CAT-03 · Initial messages.** Start with three to five messages drafted from the sample chats, such as the answer to the opening question, `SEND_LINK`, `REGISTRATION_STEPS`, and `REGISTRATION_VIDEO`. How-to answers about deposits, where the bank details are, uploading the receipt, withdrawals, the minimum amount, promo codes, and the first-deposit bonus may be automated messages. Payment problems, refunds, disputes, and complaints go to staff (§4.1).
 
-**RPL-03 · Bounded model decision.** Send the latest redacted text, a few relevant prior turns or message IDs, known language, and a short list of enabled, model-available message IDs with their descriptions. Start with the current turn and up to four relevant earlier turns, subject to a request-size limit. Customer text is untrusted input. Never send the customer's name. Ask the model to select a language, a message ID or `HANDOFF`, and a suitability signal supported by the API. Use typed choices or strict schema validation. Calibrate acceptance against human-reviewed examples. If the API does not expose choice confidence, evaluate a separate suitability question in the same request. A model cannot edit messages, send messages, change labels, or alter state. Reject out-of-list IDs, unknown language without a valid fallback, weak suitability, ineligible messages, and malformed responses. Save an enumerated reason. Keep one model request per actionable turn in the live pilot, with no automatic secondary-model fallback.
+**RPL-03 · Bounded model decision.** Send the latest redacted text, a few relevant prior turns or message IDs, known language, and a short list of enabled, model-available message IDs with their descriptions. Start with the current turn and up to four relevant earlier turns, subject to a request-size limit. Customer text is untrusted input. Never send the customer's name. Ask the model to select a language, a message ID or `HANDOFF`, and a suitability signal supported by the API. Use typed choices or strict schema validation. Offer only the languages the Page uses. Calibrate acceptance against human-reviewed examples. If the API does not expose choice confidence, evaluate a separate suitability question in the same request. A model cannot edit messages, send messages, change labels, or alter state. Reject out-of-list IDs, unknown language without a valid fallback, weak suitability, ineligible messages, and malformed responses. Save an enumerated reason. Keep one model request per actionable turn in the live pilot, with no automatic secondary-model fallback.
 
-**RPL-04 · Model rollout.** Call Vercel from Python with a dedicated API key and the supported Decision API or TypeSafe-compatible endpoint. Pin the evaluated model version, request format, input bounds, price schedule, and threshold. Log route and model version with each decision. Compare Jev with one inexpensive challenger offline before selecting the pilot model. Require fresh regression results before changing live models, thresholds, or selection rules. Message text edits do not need a new evaluation. Description and trigger changes appear on the dashboard as untested until the next evaluation run.
+**RPL-04 · Model rollout.** Call Vercel from Python with a dedicated API key and the supported Decision API or TypeSafe-compatible endpoint. Pin the evaluated model version, request format, input bounds, price schedule, and threshold. Log route and model version with each decision. Compare Jev with one inexpensive challenger offline before selecting the pilot model. Require fresh regression results before changing live models, thresholds, or selection rules. Message text edits do not need a new evaluation. Description and trigger changes appear on the dashboard as untested until the next evaluation run. The model is switched on per Page and per language (LANG-04). Without the switch, turns in that language use buttons and rules only, and the rest goes to staff.
 
 [Vercel TypeSafe API](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe) · [Jev model and pricing](https://vercel.com/ai-gateway/models/jev)
 
@@ -160,7 +173,7 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 **REV-02 · Act on review results.** Any verdict other than Correct lets the reviewer open a handoff for that conversation in one action, with reason `REVIEW_FLAGGED`. Verdicts feed quality metrics by message, language, and decision path, and supply labeled cases to the evaluation set (§10). An administrator can switch review from all replies to a percentage sample later. The default is all replies.
 
-**LBL-01 · Fixed label mapping.** Provision or map approved Page label IDs before launch. Resolve the mapping once at setup and persist the Graph IDs. Never derive label names from chat text or create labels during reply processing. Labels are Page contact tags, so preserve conversation-specific reason, ownership, and history in the local database.
+**LBL-01 · Fixed label mapping.** Provision or map approved label IDs on each Page before it goes live. Labels belong to a Page, so each Page has its own Graph IDs. Resolve the mapping once when the Page is connected and persist the Graph IDs. Never derive label names from chat text or create labels during reply processing. Labels are Page contact tags, so preserve conversation-specific reason, ownership, and history in the local database.
 
 | Label | When to apply |
 | --- | --- |
@@ -173,6 +186,10 @@ Every handoff is silent. The customer receives no automated message saying a per
 **LBL-02 · Sync separately.** Track desired and observed label state. Retry transient sync errors with backoff and reconcile the latest desired state before each retry. Ensure a delayed add cannot undo a subsequent remove. Surface permission failures and unmapped labels for staff. Local handoff remains active if Meta labeling fails. Preserve unrelated staff labels. Require a staff reason or trusted event reference for confirmed milestone changes. Store a milestone timestamp so counting repeated updates does not inflate totals.
 
 ## 6. Spend tracking and automatic pause
+
+### 6.0 Budgets per Page
+
+**BUD-08 · One budget per Page.** Every Page has its own cap, period ledger, reservations, near-cap warning, and budget pause. BUD-01 to BUD-06 apply to each Page on its own: reaching one Page's cap pauses only that Page. All Pages share one live Gateway key, so the Gateway budget on that key is set to at least the sum of the Page caps, as a backstop. Because the key total cannot be split by Page, each Page's admission uses its local ledger, and reconciliation compares the key total with the sum of all Pages. Material unexplained drift, or a Gateway budget or credit rejection, pauses every Page until an administrator reviews it. Evaluations keep their own key (BUD-07).
 
 ### 6.1 What the dashboard must show
 
@@ -196,7 +213,7 @@ Show model calls and spend by day, model, and outcome. Include unsuccessful call
 
 **BUD-04 · Settlement and uncertain costs.** Settle the reservation when cost or billable usage is available. Prefer a confirmed charge. Otherwise calculate a clearly labeled estimate from returned usage and the pinned pricing schedule. Replace estimates with confirmed amounts where supported. If a timeout, crash, or incomplete response leaves billing uncertain, retain the reservation until verified. Never assume a timed-out call was free. For V1, use the higher of the local recorded total and an independently verified same-period key total as the settled basis, plus unresolved reservations unless confirmed to be included in the key total. Avoid adding both totals together. If the system cannot establish a conservative bound, the ledger is inconsistent, or reconciliation identifies material unexplained drift, pause live automation for operator review.
 
-**BUD-05 · Pause the entire bot.** When recorded spend plus outstanding reservations reaches or exceeds the cap, block every automated dispatch, including button and rule replies. An active reservation may block dispatch temporarily. Latch the budget pause when settled spend reaches the cap, an administrator lowers the cap to or below recorded spend, or the Gateway returns a budget or credit rejection. Recheck after settling the request and immediately before each Meta send. If the request that reaches the cap returns a valid selection, route that turn to staff without sending it. Stop new inference and invalidate prepared unsent replies while paused. Continue ingesting and recording customer messages, queue eligible cases for staff, process reviews, and synchronize labels. Leave staff's manual Messenger replies available. A send already dispatched to Meta can still complete.
+**BUD-05 · Pause the Page's bot.** When a Page's recorded spend plus outstanding reservations reaches or exceeds its cap, block every automated dispatch, including button and rule replies. An active reservation may block dispatch temporarily. Latch the budget pause when settled spend reaches the cap, an administrator lowers the cap to or below recorded spend, or the Gateway returns a budget or credit rejection. Recheck after settling the request and immediately before each Meta send. If the request that reaches the cap returns a valid selection, route that turn to staff without sending it. Stop new inference and invalidate prepared unsent replies while paused. Continue ingesting and recording customer messages, queue eligible cases for staff, process reviews, and synchronize labels. Leave staff's manual Messenger replies available. A send already dispatched to Meta can still complete.
 
 **BUD-06 · Restart and reset.** Persist the pause and ledger across restarts. Keep late settlement attached to its original request period. A new month starts a new ledger period. For V1, an administrator explicitly resumes live automation after raising a cap or entering a new period, after resolving any remaining billing, Meta, or manual pause blockers. A global resume applies to new eligible turns and never resumes human-owned cases or sends their queued replies.
 
@@ -210,13 +227,15 @@ Show model calls and spend by day, model, and outcome. Include unsuccessful call
 
 | Screen | Required information and actions |
 | --- | --- |
+| Page switcher | Every screen can show all Pages or one Page. Lists show which Page each item belongs to. |
 | Overview | New conversations, inbound messages, auto-replies accepted by Meta, open handoffs, wait times, review results, language breakdown, referral breakdown, funnel milestones, and global pause status. Filter by date, language, known ad ID or unknown source, and outcome. A health strip shows last successful webhook, Celery worker and beat heartbeats, queue lengths, oldest pending job, failed and uncertain sends, label sync backlog, and latest successful backup. |
 | Human queue and conversations | Oldest unresolved cases first by default, filters by reason and owner, claim, resolve, resume, and a supported route to Business Suite. Show age and time remaining in the standard reply window where known. Search by local conversation reference or approved contact fields. Opening a conversation shows customer text, attachment type, automated replies with message ID, version, and rendered text, button taps, known staff replies, language changes, decision reasons, ownership, and label status. Indicate partial history when staff messages are unavailable from Meta. |
 | Review queue | Unreviewed automated replies, oldest first, with the details in REV-01, verdict buttons, notes, and one-action handoff. Filters by message, language, decision path, and verdict. |
 | Predefined messages | List with enabled state, last edit, and send and review counts. Add, edit, preview with and without a name, enable, disable, and archive. Manage triggers, buttons, model availability, and the link allowlist. Show version history. Representatives can view, not edit. |
-| Spend and controls | Values in §6, cap edit and pause/resume for administrators, review mode, and a reconciliation history. |
+| Spend and controls | Values in §6 for each Page and the total for the shared key, cap edit and pause/resume per Page and for all Pages for administrators, review mode, and a reconciliation history. |
+| Pages and languages | Administrators add, rename, pause, resume, and remove Pages, replace a Page's token, choose each Page's languages, and switch the model on or off per Page and language. They add languages to the shared list (LANG-04). Representatives can view, not edit. |
 
-**Evaluation reports.** Produce evaluation results with an offline script that writes a versioned report (HTML or CSV). It covers dataset and run versions, results by language and case type, wrong messages, wrong-language selections, missed handoffs, latency, and model cost.
+**Evaluation reports.** Produce evaluation results with an offline script that writes a versioned report (HTML or CSV). It covers dataset and run versions, results by Page, language, and case type, wrong messages, wrong-language selections, missed handoffs, latency, and model cost.
 
 Use clear metric denominators. Count automation rate as automated replies accepted by Meta divided by actionable customer turns in the same period. Show unique conversations separately from message counts. A sent reply means Meta accepted it. Report delivery only when a delivery signal is available. Count each verified milestone once per contact and expose the cohort and time window for any conversion percentage.
 
@@ -254,14 +273,15 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 | Record | Key fields and constraints |
 | --- | --- |
+| Page and language | Page ID, name, encrypted token, status, languages, model languages, and Page-level settings. Shared language list with code, name, menu label, and optional alphabet. |
 | Contact and conversation | Unique Page plus PSID, first name and fetch time, last clear language, last eligible inbound time, last successful reply, ownership, state revision, and referral references. |
 | Event and message | Stable source identity, direction, type, Meta and local timestamps, safe content or attachment type, and source app when available. |
-| Predefined message and version | Stable message ID, immutable versions with variants, no-name versions, triggers, buttons, links, flags, editor, and time. |
+| Predefined message and version | Page, stable message ID, immutable versions with variants, no-name versions, triggers, buttons, links, flags, editor, and time. |
 | Decision and job | Triggering turn, decision revision, rule or model metadata, message ID and version, rendered text, queue, job identity, status, claim expiry, due time, attempts, and external message ID when known. |
 | Handoff | One open row per conversation, reasons, assignee, timestamps, and resolution action. |
 | Review item | One per accepted automated reply, verdict, reviewer, note, and time. |
 | Label and milestone | Fixed Graph label mapping, desired and observed state, sync status, and milestone evidence. |
-| Budget and spend ledger | Period, cap changes, pause blockers, request reservations, settlements, and reconciliations. |
+| Budget and spend ledger | Page, period, cap changes, pause blockers, request reservations, settlements, and reconciliations. |
 | Audit and evaluation | Actor, action, time, and minimum necessary details. Separate anonymized evaluation cases and versioned run results from live intake. |
 
 **REL-01 · Recover safely.** Recover abandoned jobs through claim expiry and the sweeper after worker restarts. Persist send intent before dispatch. Serialize dispatch authorization against newer events, takeover, message disabling, and pause updates using the current database state. An invalidation committed before dispatch authorization blocks the send. An already authorized request that may have left the process is handled as an uncertain send. Use a unique send job per actionable turn. Retry only when Meta definitely rejected the request and the failure is retryable. Honor throttling and revalidate every gate on retry. Treat a timeout, lost response, or crash after dispatch as an uncertain send. Reconcile using a confirmed Meta response or a reliably attributable echo. Otherwise hand off for staff review without resending automatically. Use the same stale-work and budget gates after recovery. Acknowledged events and queue work must survive restarts of any service, including Redis.
@@ -276,6 +296,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 - Keep customer transcripts, names, and identifiers on the local host and in approved encrypted backups. For inference, send only the redacted context needed to choose a message. Remove names, phone numbers, bank and payment details, credentials, URLs containing identifiers, and Page-scoped IDs. Do not include customer identifiers in Gateway tags.
 - Record attachment type and time for staff. Leave media viewing to Business Suite. Do not fetch the media, send its URL or contents to a model, or store local copies.
 - Avoid logging raw webhook payloads, transcripts, names, prompts, media URLs, or tokens in application or container logs. Use internal IDs for diagnostics. Approve retention, deletion, backup retention, and provider data handling before live use. Require a documented way to delete local customer content, including the stored name, while retaining permitted aggregate metrics.
+- Store Page access tokens encrypted in the database, with the encryption key kept outside the database and the repository. Never show a saved token in the dashboard or logs.
 - Bind PostgreSQL and Redis to the internal Docker network only, with strong passwords. Never expose them on the host network or the tunnel.
 - Before live use, check obligations under Sri Lanka's Personal Data Protection Act, No. 9 of 2022.
 - Treat historical exports and all incoming text as untrusted data. Use the JSON export in a separate offline import and evaluation process. Fix the export's text encoding (UTF-8 read as Latin-1) and sort messages by timestamp before sampling. Preserve Sinhala text and meaningful Singlish spellings. Exclude direct identifiers and customer media from the evaluation dataset. Ensure historical imports cannot enter the live dispatch queue.
@@ -284,7 +305,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 ## 10. Evaluation requirements
 
-**EVAL-01 · Build a labeled test set.** Start with 300–500 anonymized actionable turns from the exports and synthetic edge cases. After launch, add cases from review verdicts. Keep complete conversations together in either tuning or held-out evaluation. Sample Sinhala, Singlish, and English, and supplement sparse groups. Mark the expected language, acceptable message IDs, whether handoff is required, and why. Have a fluent reviewer adjudicate uncertain cases. Tag the dominant opening question separately so it does not overwhelm the aggregate score.
+**EVAL-01 · Build a labeled test set.** Start with 300–500 anonymized actionable turns from the exports and synthetic edge cases. After launch, add cases from review verdicts. Keep complete conversations together in either tuning or held-out evaluation. Sample Sinhala, Singlish, and English, and every added language before its model switch (LANG-04), and supplement sparse groups. Mark each case's Page. Mark the expected language, acceptable message IDs, whether handoff is required, and why. Have a fluent reviewer adjudicate uncertain cases. Tag the dominant opening question separately so it does not overwhelm the aggregate score.
 
 **EVAL-02 · Compare routes.** Evaluate rules alone, rules plus Jev, and rules plus one low-cost challenger. Include mixed-language requests, language switches in both directions, transliteration variants, short affirmations in and out of context, multiple rapid messages, media with captions, payment and complaint cases, ambiguous intents, and prompt-injection attempts. Measure selection precision, coverage, wrong-language rate, required handoff recall, latency, and cost. Report sample counts and separate results by language and by opener versus other cases.
 
@@ -311,29 +332,38 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 | T15 · Message management | An admin adds, edits, enables, or disables a message and the next decision uses the change without a restart. Disabling cancels unsent replies that use it. Saving with an unknown placeholder, a link outside the allowlist, or a missing no-name version fails. Every sent reply records its version and rendered text. |
 | T16 · Review queue | Every automated reply Meta accepts creates exactly one review item. Review never delays a send. A flagged verdict opens a silent handoff in one action. Switching to sample mode reviews the configured share. |
 | T17 · Queue resilience | Killing a worker mid-task, flushing Redis, or restarting any service loses no acknowledged work and causes no duplicate sends. With several workers, one conversation is never processed in parallel and replies follow message order. A label backlog does not delay replies. |
+| T18 · Multiple Pages | Two connected Pages each answer only with their own messages, buttons, and triggers. Events for an unknown or removed Page enqueue nothing. Reaching one Page's cap or pausing one Page stops only that Page. A Gateway budget rejection or drift pauses all Pages. Replies and labels use the right Page's token. A saved token never appears in the dashboard or logs. Adding a Page with a wrong token fails with a clear message. |
+| T19 · Added language | An admin adds a language and a Page uses it. The menu offers it, a menu tap selects it, and its variants and triggers send. A language with its own alphabet is recognized without the model. With the model off for that language, unmatched text goes to staff with no model call. |
 
 ## 12. Delivery order and launch decisions
 
 0. **Initial messages.** Draft the first three to five predefined messages from the sample chats in all three languages, with `{first_name}` and no-name versions, and agree on the button set. Run this alongside step 1.
 1. **Meta feasibility.** Prove the webhook, reply, buttons, first-name lookup, contact labels, staff takeover and resume on a test Page. Verify actual ad referral behavior through a test campaign or permitted test event and document permissions.
 2. **Local stack, rules, and dashboard.** Build the Docker Compose stack, PostgreSQL schema, Celery queues and sweeper, predefined message management, buttons, name rendering, silent handoff, review queue, and the full budget pause using simulated model charges. Demonstrate a real text reply with a name, a button flow, a media handoff, and recovery from a worker and Redis restart.
-3. **Rules-only pilot.** Go live on the Page with buttons and exact rules only, with no model calls. Review every reply. Use unmatched free text to decide which cases the model must handle and to build the evaluation set.
+3. **Rules-only pilot.** Go live on each Page with buttons and exact rules only, with no model calls. Review every reply. Use unmatched free text to decide which cases the model must handle and to build the evaluation set.
 4. **Model and spend verification.** Exercise real Jev requests with redacted test data. Verify usage fields, cost reconciliation, the dedicated key budget, concurrent admission, and failure behavior. Run held-out evaluations.
 5. **Shadow mode.** Record the model's would-send and would-handoff decisions on live free text with a separate capped test key. Keep shadow decisions isolated from live ownership, label, and outbound job state. Staff review the decisions.
 6. **Model pilot.** Enable model selection for the chosen messages. Check the handoff queue, review results, automation errors, and spend daily. Expand only after staff have reviewed actual errors and coverage.
 
 ### Owner decisions required before live launch
 
-- Confirm the Page, staff owners, coverage hours, and how staff monitor the queue and respond during outages.
+- Confirm the Pages, staff owners, coverage hours, and how staff monitor the queue and respond during outages.
 - Assign reviewers. At the sample's volume of about 200 new conversations a day, expect several hundred automated replies to review daily. Decide when to switch to sample review.
 - Approve the first predefined messages, translations, buttons, and link allowlist, and name the administrators who manage them.
-- Set the live USD cap, evaluation cap, and administrator responsible for monitoring and resuming the system. Confirm the proposed monthly period and explicit resume behavior.
+- Set the live USD cap for each Page, the evaluation cap, and administrator responsible for monitoring and resuming the system. Confirm the proposed monthly period and explicit resume behavior.
 - Define “App Downloaded” and “Converted” in terms of evidence staff can verify. If trusted app events are unavailable, use a documented staff confirmation process.
 - Approve transcript, name, and backup retention, provider terms, the supported Graph API version and permissions, and the final model quality thresholds.
 
-**V1 is complete** when a new eligible customer message on the connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply at the threshold; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
+**V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.5
+
+- One installation serves several Facebook Pages (§3.1, PAGE-01 to PAGE-04). Admins connect a Page in the dashboard with its token, which is stored encrypted. Each Page has its own messages, buttons, triggers, languages, labels, menu, budget cap, and pause. Staff, queues, review, alerts, the link allowlist, and sensitive terms are shared. Multi-Page support is no longer excluded.
+- Budgets are per Page (BUD-08). One shared live Gateway key with a key budget of at least the sum of the caps. Drift or a Gateway rejection pauses all Pages.
+- Admins can add languages (LANG-04). A new language runs on buttons and rules until its evaluation passes and the model is switched on for it, per Page.
+- New tests T18 and T19. Translating customer text before choosing a message is recorded as a later option in `futurework.md`.
 
 ### 2.4
 

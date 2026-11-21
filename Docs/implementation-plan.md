@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.2 · **Date** 9 November 2026  
+**Version** 1.3 · **Date** 21 November 2026  
+**Changes in 1.3:** new stage S24 (multiple Pages and languages, design v1.29 §26), built before S20.  
 **Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
 **Changes in 1.1:** every module needs unit tests, integration tests wherever it touches a real service, and a local CI/CD pipeline (`make ci`, pre-commit hook, `make release`).  
 **Builds** [technical-design.md](technical-design.md) v1.10, which implements [messenger-support-v1-requirements.md](messenger-support-v1-requirements.md) v2.2  
@@ -39,7 +40,8 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B2 | Initial message drafts | S | S6 | done (working drafts; Sinhala check and real link later) |
 | B3 | Meta feasibility on a test Page | M | B1, S9 | done (`Docs/meta-feasibility.md`; ad referral and live error codes in S20) |
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
-| S20 | Production install and rules-only pilot | M | S19 | todo |
+| S24 | Multiple Pages and languages | L | S19 | todo |
+| S20 | Production install and rules-only pilot | M | S19, S24 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | in progress: Jev chosen; tuning open (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
 | S23 | Model pilot | S | S22 | todo |
@@ -63,6 +65,7 @@ flowchart LR
   S6-->B2
   B1 & S9-->B3
   S18 & B3-->S19-->S20-->S21-->S22-->S23
+  S19-->S24-->S20
 ```
 
 Track B runs in parallel. Start **B1 now**, because Meta App Review can take days to weeks (§B1).
@@ -566,14 +569,34 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 
 **Done when:** the scripted session passes with no unexplained behaviour, and the backlog records the results.
 
+### S24. Multiple Pages and languages
+
+**Goal:** one install serves several Pages, each with its own messages, languages, labels, menu, budget, and pause. Admins add Pages and languages in the dashboard.  
+**Read:** requirements §3.1, LANG-04, BUD-08, T18, T19; design §26.
+
+| # | Task | Output |
+| --- | --- | --- |
+| 24.1 | Migration: `languages` (seeded with the three built-in languages), `pages`, and the §26.1 table changes. `app.tools.pages import-env` creates the first Page and assigns existing rows to it. Test the migration on a copy of the dev database. | migration, `app/tools/pages.py` |
+| 24.2 | Page tokens: `cryptography` dependency, `PAGE_TOKEN_KEY` secret, `app/meta/tokens.py`, `graph_for(page)` everywhere the single client was used. | |
+| 24.3 | Webhook: connected-Page set reloaded every 30 s; unknown and removed Pages ignored. Fake Graph accepts several Page IDs. | |
+| 24.4 | Routing: per-Page triggers, payloads, start message, and candidates; Page-scoped blockers; model only for the Page's model languages; prompt language list from the Page (unchanged text for the built-in three). | |
+| 24.5 | Language detection by alphabet for added languages; menu items per Page language; editor refuses two languages with one alphabet on a Page. | |
+| 24.6 | Budget per Page: admission, settlement, rollover, reconciliation against the sum, Page-null blockers for drift and Gateway rejection. | |
+| 24.7 | Dashboard: Page switcher and Page columns; Pages and Languages screens; messages per Page with copy, CSV per Page; Spend per Page and for the key; model switch per Page and language with last evaluation shown. | |
+| 24.8 | Evaluation: `page` on cases and results, reports by Page and language. | |
+| 24.9 | Tests: unit and integration per design §26.9; acceptance T18 and T19. Update the runbook (adding a Page, keeping `PAGE_TOKEN_KEY` with the backup key). | |
+
+**Done when:** T18 and T19 pass, the current test Page still works after `import-env`, a second test Page answers with its own messages, and the gate passes.  
+**Tag:** `stage-24`.
+
 ### S20. Production install and rules-only pilot
 
-**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19 done.
+**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19 and S24 done.
 
 1. On the host: clone the repository from the Mac (copy the folder or a `git bundle`, since there is no remote), fill `.env` and `secrets/` for production, and create the `eta-prod` tunnel.
 2. Follow `Docs/runbook.md` install. Create the admin and staff users.
 3. Turn off the real Page's built-in Meta greetings and automated responses that would double-reply (MSG-06). Record what was changed.
-4. Run labels sync and the Messenger profile push. Set the webhook on the production app. Import and enable the messages. Set the live cap. Use `MODE=rules_only`.
+4. Add each real Page in the dashboard (Pages screen), which syncs its labels and pushes its Messenger profile. Set the webhook on the production app. Import and enable the messages. Set each Page's live cap, and the live key's Gateway budget to at least their sum. Use `MODE=rules_only`.
 5. Watch the first hours with the user: queue, reviews, alerts, spend (should be 0).
 6. Daily for 1–2 weeks: review all replies, fix triggers and messages, export review findings to the evaluation set, run a backup-and-restore drill once on a separate machine.
 

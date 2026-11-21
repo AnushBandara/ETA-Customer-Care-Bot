@@ -711,15 +711,25 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 42. Multiple Pages and added languages, documents only (docs/multi-page)
+
+- **Asked (2026-11-21):** ETA runs ads on several Facebook Pages and wants the bot to handle them all. Answers: they cannot run all ads from one Page; 2–3 Pages now, more later; Pages for different countries need different messages; one staff team; a separate spending limit per Page; every Page starts with English, Singlish, and Sinhala, and admins can add another language later.
+- **Explained:** today there is no translation step. The AI reads the original text and chooses a message ID from English descriptions; the bot sends that message's variant in the customer's language.
+- **Decisions (user):** one bot for all Pages (option 2); one shared live AI key with a per-Page limit kept by the bot (key budget at least the sum of the caps); admins add Pages in the dashboard, with the token stored encrypted. **Defaults (assumed):** link allowlist, sensitive terms, the language list, and model thresholds are shared; a pause can apply to one Page or all; drift or a Gateway rejection pauses all Pages; added languages are recognized locally only by their alphabet; a new language runs on buttons and rules until its evaluation passes and the model is switched on for that Page and language; a message can be copied to another Page as a disabled copy.
+- **Changed:** requirements 2.4 → 2.5 (§1, decisions table, new §3.1 PAGE-01 to PAGE-04, LANG-01, LANG-03, new LANG-04, MSG-CAT-01/02, RPL-03/04, LBL-01, new BUD-08, BUD-05, §7, DATA-01, §9, EVAL-01, T18, T19, §12, §13). Design 1.28 → 1.29 (new §26, §1, §6.1, §7.1, §19.1, §24 row). Plan 1.2 → 1.3 (new stage S24 before S20). `futurework.md`: added the translation option the user asked to be reminded about; removed "more than one Facebook Page" from out of scope. No code changed.
+- **Files:** `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `futurework.md`, `CLAUDE.md`, backups `Docs/messenger-support-v1-requirements.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.4 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.28 draft | `Docs/technical-design.md` |
+| Requirements | 2.5 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.29 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.0 | `Docs/runbook.md` |
-| Implementation plan | 1.2 | `Docs/implementation-plan.md` |
-| Old requirements (backups) | 1.0, 1.1 | `Docs/messenger-support-v1-requirements.v1.0-original.md`, `Docs/messenger-support-v1-requirements.v1.1.md` |
+| Implementation plan | 1.3 | `Docs/implementation-plan.md` |
+| Old versions (backups) | requirements 1.0, 1.1, 2.4; design 1.28; plan 1.2 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19 done (tags `stage-0` to `stage-19`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
@@ -728,5 +738,7 @@ Follow `Docs/implementation-plan.md`:
 
 1. **The user's demo** on the test Page, with Jev replying live (dev only).
 2. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
-3. **S20: the real ETA Page.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+3. **S24: multiple Pages and languages** (design §26), before the real Pages.
+4. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+5. **Remind the user** about the translation option (`futurework.md`) after S24.
+6. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
