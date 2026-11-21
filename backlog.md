@@ -739,6 +739,14 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 45. PDF of the Meta guide (docs/meta-guide-pdf)
+
+- **Asked (2026-11-21):** a PDF of `Docs/meta-verification-guide.md`.
+- **Changed:** the user replaced "Olee AI" with "Anushka" as the contact in the guide. Added a blank line so the last reviewer-instruction line is its own paragraph. Made `Docs/meta-verification-guide.pdf` (A4, 13 pages) with pandoc and Chrome's print-to-PDF. To rebuild it after edits: pandoc to HTML, then Chrome headless `--print-to-pdf`.
+- **Files:** `Docs/meta-verification-guide.md`, `Docs/meta-verification-guide.pdf`, `backlog.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |

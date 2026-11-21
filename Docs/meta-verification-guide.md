@@ -1,12 +1,12 @@
 # Meta Business Verification and App Approval: Step-by-Step Guide
 
 **Version** 1.0 · **Date** 21 November 2026  
-**For** the person at ETA who looks after ETA's Facebook Pages, working with Olee AI.  
+**For** the person at ETA who looks after ETA's Facebook Pages, working with Anushka.  
 **Goal** Get ETA's business verified by Meta, and get our customer care app approved, so the bot can answer real customers on ETA's Pages.
 
-Work through the parts in order. Tick each box as you go. Where a step says **[Olee AI helps]**, contact Olee AI before you start that step. Olee AI does that step with you.
+Work through the parts in order. Tick each box as you go. Where a step says **[Anushka helps]**, contact Anushka before you start that step. Anushka does that step with you.
 
-> Meta changes its screens often. If a button has a slightly different name, look for the closest match. If you are stuck, take a screenshot and send it to Olee AI.
+> Meta changes its screens often. If a button has a slightly different name, look for the closest match. If you are stuck, take a screenshot and send it to Anushka.
 
 ---
 
@@ -94,7 +94,7 @@ Do this for **every** ETA Page the bot should answer.
 5. Click **Add Page** (or **Next**, then **Confirm**).
 6. Repeat for each Page.
 
-If a Page says it already belongs to another business portfolio, stop and tell Olee AI. Do not request access from the other business until we have talked about it.
+If a Page says it already belongs to another business portfolio, stop and tell Anushka. Do not request access from the other business until we have talked about it.
 
 Also check that each Page is **published** (visible to the public). In the Page's **Settings**, find **Page visibility** and make sure it is **published**.
 
@@ -132,7 +132,7 @@ Only someone with **full control** of the business portfolio can do this. If you
 1. On **business.facebook.com**, click the **gear icon** (**Settings**).
 2. In the left menu, click **Security Center**.
 3. Find **Business verification** and click **Start verification**.
-   - If the button is grey or missing, check that Part 1.3 is complete and that you have full control. Then tell Olee AI.
+   - If the button is grey or missing, check that Part 1.3 is complete and that you have full control. Then tell Anushka.
 4. **Country:** choose **Sri Lanka**.
 5. **Business details:** check the legal business name, address, phone number, and website. They must match your documents **exactly**. Fix anything that is different, then click **Next**.
 6. **Choose your business:** Meta may show a list of businesses it found. If ETA is in the list, select it. If not, choose the option that says your business is not listed, and continue.
@@ -150,7 +150,7 @@ Only someone with **full control** of the business portfolio can do this. If you
 10. Click **Submit**.
 11. Meta reviews it. Check **Security Center** now and then. The status changes from **In review** to **Verified**. Meta also sends an email and a notification.
 
-**If Meta rejects it:** read the reason in **Security Center**. Usually one detail does not match a document. Fix it, then click **Resubmit** (or start again). Send the reason to Olee AI if it is not clear.
+**If Meta rejects it:** read the reason in **Security Center**. Usually one detail does not match a document. Fix it, then click **Resubmit** (or start again). Send the reason to Anushka if it is not clear.
 
 - [ ] Part 4 submitted.
 - [ ] Part 4 done: **Business verification** shows **Verified**.
@@ -159,7 +159,7 @@ Only someone with **full control** of the business portfolio can do this. If you
 
 ---
 
-## Part 5. Create the app in ETA's business account [Olee AI helps]
+## Part 5. Create the app in ETA's business account [Anushka helps]
 
 We use a **new app that belongs to ETA's business**, separate from the practice app. This keeps the real Pages apart from testing, and it makes sure the app is owned by the verified business.
 
@@ -168,7 +168,7 @@ You need to be a Meta developer first:
 1. Open **developers.facebook.com** and log in with the same Facebook account.
 2. If you see **Get started** at the top right, click it and follow the steps. Meta asks you to accept its terms and confirm your phone number and email. Skip this if you already see **My Apps**.
 
-Then create the app, with Olee AI on a call:
+Then create the app, with Anushka on a call:
 
 1. Click **My Apps**, then **Create app**.
 2. **App name:** `ETA Customer Care`. Do not use the words "Facebook", "FB", "Meta", "Messenger", "Instagram", or "WhatsApp" in the name.
@@ -176,11 +176,11 @@ Then create the app, with Olee AI on a call:
 4. **Use case:** choose the option for **Messenger** (it may say **Engage with customers on Messenger from Meta**).
 5. **Business portfolio:** choose **ETA's business portfolio** from the list.
 6. Follow the remaining screens and click **Create app**. Meta may ask for your Facebook password again.
-7. Give Olee AI's developer an app role: in the app, open **App roles** → **Roles** → **Add people**, and choose **Administrator** (or **Developer**, if Olee AI says so). Olee AI tells you whose Facebook account to add.
+7. Give Anushka's developer an app role: in the app, open **App roles** → **Roles** → **Add people**, and choose **Administrator** (or **Developer**, if Anushka says so). Anushka tells you whose Facebook account to add.
 
 **Check the app belongs to ETA:** open **App settings** → **Basic** and scroll down to **Verification** (or **Business verification**). It should show ETA's business. Once Part 4 is done, it shows **Verified**.
 
-- [ ] Part 5 done: the app `ETA Customer Care` exists in ETA's business portfolio, and Olee AI has a role on it.
+- [ ] Part 5 done: the app `ETA Customer Care` exists in ETA's business portfolio, and Anushka has a role on it.
 
 ---
 
@@ -217,7 +217,7 @@ Meta needs three web addresses. They can be three separate pages, or one privacy
 - They must work from **any country**. Do not block visitors by country.
 - The privacy policy must be **ETA's own**. Do not link to Meta's or another company's policy.
 
-Olee AI can write a first draft of these pages for ETA to check and publish.
+Anushka can write a first draft of these pages for ETA to check and publish.
 
 - [ ] Privacy policy page is live.
 - [ ] Terms of service page is live.
@@ -252,9 +252,9 @@ Olee AI can write a first draft of these pages for ETA to check and publish.
 
 ## Part 8. Send the app to Meta for approval
 
-### 8.1 Prepare the app and the test calls [Olee AI does this with you]
+### 8.1 Prepare the app and the test calls [Anushka does this with you]
 
-Meta only lets us ask for a permission after the app has used it successfully at least once in the last 30 days. Olee AI does this part:
+Meta only lets us ask for a permission after the app has used it successfully at least once in the last 30 days. Anushka does this part:
 
 1. Connects the new app to the bot and to the practice Page.
 2. Turns on the Messenger webhook. Meta requires it to answer within 20 seconds, and ours answers in under 1 second.
@@ -263,7 +263,7 @@ Meta only lets us ask for a permission after the app has used it successfully at
 
 The practice Page must be **published** (Part 2 shows how to check), so Meta's reviewers can find it.
 
-### 8.2 Record the screen videos [Olee AI does this with you]
+### 8.2 Record the screen videos [Anushka does this with you]
 
 Meta needs a screen recording for **every** permission. Without one, it rejects that permission. Rules:
 
@@ -284,7 +284,7 @@ We record three short videos:
 
 1. Make sure Part 4 shows **Verified**.
 2. Open the app. In the left menu, click **App Review** → **Permissions and Features**.
-3. Use the search box to find each item in this table. Click **Request advanced access** next to it. (If the button is grey, the test call from 8.1 has not shown up yet. Tell Olee AI.)
+3. Use the search box to find each item in this table. Click **Request advanced access** next to it. (If the button is grey, the test call from 8.1 has not shown up yet. Tell Anushka.)
 
 | Permission or feature | Why our app needs it |
 | --- | --- |
@@ -311,7 +311,7 @@ The form has a few sections. Go through them in order.
 | Which countries do they work from? | Vercel and Cloudflare are United States companies. ETA's computer is in Sri Lanka. |
 | Who is responsible for the data? | ETA's legal business name. |
 | Have you answered requests from public authorities for user data in the last year? | Answer for ETA (usually **No**). |
-| What are your policies for such requests? | Choose the options that match ETA. If unsure, ask Olee AI. |
+| What are your policies for such requests? | Choose the options that match ETA. If unsure, ask Anushka. |
 
 **3. App settings.** Check that the icon, privacy policy, app purpose (**Yourself or your own business**), category, and contact email are correct.
 
@@ -325,6 +325,7 @@ The form has a few sections. Go through them in order.
 > 2. Send "hi". The app answers within a few seconds with a reply that starts with your first name, and shows buttons.
 > 3. Tap any button. The app sends the matching answer.
 > 4. Send "I want to talk to a person". The app does not reply. Our staff see the chat with the label "Human Needed" in Meta Business Suite and answer it there.
+>
 > The screen recordings show the same steps and the Page connection.
 
 - Do **not** put any personal password in this box.
@@ -353,21 +354,21 @@ The form has a few sections. Go through them in order.
 - Keep the bot running and the practice Page published. Meta's reviewers test it themselves.
 - Meta sends the result by email to the contact email, and shows it under **App Review** → **Requests**.
 - **If Meta approves:** go to Part 9.
-- **If Meta rejects an item:** Meta says why. Send the message to Olee AI. We fix that item (usually a clearer video or description) and send it again. Approved items stay approved.
+- **If Meta rejects an item:** Meta says why. Send the message to Anushka. We fix that item (usually a clearer video or description) and send it again. Approved items stay approved.
 
 ---
 
-## Part 9. After approval [Olee AI helps]
+## Part 9. After approval [Anushka helps]
 
 1. In the app, switch it from **Development** to **Live**. The switch is at the top of the app dashboard (it may say **App mode**, or **Publish**).
-2. Tell Olee AI. Olee AI then:
+2. Tell Anushka. Anushka then:
    - connects ETA's real Pages to the bot
    - accepts the contact-label terms on each Page, with you
    - turns off Meta's own automatic replies on those Pages, so customers do not get two answers
    - starts the rules-only pilot (stage S20 in our plan)
 
 - [ ] App is **Live**.
-- [ ] Olee AI has been told.
+- [ ] Anushka has been told.
 
 ---
 
@@ -381,12 +382,12 @@ The form has a few sections. Go through them in order.
 | 3. Website domain verified | ETA and website manager | ☐ |
 | 4. Business verification submitted | ETA | ☐ |
 | 4. Business verification **Verified** | Meta | ☐ |
-| 5. App created in ETA's portfolio, Olee AI added | ETA with Olee AI | ☐ |
-| 6. Privacy, terms, and data deletion pages live | ETA's website manager (Olee AI drafts) | ☐ |
-| 7. App settings filled | ETA with Olee AI | ☐ |
-| 8. Test calls, videos, and request submitted | Olee AI with ETA | ☐ |
+| 5. App created in ETA's portfolio, Anushka added | ETA with Anushka | ☐ |
+| 6. Privacy, terms, and data deletion pages live | ETA's website manager (Anushka drafts) | ☐ |
+| 7. App settings filled | ETA with Anushka | ☐ |
+| 8. Test calls, videos, and request submitted | Anushka with ETA | ☐ |
 | 8. App approved | Meta | ☐ |
-| 9. App Live, Olee AI told | ETA with Olee AI | ☐ |
+| 9. App Live, Anushka told | ETA with Anushka | ☐ |
 
 ---
 
@@ -397,9 +398,9 @@ The form has a few sections. Go through them in order.
 | I cannot see **Security Center** or **Start verification**. | You may not have full control of the business portfolio. Ask the person who created it to give you full control (**Settings** → **People** → your name → **Full control**). |
 | Meta says the documents do not match. | Make the business name, address, and phone in **Business info** exactly the same as on the documents, letter for letter. Then resubmit. |
 | The domain will not verify. | Check that the website manager published the change. For a TXT record, wait up to 72 hours and try again. |
-| A Page belongs to another business portfolio. | Stop and tell Olee AI before doing anything. |
-| **Request advanced access** is grey. | The app has not made its test call yet. Tell Olee AI. |
-| Meta rejected a permission. | Send the rejection message to Olee AI. |
+| A Page belongs to another business portfolio. | Stop and tell Anushka before doing anything. |
+| **Request advanced access** is grey. | The app has not made its test call yet. Tell Anushka. |
+| Meta rejected a permission. | Send the rejection message to Anushka. |
 
 ---
 
