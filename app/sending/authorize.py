@@ -15,6 +15,7 @@ from app.budget.blockers import paused
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.messages import Message, MessageVersion
+from app.db.models.pages import Page
 from app.db.settings import reply_deadline
 from app.messages.render import NoVariant, render
 from app.routing.decide import attachment_reason
@@ -72,6 +73,8 @@ def _gate(session: Session, conv: Conversation, event: Event, message: Message) 
     """The handoff reason of the first gate that fails, or None."""
     if (reason := paused(session, conv.page_id)) is not None:
         return reason
+    if session.scalar(select(Page.status).where(Page.id == conv.page_id)) != "active":
+        return "MANUAL_PAUSE"  # the Page was removed after the reply was queued (PAGE-04)
     if message.status != "enabled":
         return "MESSAGE_DISABLED"
     now = session.scalar(select(func.now()))

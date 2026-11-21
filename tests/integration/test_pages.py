@@ -30,10 +30,10 @@ def two_pages(monkeypatch, fake_meta):
         sql("UPDATE pages SET token_encrypted = :t WHERE id = :p", t=encrypt("tok-one"), p=PAGE)
         flow.add_page(P2, "Shop IN", token_encrypted=encrypt("tok-two"))
         pages.forget_connected()
-        meta_graph._client.cache_clear()
+        meta_graph.forget_clients()
         yield fake_meta
     pages.forget_connected()
-    meta_graph._client.cache_clear()
+    meta_graph.forget_clients()
 
 
 def hello(page_id: str, text: str, key: str = "T_HELLO", **extra) -> dict:
@@ -270,3 +270,92 @@ def test_the_spreadsheet_follows_the_pages_languages():
     assert row["buttons"] == "T_SHEET_BTN | T_SHEET | Go | போ"
     with transaction() as session, pytest.raises(Exception, match="unknown columns: si_text"):
         messages_csv.import_csv(session, P2, "key,si_text\nT_SHEET,x\n", user)
+
+
+def test_shadow_mode_tries_a_page_whose_ai_is_off(monkeypatch):
+    from app.routing import shadow
+
+    queued = []
+    monkeypatch.setattr(get_settings(), "mode", "shadow")
+    monkeypatch.setattr(shadow, "enqueue", queued.append)
+    flow.make_catalog({"T_M": {"variants": {"en": {"text": "x"}}, "model_available": True,
+                               "description": "Answers questions about getting started."}},
+                      page_id=P2)  # fmt: skip
+    sql("UPDATE pages SET model_languages = '{}' WHERE id = :p", p=P2)  # a new Page: AI off
+    post(wh.text("u1", "how do i get started with this please", page_id=P2))
+    flow.run_jobs("decide", pages=(P2,))
+    assert decisions("u1", P2)[-1].handoff_reason == "NO_MATCH"  # as rules only would
+    assert len(queued) == 1  # but the model is tried in the background (design §10.5)
+
+
+def test_removing_a_page_ends_its_blockers_and_stops_its_queued_replies(two_pages):
+    flow.make_catalog(hello(P2, "Hi from IN"), page_id=P2)
+    user = flow.flow_user()
+    post(wh.text("u1", "hello there", page_id=P2))
+    flow.run_jobs("decide", pages=(P2,))
+    assert outbound("u1", P2).status == "queued"
+    with transaction() as session:
+        blockers.open_blocker(session, "META_PERMISSION", "test", user, P2)
+        pages.remove_page(session, P2, user)
+    active = "SELECT count(*) FROM automation_blockers WHERE page_id = :p AND resolved_at IS NULL"
+    assert sql(active, p=P2).scalar() == 0  # nothing left that no screen could clear
+    flow.run_jobs("send", pages=(P2,))
+    assert two_pages.calls("/me/messages") == []  # the send gate stops it (PAGE-04)
+    assert outbound("u1", P2).status == "cancelled"
+
+
+def test_a_language_cannot_take_an_alphabet_another_language_on_its_page_uses():
+    user = flow.flow_user()
+    with transaction() as session:
+        pages.add_language(session, "ta", "Tamil", "தமிழ்", "Taml", user)
+        pages.update_page(
+            session, P2, user, name="Shop IN", languages=["si", "ta"], model_languages=[],
+            human_label="Talk", start_message_key=None,
+        )  # fmt: skip
+    with transaction() as session, pytest.raises(pages.PageError, match="Shop IN"):
+        pages.update_language(session, "ta", "Tamil", "தமிழ்", "Sinh", user)
+    with transaction() as session, pytest.raises(pages.PageError, match="already in the list"):
+        pages.add_language(session, "si-latn", "Singlish", "S", None, user)  # capitals do not count
+
+
+def test_a_start_message_must_be_enabled():
+    from app.messages import versions
+
+    user = flow.flow_user()
+    ids = flow.make_catalog({"T_START": {"variants": {"en": {"text": "Hi"}}}}, page_id=P2)
+    with transaction() as session:
+        versions.disable(session, ids["T_START"], user)
+    with transaction() as session, pytest.raises(pages.PageError, match="enabled message"):
+        pages.update_page(
+            session, P2, user, name="Shop IN", languages=["en"], model_languages=[],
+            human_label="Talk", start_message_key="T_START",
+        )  # fmt: skip
+
+
+def test_a_replaced_token_closes_the_old_client():
+    old = meta_graph.graph(P2)
+    sql("UPDATE pages SET token_encrypted = :t WHERE id = :p", t=encrypt("tok-next"), p=P2)
+    new = meta_graph.graph(P2)
+    assert new is not old and old.client.is_closed and not new.client.is_closed
+    assert meta_graph.graph(P2) is new  # kept while the token stays
+
+
+def test_demo_clear_removes_demo_rows_from_before_pages(monkeypatch):
+    from app.budget.periods import current_period
+    from app.tools import demo
+
+    user = flow.flow_user()
+    ids = flow.make_catalog({"DEMO_OLD": {"variants": {"en": {"text": "old demo"}}}})
+    with transaction() as session:
+        period = current_period(session, PAGE, lock=True)
+        period.settled_micro = 1_000
+        session.add(ModelAttempt(request_id=__import__("uuid").uuid4(), period_id=period.id,
+                                 purpose="live", model=demo.MODEL, price_version="demo",
+                                 reserved_micro=10, cost_micro=400, state="settled"))  # fmt: skip
+    with transaction() as session:
+        demo.clear(session)
+    assert sql("SELECT count(*) FROM messages WHERE id = :i", i=ids["DEMO_OLD"]).scalar() == 0
+    settled = sql("SELECT settled_micro FROM budget_periods WHERE page_id = :p AND "
+                  "period_start <= now() AND period_end > now()", p=PAGE).scalar()  # fmt: skip
+    assert settled == 600
+    del user

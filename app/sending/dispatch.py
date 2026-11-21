@@ -27,6 +27,7 @@ from app.jobs.tasks import HANDLERS, backoff
 from app.messages.render import PLACEHOLDER
 from app.meta import errors
 from app.meta import graph as meta_graph
+from app.meta.tokens import TokenKeyError
 from app.sending.authorize import Dispatch, authorize
 from app.sending.profile import fetch_first_name
 from app.sending.reconcile import hand_off, mark_sent
@@ -79,9 +80,13 @@ HANDLERS["send"] = handle_send
 
 def send(ready: Dispatch) -> tuple[errors.Outcome, str | None]:
     try:
-        response = meta_graph.graph(ready.page_id).send_message(
-            ready.psid, ready.text, ready.quick_replies, ready.metadata
-        )
+        client = meta_graph.graph(ready.page_id)
+    except TokenKeyError:  # the token cannot be read: an admin must fix the key (§26.2)
+        return errors.Outcome(errors.AUTH, "token_key"), None
+    except Exception as exc:  # the token could not be loaded; nothing was sent, so retry
+        return errors.Outcome(errors.RETRYABLE, f"graph_setup:{type(exc).__name__}"), None
+    try:
+        response = client.send_message(ready.psid, ready.text, ready.quick_replies, ready.metadata)
     except httpx.HTTPError as exc:
         return errors.classify(exc), None
     outcome = errors.classify(response)

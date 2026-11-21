@@ -6,7 +6,7 @@ Authorization header, never in a URL, so it cannot reach a log line. Each Page h
 token, stored encrypted; `graph(page_id)` builds that Page's client.
 """
 
-from functools import lru_cache
+import threading
 from typing import Any
 
 import httpx
@@ -85,12 +85,36 @@ def client_for(token: str, page_id: str = "me") -> Graph:
 
 def graph(page_id: str) -> Graph:
     """The client for a connected Page. Reads its token each call, so a replaced token is
-    used at once; clients are cached per token. Tests replace this function."""
+    used at once. One client per Page is kept; a replaced one is closed. Tests replace this
+    function.
+
+    ponytail: one small query per Graph call; resolve the client once per job if Graph calls
+    ever become frequent enough for it to matter.
+    """
     with transaction() as session:
         blob = session.scalar(select(Page.token_encrypted).where(Page.id == page_id))
-    return _client(page_id, bytes(blob) if blob is not None else None)
+    blob = bytes(blob) if blob is not None else None
+    with _LOCK:
+        kept = _CLIENTS.get(page_id)
+        if kept is not None and kept[0] == blob:
+            return kept[1]
+    client = client_for(decrypt(blob) if blob is not None else "", page_id)
+    with _LOCK:
+        old = _CLIENTS.get(page_id)
+        _CLIENTS[page_id] = (blob, client)
+    if old is not None:
+        old[1].client.close()  # its connections; a call still using it gets an httpx error
+    return client
 
 
-@lru_cache(maxsize=32)
-def _client(page_id: str, blob: bytes | None) -> Graph:
-    return client_for(decrypt(blob) if blob is not None else "", page_id)
+def forget_clients() -> None:
+    """Close every kept client (tests, and after a restore)."""
+    with _LOCK:
+        kept = list(_CLIENTS.values())
+        _CLIENTS.clear()
+    for _, client in kept:
+        client.client.close()
+
+
+_LOCK = threading.Lock()
+_CLIENTS: dict[str, tuple[bytes | None, Graph]] = {}

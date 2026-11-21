@@ -22,11 +22,9 @@ from app.db.settings import get_setting
 from app.pages import language_codes
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN
-from app.tools import messenger_profile
 from app.tools.messages import DOMAIN_RE
 
 MAX_TERM = 100
-MAX_ICE_BREAKERS = messenger_profile.MAX_ICE_BREAKERS
 HOUR_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 # name: (minimum, maximum, default), design §6.7
 NUMBERS = {
@@ -96,7 +94,7 @@ def _apply(request, staff, action, next_url="/settings"):
     try:
         with transaction() as session:
             action(session)
-    except (SettingsError, messenger_profile.ProfileError) as exc:
+    except SettingsError as exc:
         return _settings_page(request, staff, error=str(exc), status=400)
     return back(next_url, "/settings")
 

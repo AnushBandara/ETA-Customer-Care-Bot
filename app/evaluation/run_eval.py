@@ -34,9 +34,9 @@ from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision
 from app.db.models.eval import EvalCase, EvalResult, EvalRun
 from app.db.models.messages import Message
-from app.db.models.pages import Page
 from app.db.session import SessionLocal, get_engine, transaction
 from app.jobs.locks import conversation_lock
+from app.pages import oldest_page
 from app.routing import model_client
 from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide
 from app.routing.language import detect, resolve
@@ -61,9 +61,7 @@ def page_key(text: str, page_keys: dict[str, list[str]]) -> str | None:
 
 def default_page(session) -> str:
     """The oldest connected Page."""
-    page_id = session.scalar(
-        select(Page.id).where(Page.status == "active").order_by(Page.created_at, Page.id).limit(1)
-    )
+    page_id = oldest_page(session)
     if page_id is None:
         raise ValueError("no connected Page: add one in the dashboard first")
     return page_id

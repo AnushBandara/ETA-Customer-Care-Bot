@@ -13,7 +13,7 @@ import sys
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.budget.periods import current_period
@@ -218,12 +218,30 @@ def clear(session: Session) -> int:
         session.execute(delete(model).where(model.conversation_id.in_(convs)))
     removed = session.execute(delete(Conversation).where(Conversation.page_id == PAGE)).rowcount
     periods = select(BudgetPeriod.id).where(BudgetPeriod.page_id == PAGE)
-    session.execute(delete(ModelAttempt).where(ModelAttempt.period_id.in_(periods)))
+    # Demo calls seeded before Pages existed sit in a live Page's period: undo their totals.
+    for attempt in session.scalars(
+        select(ModelAttempt).where(
+            ModelAttempt.model == MODEL, ~ModelAttempt.period_id.in_(periods)
+        )
+    ):
+        period = session.get(BudgetPeriod, attempt.period_id, with_for_update=True)
+        if attempt.state == "settled":
+            period.settled_micro = max(0, period.settled_micro - (attempt.cost_micro or 0))
+        else:
+            period.reserved_micro = max(0, period.reserved_micro - attempt.reserved_micro)
+    session.execute(
+        delete(ModelAttempt).where(
+            or_(ModelAttempt.period_id.in_(periods), ModelAttempt.model == MODEL)
+        )
+    )
     session.execute(delete(CapChange).where(CapChange.period_id.in_(periods)))
     session.execute(delete(BudgetPeriod).where(BudgetPeriod.page_id == PAGE))
     session.execute(delete(AutomationBlocker).where(AutomationBlocker.page_id == PAGE))
     session.execute(delete(PageLabel).where(PageLabel.page_id == PAGE))
-    demo = session.scalars(select(Message.id).where(Message.page_id == PAGE)).all()
+    # The demo Page's messages, and DEMO_* messages seeded before Pages existed.
+    demo = session.scalars(
+        select(Message.id).where(or_(Message.page_id == PAGE, Message.key.like("DEMO\\_%")))
+    ).all()
     session.execute(
         delete(AuditLog).where(
             AuditLog.target_type == "message", AuditLog.target_id.in_([str(i) for i in demo])

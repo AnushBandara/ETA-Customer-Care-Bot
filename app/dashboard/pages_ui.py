@@ -174,10 +174,11 @@ async def change_ice_breakers(request: Request, page_id: str, staff: Admin):
 @router.post("/pages/{page_id}/token")
 def change_token(request: Request, page_id: str, staff: Admin,
                  token: Annotated[str, Form()] = ""):  # fmt: skip
-    def action(session):
-        replace_token(session, page_id, token, staff.id)
-
-    return _act(request, page_id, staff, action, "The new token is saved.")
+    try:
+        replace_token(page_id, token, staff.id)
+    except PageError as exc:
+        return _page_view(request, page_id, staff, error=str(exc), status=400)
+    return _page_view(request, page_id, staff, notice="The new token is saved.")
 
 
 @router.post("/pages/{page_id}/pause")

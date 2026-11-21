@@ -21,12 +21,13 @@ from sqlalchemy import delete, func, select, update
 
 from app.db.models.conversations import Conversation
 from app.db.models.handoffs import ContactLabel, Handoff, LabelDefinition
-from app.db.models.pages import Page, PageLabel
+from app.db.models.pages import PageLabel
 from app.db.session import transaction
 from app.handoff.handoff import HUMAN_NEEDED
 from app.handoff.labels import set_label
 from app.meta import errors
 from app.meta import graph as meta_graph
+from app.pages import active_pages
 
 MAX_PAGES = 50  # 100 labels a page
 
@@ -116,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--page", help="one Page ID (default: every connected Page)")
     args = parser.parse_args(argv)
     with transaction() as session:
-        pages = [args.page] if args.page else connected(session)
+        pages = [args.page] if args.page else [p.id for p in active_pages(session)]
     status = 0
     for page_id in pages:
         try:
@@ -127,10 +128,6 @@ def main(argv: list[str] | None = None) -> int:
             continue
         print(f"Page {page_id}: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
     return status
-
-
-def connected(session) -> list[str]:
-    return list(session.scalars(select(Page.id).where(Page.status == "active").order_by(Page.id)))
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -123,3 +123,24 @@ def test_handlers_and_tasks_are_registered_for_every_worker():
         assert module in celery.conf.include
     assert "app.sending.reconcile.resolve_dispatching_sends" in celery.tasks
     assert "app.sending.profile.refresh_profiles" in celery.tasks
+
+
+def test_a_page_token_that_cannot_be_read_is_a_definite_auth_failure(monkeypatch):
+    # Nothing left the process, so the reply is not left 'possibly sent' (REL-01, §26.2).
+    from app.meta.tokens import TokenKeyError
+
+    def unreadable(page_id):
+        raise TokenKeyError("the Page token cannot be read with this PAGE_TOKEN_KEY")
+
+    monkeypatch.setattr(meta_graph, "graph", unreadable)
+    outcome, mid = dispatch.send(READY)
+    assert (outcome.kind, outcome.reason, mid) == (errors.AUTH, "token_key", None)
+
+
+def test_a_token_that_cannot_be_loaded_is_retried(monkeypatch):
+    def database_down(page_id):
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(meta_graph, "graph", database_down)
+    outcome, _ = dispatch.send(READY)
+    assert (outcome.kind, outcome.reason) == (errors.RETRYABLE, "graph_setup:ConnectionError")

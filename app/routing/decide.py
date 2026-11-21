@@ -235,9 +235,10 @@ class Turn:
     def model(self) -> "str | ModelCall":
         """No rule matched: the model may choose, depending on MODE (plan S12.4)."""
         mode = EVALUATION_MODES.get(self.evaluation, get_settings().mode)
-        # Live, the model is on only for the Page's model languages; an evaluation tries all
-        # of the Page's languages, so a new one can be tested first (LANG-04).
-        allowed = self.page.languages if self.evaluation else self.page.model_languages
+        # Live, the model is on only for the Page's model languages; an evaluation or shadow
+        # mode tries all of the Page's languages, so a new one can be tested first (LANG-04).
+        trial = self.evaluation is not None or mode == "shadow"
+        allowed = self.page.languages if trial else self.page.model_languages
         language = self.resolution.language
         if mode == "rules_only" or not allowed or (language and language not in allowed):
             return self.handoff("NO_MATCH")  # rules only for this turn

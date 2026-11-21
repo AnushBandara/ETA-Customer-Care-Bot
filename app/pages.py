@@ -12,11 +12,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import any_, func, literal, select, update
 from sqlalchemy.orm import Session
 
 from app.budget.blockers import open_blocker, resolve_blocker
 from app.budget.periods import current_period
+from app.db.models.budget import AutomationBlocker
 from app.db.models.messages import Message
 from app.db.models.pages import BUILTIN_LANGUAGES, Language, Page
 from app.db.models.system import AuditLog
@@ -26,13 +27,14 @@ from app.meta import graph as meta_graph
 from app.meta.tokens import encrypt
 from app.routing.language import SCRIPTS
 from app.routing.model_client import BUILTIN, Languages
+from app.tools.messenger_profile import MAX_MENU_TITLE
 
 log = logging.getLogger(__name__)
 
 RELOAD_SECONDS = 30.0  # how long the webhook trusts its list of connected Pages (§26.3)
 UNKNOWN_RELOAD_SECONDS = 5.0  # an event for an unknown Page reloads it, at most this often
 MAX_NAME = 100
-MAX_MENU_LABEL = 30  # Meta persistent menu title limit
+MAX_MENU_LABEL = MAX_MENU_TITLE  # Meta persistent menu title limit
 CODE_RE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")  # BCP 47 style: ta, hi, si-Latn
 _connected: tuple[float, frozenset[str]] = (0.0, frozenset())
 
@@ -72,6 +74,13 @@ def language_codes(session: Session) -> list[str]:
     """Every language in the shared list, built-in first (LANG-04)."""
     return list(
         session.scalars(select(Language.code).order_by(Language.builtin.desc(), Language.code))
+    )
+
+
+def oldest_page(session: Session) -> str | None:
+    """The first connected Page, for tools run without --page."""
+    return session.scalar(
+        select(Page.id).where(Page.status == "active").order_by(Page.created_at, Page.id).limit(1)
     )
 
 
@@ -186,15 +195,17 @@ def setup_page(page_id: str) -> list[str]:
     return problems
 
 
-def replace_token(session: Session, page_id: str, token: str, user_id: int) -> None:
-    """Save a new token for a connected Page, after Meta confirms it is this Page's."""
-    page = _page(session, page_id)
+def replace_token(page_id: str, token: str, user_id: int) -> None:
+    """Save a new token for a connected Page, after Meta confirms it is this Page's. The
+    call to Meta happens before the transaction, as in add_page."""
     checked = check_token(token)
-    if checked.page_id != page.id:
+    if checked.page_id != page_id:
         raise PageError("This token belongs to another Page.")
-    page.token_encrypted = encrypt(token.strip())
-    page.token_checked_at = func.now()
-    _audit(session, user_id, "page_token", page.id, {})
+    with transaction() as session:
+        page = _page(session, page_id)
+        page.token_encrypted = encrypt(token.strip())
+        page.token_checked_at = func.now()
+        _audit(session, user_id, "page_token", page.id, {})
 
 
 def update_page(session: Session, page_id: str, user_id: int, *, name: str,
@@ -220,9 +231,11 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
         problems.append(f"'Talk to a person' label: 1-{MAX_MENU_LABEL} characters.")
     key = (start_message_key or "").strip() or None
     if key and not session.scalar(
-        select(Message.id).where(Message.page_id == page.id, Message.key == key)
+        select(Message.id).where(
+            Message.page_id == page.id, Message.key == key, Message.status == "enabled"
+        )
     ):
-        problems.append(f"Start message {key} is not a message of this Page.")
+        problems.append(f"Start message {key} is not an enabled message of this Page.")
     try:
         name = _name(name)
     except PageError as exc:
@@ -267,6 +280,12 @@ def remove_page(session: Session, page_id: str, user_id: int) -> None:
     page = _page(session, page_id)
     page.status = "removed"
     page.token_encrypted = None
+    # Its blockers end with it: nothing can clear them later (the Page leaves every screen).
+    session.execute(
+        update(AutomationBlocker)
+        .where(AutomationBlocker.page_id == page.id, AutomationBlocker.resolved_at.is_(None))
+        .values(resolved_at=func.now(), resolved_by=user_id)
+    )
     _audit(session, user_id, "page_remove", page.id, {})
     forget_connected()
 
@@ -286,8 +305,8 @@ def add_language(session: Session, code: str, name: str, menu_label: str, script
     problems = []
     if not CODE_RE.fullmatch(code):
         problems.append("Code: a short language code such as ta or hi.")
-    elif session.get(Language, code) is not None:
-        problems.append(f"{code} is already in the list.")
+    elif session.scalar(select(Language.code).where(func.lower(Language.code) == code.lower())):
+        problems.append(f"{code} is already in the list.")  # si-latn is si-Latn (CSV columns)
     name, menu_label, script = _language_fields(name, menu_label, script, problems)
     if problems:
         raise PageError(" ".join(problems))
@@ -309,10 +328,29 @@ def update_language(session: Session, code: str, name: str, menu_label: str,
     name, menu_label, script = _language_fields(name, menu_label, script, problems)
     if language.builtin and script != language.script:
         problems.append("The alphabet of a built-in language cannot change.")
+    if script is not None and script != language.script:
+        problems += _script_clashes(session, code, script)
     if problems:
         raise PageError(" ".join(problems))
     language.name, language.menu_label, language.script = name, menu_label, script
     _audit(session, user_id, "language_update", code, {})
+
+
+def _script_clashes(session: Session, code: str, script: str) -> list[str]:
+    """Pages where this language would share its alphabet with another of their languages."""
+    others = set(
+        session.scalars(
+            select(Language.code).where(Language.script == script, Language.code != code)
+        )
+    )
+    names = [
+        page.name
+        for page in session.scalars(select(Page).where(literal(code) == any_(Page.languages)))
+        if others & set(page.languages)
+    ]
+    if not names:
+        return []
+    return [f"Another language on {', '.join(names)} already uses this alphabet."]
 
 
 def _language_fields(name, menu_label, script, problems: list[str]):

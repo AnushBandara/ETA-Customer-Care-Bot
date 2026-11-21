@@ -49,7 +49,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models.messages import AllowedLinkDomain, Message, MessageVersion
-from app.db.models.pages import Page
 from app.db.models.users import User
 from app.db.session import transaction
 from app.messages.validate import validate_version
@@ -62,15 +61,14 @@ from app.messages.versions import (
     rename,
     save_version,
 )
+from app.pages import oldest_page
 
 DOMAIN_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
 def default_page(session: Session) -> str:
     """The oldest connected Page, for tools run without --page."""
-    page_id = session.scalar(
-        select(Page.id).where(Page.status == "active").order_by(Page.created_at, Page.id).limit(1)
-    )
+    page_id = oldest_page(session)
     if page_id is None:
         raise InvalidMessage(["no connected Page: add one in the dashboard first"])
     return page_id
