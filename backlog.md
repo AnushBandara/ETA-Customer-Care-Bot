@@ -721,6 +721,14 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 43. Demo done (docs/demo-done)
+
+- **Asked (2026-11-21):** the user did the demo on the test Page with Jev replying live, and asked to mark it done.
+- **Changed:** removed the demo from "Next steps"; noted it in `CLAUDE.md`.
+- **Files:** `backlog.md`, `CLAUDE.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -736,9 +744,8 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **The user's demo** on the test Page, with Jev replying live (dev only).
-2. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
-3. **S24: multiple Pages and languages** (design §26), before the real Pages.
-4. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-5. **Remind the user** about the translation option (`futurework.md`) after S24.
-6. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
+2. **S24: multiple Pages and languages** (design §26), before the real Pages.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+4. **Remind the user** about the translation option (`futurework.md`) after S24.
+5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
