@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
 from app.dashboard.auth import Admin, Rep
-from app.dashboard.common import audit, back, now, page
+from app.dashboard.common import audit, back, now, page, page_names, scope_ids
 from app.dashboard.queue import MESSAGING_WINDOW
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
@@ -32,11 +32,14 @@ MAX_EVIDENCE = 500
 router = APIRouter()
 
 
-def search(session, q: str) -> list[Conversation]:
-    """By reference (`123`, `#123`, or `C123`) or by first name; newest activity first."""
+def search(session, q: str, pages: list[str] | None = None) -> list[Conversation]:
+    """By reference (`123`, `#123`, or `C123`) or by first name; newest activity first. Only
+    the given Pages (None: every Page)."""
     query = select(Conversation).order_by(
         Conversation.last_inbound_at.desc().nulls_last(), Conversation.id.desc()
     )
+    if pages is not None:
+        query = query.where(Conversation.page_id.in_(pages))
     q = q.strip()
     if q:
         number = q.lstrip("#Cc")
@@ -106,8 +109,9 @@ def timeline(session, conv: Conversation) -> list[dict]:
 @router.get("/conversations", response_class=HTMLResponse)
 def conversations_page(request: Request, staff: Rep, q: str = ""):
     with transaction() as session:
-        found = search(session, q)
-    return page(request, "conversations.html", staff, conversations=found, q=q)
+        found = search(session, q, scope_ids(session, request))
+        names = page_names(session)
+    return page(request, "conversations.html", staff, conversations=found, q=q, names=names)
 
 
 @router.get("/conversations/{conversation_id}", response_class=HTMLResponse)
@@ -131,6 +135,7 @@ def conversation_page(request: Request, conversation_id: int, staff: Rep):
         context = {
             "conv": conv, "handoff": handoff, "labels": labels, "window": window,
             "items": items, "kinds": milestone_kinds(session),
+            "page_name": page_names(session).get(conv.page_id),
         }  # fmt: skip
     return page(request, "conversation.html", staff, **context)
 

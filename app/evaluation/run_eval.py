@@ -2,6 +2,8 @@
 
     python -m app.evaluation.run_eval --route rules [--split heldout] [--limit 100]
     python -m app.evaluation.run_eval --route rules+model --model <gateway model id>
+    ... [--page PAGE_ID]   the Page whose messages and languages are used (default: the
+                           oldest connected Page)
 
 Each case is staged as a throwaway conversation (its earlier turns, then the turn itself)
 inside a transaction that is always rolled back, and `decide` runs on it in evaluation mode
@@ -34,6 +36,7 @@ from app.db.models.eval import EvalCase, EvalResult, EvalRun
 from app.db.models.messages import Message
 from app.db.session import SessionLocal, get_engine, transaction
 from app.jobs.locks import conversation_lock
+from app.pages import oldest_page
 from app.routing import model_client
 from app.routing.decide import EVALUATION_MODES, ModelCall, act, decide
 from app.routing.language import detect, resolve
@@ -41,7 +44,6 @@ from app.routing.language import detect, resolve
 ROUTES = tuple(EVALUATION_MODES)
 STOPS_RUN = "budget_rejected"  # the evaluation key's Gateway budget is spent
 PAGE_KEYS = Path("eval/page_keys.yaml")
-PAGE = "eval"
 HANDOFF = "HANDOFF"
 
 
@@ -57,10 +59,19 @@ def page_key(text: str, page_keys: dict[str, list[str]]) -> str | None:
     return next((k for k, ps in page_keys.items() if any(p in lowered for p in ps)), None)
 
 
-def stage(session, case: EvalCase, page_keys: dict[str, list[str]] | None = None) -> Event:
-    """The case as live rows: a conversation that remembers the language of its earlier
-    customer turns, those turns, the Page's replies, and the turn to decide (now)."""
-    conv = Conversation(page_id=PAGE, psid=f"case-{case.id}-{uuid.uuid4().hex[:8]}", revision=1)
+def default_page(session) -> str:
+    """The oldest connected Page."""
+    page_id = oldest_page(session)
+    if page_id is None:
+        raise ValueError("no connected Page: add one in the dashboard first")
+    return page_id
+
+
+def stage(session, case: EvalCase, page_id: str,
+          page_keys: dict[str, list[str]] | None = None) -> Event:  # fmt: skip
+    """The case as live rows on the Page: a conversation that remembers the language of its
+    earlier customer turns, those turns, the Page's replies, and the turn to decide (now)."""
+    conv = Conversation(page_id=page_id, psid=f"case-{case.id}-{uuid.uuid4().hex[:8]}", revision=1)
     for earlier in case.context:
         if earlier["from"] == "customer":
             resolution = resolve(detect(earlier["text"]), conv)
@@ -77,16 +88,20 @@ def stage(session, case: EvalCase, page_keys: dict[str, list[str]] | None = None
         kind = ("attachment" if media else "text") if customer else "echo_staff"
         at = now - timedelta(seconds=count - i)
         session.add(Event(
-            page_id=PAGE, source_key=str(uuid.uuid4()), conversation_id=conv.id, kind=kind,
+            page_id=page_id, source_key=str(uuid.uuid4()), conversation_id=conv.id, kind=kind,
             direction="in" if customer else "out", meta_ts=at,
             text=earlier["text"] or None, attachment_types=media if customer else None,
         ))  # fmt: skip
         key = None if customer else page_key(earlier["text"], page_keys or {})
-        message_id = session.scalar(select(Message.id).where(Message.key == key)) if key else None
+        message_id = (
+            session.scalar(select(Message.id).where(Message.page_id == page_id, Message.key == key))
+            if key
+            else None
+        )
         if message_id is not None:
             conv.last_bot_message_id, conv.last_bot_sent_at = message_id, at
     event = Event(
-        page_id=PAGE, source_key=str(uuid.uuid4()), conversation_id=conv.id,
+        page_id=page_id, source_key=str(uuid.uuid4()), conversation_id=conv.id,
         kind="attachment" if case.attachment_types else "text", direction="in", meta_ts=now,
         text=case.text or None, attachment_types=case.attachment_types, actionable=True,
         revision=1,
@@ -97,18 +112,20 @@ def stage(session, case: EvalCase, page_keys: dict[str, list[str]] | None = None
     return event
 
 
-def evaluate(case: EvalCase, route: str, page_keys: dict[str, list[str]] | None = None) -> dict:
-    """One case through the route. Nothing it does to live tables is kept."""
+def evaluate(case: EvalCase, route: str, page_id: str,
+             page_keys: dict[str, list[str]] | None = None) -> dict:  # fmt: skip
+    """One case through the route on the Page. Nothing it does to live tables is kept."""
     with SessionLocal(bind=get_engine()) as session:
         try:
-            event = stage(session, case, page_keys)
+            event = stage(session, case, page_id, page_keys)
             started = time.monotonic()
             outcome = decide(session, event.id, evaluation=route)
             cost = suitability = failure = None
             if isinstance(outcome, ModelCall):
                 result = model_client.select(
-                    outcome.content, outcome.keys, "eval", outcome.request_id, outcome.max_tokens
-                )
+                    outcome.content, outcome.keys, "eval", outcome.request_id,
+                    outcome.max_tokens, outcome.languages,
+                )  # fmt: skip
                 cost, suitability = result.cost_micro, result.suitability
                 act(session, outcome.decision_id, result, evaluation=True)
                 failure = None if result.status == "ok" else f"model_{result.status}"
@@ -130,8 +147,9 @@ def evaluate(case: EvalCase, route: str, page_keys: dict[str, list[str]] | None 
 
 
 def run(route: str, split: str | None = None, limit: int | None = None,
-        note: str | None = None, page_keys: Path | None = None) -> int:  # fmt: skip
-    """Evaluate the cases (by id) and return the run id."""
+        note: str | None = None, page_keys: Path | None = None,
+        page_id: str | None = None) -> int:  # fmt: skip
+    """Evaluate the cases (by id) on a Page and return the run id."""
     if route not in ROUTES:
         raise ValueError(f"route must be one of {', '.join(ROUTES)}")
     settings = get_settings()
@@ -142,8 +160,9 @@ def run(route: str, split: str | None = None, limit: int | None = None,
             query = query.where(EvalCase.split == split)
         cases = list(session.scalars(query))
         session.expunge_all()
+        page_id = page_id or default_page(session)
         run_row = EvalRun(
-            route=route, model=settings.ai_model if with_model else None,
+            route=route, page=page_id, model=settings.ai_model if with_model else None,
             price_version=settings.ai_price_version if with_model else None,
             note=note or (f"prompt {model_client.PROMPT_VERSION}" if with_model else None),
         )  # fmt: skip
@@ -155,7 +174,7 @@ def run(route: str, split: str | None = None, limit: int | None = None,
     try:
         for case in cases:
             try:
-                values = evaluate(case, route, keys)
+                values = evaluate(case, route, page_id, keys)
             except Exception as exc:  # one broken case is recorded, the run goes on
                 values = {"path": None, "language": None, "choice": HANDOFF, "suitability": None,
                           "reason": f"eval_error:{type(exc).__name__}", "latency_ms": None,
@@ -184,11 +203,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int)
     parser.add_argument("--note")
     parser.add_argument("--page-keys", type=Path, default=PAGE_KEYS)
+    parser.add_argument("--page", help="Page ID; default the oldest connected Page")
     args = parser.parse_args(argv)
     if args.model:
         os.environ["AI_MODEL"] = args.model
         get_settings.cache_clear()
-    run_id = run(args.route, args.split, args.limit, args.note, args.page_keys)
+    run_id = run(args.route, args.split, args.limit, args.note, args.page_keys, args.page)
     print(f"Run {run_id} done. Report: python -m app.evaluation.report {run_id}")
     return 0
 

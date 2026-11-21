@@ -19,8 +19,7 @@ _PROD_REQUIRED = (
     "meta_app_id",
     "meta_app_secret",
     "meta_verify_token",
-    "meta_page_id",
-    "meta_page_access_token",
+    "page_token_key",
     "graph_api_version",
     "telegram_bot_token",
     "telegram_chat_id",
@@ -68,8 +67,12 @@ class Settings(BaseSettings):
     meta_app_id: str = ""
     meta_app_secret: SecretStr | None = None
     meta_verify_token: SecretStr | None = None
+    # Read once by migration 0007 to create the first Page (§26.8). Pages and their tokens
+    # then live in the database.
     meta_page_id: str = ""
     meta_page_access_token: SecretStr | None = None
+    # Fernet key that encrypts Page tokens in the database (§26.2). A secret file in prod.
+    page_token_key: SecretStr | None = None
     graph_api_version: str = ""
     graph_base_url: str = "https://graph.facebook.com"  # tests point it at the fake Meta
     ignored_echo_app_ids: Annotated[frozenset[str], NoDecode] = frozenset()

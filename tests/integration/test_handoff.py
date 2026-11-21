@@ -23,7 +23,8 @@ def sql(statement: str, **params):
 
 @pytest.fixture(autouse=True)
 def clean():
-    saved = sql("SELECT key, graph_label_id, enabled FROM label_definitions").all()
+    saved = sql("SELECT key, enabled FROM label_definitions").all()
+    sql("INSERT INTO pages (id, name) VALUES (:p, 'Handoff') ON CONFLICT DO NOTHING", p=PAGE)
     yield
     sql(
         "DELETE FROM audit_log WHERE target_type = 'handoff' AND target_id IN "
@@ -46,13 +47,10 @@ def clean():
     sql("DELETE FROM conversations WHERE page_id = :p", p=PAGE)
     sql("DELETE FROM messages WHERE key LIKE 'HO-%'")
     sql("DELETE FROM users WHERE email = 'staff@handoff.test'")
-    for key, graph_label_id, enabled in saved:
-        sql(
-            "UPDATE label_definitions SET graph_label_id = :g, enabled = :e WHERE key = :k",
-            k=key,
-            g=graph_label_id,
-            e=enabled,
-        )
+    sql("DELETE FROM page_labels WHERE page_id = :p", p=PAGE)
+    sql("DELETE FROM pages WHERE id = :p", p=PAGE)
+    for key, enabled in saved:
+        sql("UPDATE label_definitions SET enabled = :e WHERE key = :k", k=key, e=enabled)
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +62,11 @@ def published(monkeypatch):
 
 @pytest.fixture
 def mapped():
-    sql("UPDATE label_definitions SET graph_label_id = 'g-' || key")
+    sql(
+        "INSERT INTO page_labels (page_id, label_key, graph_label_id) "
+        "SELECT :p, key, 'g-' || key FROM label_definitions",
+        p=PAGE,
+    )
 
 
 @pytest.fixture
@@ -190,13 +192,19 @@ def test_open_handoff_needs_the_conversation_lock(conv):
 def test_label_mapped_after_opening_is_set_on_the_next_open(conv):
     open_(conv, "NO_MATCH")
     assert label(conv) is None
-    sql("UPDATE label_definitions SET graph_label_id = 'g-1' WHERE key = 'HUMAN_NEEDED'")
+    sql(
+        "INSERT INTO page_labels (page_id, label_key, graph_label_id) "
+        "VALUES (:p, 'HUMAN_NEEDED', 'g-1')",
+        p=PAGE,
+    )
     open_(conv, "IMAGE")
     assert (label(conv).desired, label(conv).desired_seq) == (True, 1)
 
 
 def test_open_handoff_cancels_unsent_work(conv):
-    message = sql("INSERT INTO messages (key, name) VALUES ('HO-1', 'm') RETURNING id").scalar()
+    message = sql(
+        "INSERT INTO messages (page_id, key, name) VALUES (:p, 'HO-1', 'm') RETURNING id", p=PAGE
+    ).scalar()
     decisions, outbound = {}, {}
     for n, (d_status, o_status) in enumerate(
         [
@@ -289,7 +297,7 @@ def test_attachment_reason_clears_pending_attachment(conv, reason, pending_after
 
 
 def test_unmapped_label_still_opens_handoff(conv, published):
-    open_(conv, "NO_MATCH")  # no graph_label_id yet (setup not run)
+    open_(conv, "NO_MATCH")  # not mapped on the Page yet (setup not run)
     assert len(handoffs(conv)) == 1
     assert conversation(conv).ownership == "human"
     assert label(conv) is None

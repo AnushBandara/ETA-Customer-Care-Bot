@@ -14,6 +14,7 @@ from app.dashboard.templating import templates
 from app.db.models.decisions import ReviewItem
 from app.db.models.handoffs import Handoff
 from app.db.session import transaction
+from app.pages import active_pages
 
 router = APIRouter()
 
@@ -26,9 +27,22 @@ def live_status() -> dict:
         waiting = session.scalar(
             select(func.count()).select_from(ReviewItem).where(ReviewItem.status == "open")
         )
-        state = automation_state(
-            {b.kind for b in active_blockers(session)}, full(current_period(session))
-        )
+        states = [
+            (page.name, automation_state(
+                {b.kind for b in active_blockers(session, page.id)},
+                full(current_period(session, page.id)),
+            ))
+            for page in active_pages(session)
+        ]  # fmt: skip
+    stopped = [(name, state) for name, state in states if state != "Running"]
+    if not states:
+        state = "No connected Page"
+    elif not stopped:
+        state = "Running"
+    elif len(states) == 1:
+        state = stopped[0][1]
+    else:
+        state = "Stopped on " + ", ".join(f"{name} ({s.lower()})" for name, s in stopped)
     return {"cases": cases, "reviews": waiting, "state": state, "running": state == "Running"}
 
 

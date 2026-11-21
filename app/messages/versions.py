@@ -21,10 +21,11 @@ from app.db.models.messages import (
     MessageTrigger,
     MessageVersion,
 )
+from app.db.models.pages import Page
 from app.db.models.system import AuditLog
 from app.handoff.handoff import open_handoff
 from app.jobs.locks import conversation_lock
-from app.messages.validate import KEY_RE, LANGUAGES, Catalog, Trigger, links, validate_version
+from app.messages.validate import KEY_RE, Catalog, Trigger, links, validate_version
 from app.routing.normalize import normalize
 
 CATALOG_LOCK = {
@@ -41,41 +42,54 @@ class InvalidMessage(ValueError):
         self.errors = errors
 
 
-def load_catalog(session: Session) -> Catalog:
-    """Keys, enabled triggers and button ids, and link domains, from the lookup tables."""
-    keys = session.scalars(select(Message.key).where(Message.status != "archived")).all()
+def load_catalog(session: Session, page_id: str) -> Catalog:
+    """One Page's keys, enabled triggers and button ids, and languages, plus the link
+    domains, which every Page shares (PAGE-03)."""
+    keys = session.scalars(
+        select(Message.key).where(Message.page_id == page_id, Message.status != "archived")
+    ).all()
     owner, after = aliased(Message), aliased(Message)
     triggers = session.execute(
         select(MessageTrigger.normalized_phrase, MessageTrigger.language, after.key, owner.key)
         .join(owner, owner.id == MessageTrigger.message_id)
         .outerjoin(after, after.id == MessageTrigger.after_message_id)
+        .where(owner.page_id == page_id)
     ).all()
     buttons = session.execute(
-        select(ButtonPayload.payload, Message.key).join(
-            Message, Message.id == ButtonPayload.message_id
-        )
+        select(ButtonPayload.payload, Message.key)
+        .join(Message, Message.id == ButtonPayload.message_id)
+        .where(ButtonPayload.page_id == page_id)
     ).all()
     domains = session.scalars(select(AllowedLinkDomain.domain)).all()
+    languages = session.scalar(select(Page.languages).where(Page.id == page_id)) or []
     return Catalog(
         keys=frozenset(keys),
         triggers=tuple(Trigger(*row) for row in triggers),
         button_ids={payload.removeprefix("BTN:"): key for payload, key in buttons},
         link_domains=frozenset(d.lower() for d in domains),
+        languages=tuple(languages),
     )
 
 
-def create_message(session: Session, key: str, name: str, user_id: int) -> Message:
-    """A new message, disabled and without a version yet. The key never changes."""
+def create_message(session: Session, page_id: str, key: str, name: str, user_id: int) -> Message:
+    """A new message of a Page, disabled and without a version yet. The key never changes."""
     lock_catalog(session)
     errors = []
+    if session.get(Page, page_id) is None:
+        errors.append(f"page: no Page {page_id}")
     if not isinstance(key, str) or not KEY_RE.fullmatch(key):
         errors.append("key: 2-50 capital letters, digits, or _, starting with a letter")
-    elif session.scalar(select(Message.id).where(Message.key == key)) is not None:
-        errors.append(f"key: {key} already exists (keys are never reused)")
+    elif (
+        session.scalar(select(Message.id).where(Message.page_id == page_id, Message.key == key))
+        is not None
+    ):
+        errors.append(f"key: {key} already exists on this Page (keys are never reused)")
     errors += _name_errors(name)
     if errors:
         raise InvalidMessage(errors)
-    message = Message(key=key, name=name.strip(), status="disabled", created_by=user_id)
+    message = Message(
+        page_id=page_id, key=key, name=name.strip(), status="disabled", created_by=user_id
+    )
     session.add(message)
     session.flush()
     _audit(session, user_id, "message_create", message, {"key": key})
@@ -92,7 +106,8 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     message = _message(session, message_id)
     if message.status == "archived":
         raise InvalidMessage(["archived messages cannot change"])
-    errors = validate_version(data, message.key, load_catalog(session))
+    catalog = load_catalog(session, message.page_id)
+    errors = validate_version(data, message.key, catalog)
     if "name" in data:
         errors += _name_errors(data["name"])
     if errors:
@@ -102,8 +117,9 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     )
     number = (latest or 0) + 1
     version = MessageVersion(
-        message_id=message.id, version=number, created_by=user_id, links=links(data), **clean(data)
-    )
+        message_id=message.id, version=number, created_by=user_id, links=links(data),
+        **clean(data, catalog.languages),
+    )  # fmt: skip
     session.add(version)
     session.flush()
     message.current_version_id = version.id
@@ -138,7 +154,8 @@ def enable(session: Session, message_id: int, user_id: int) -> None:
     version = session.get(MessageVersion, message.current_version_id or 0)
     if version is None:
         raise InvalidMessage(["save a version before enabling"])
-    errors = validate_version(as_data(message, version), message.key, load_catalog(session))
+    catalog = load_catalog(session, message.page_id)
+    errors = validate_version(as_data(message, version), message.key, catalog)
     if errors:
         raise InvalidMessage(errors)
     message.status = "enabled"
@@ -183,10 +200,33 @@ def archive(session: Session, message_id: int, user_id: int) -> None:
     _audit(session, user_id, "message_archive", message, {})
 
 
-def clean(data: Mapping) -> dict[str, Any]:
+def copy_message(session: Session, message_id: int, page_id: str, user_id: int) -> Message:
+    """A disabled copy of a message on another Page, with the same key and current version
+    (§26.7). Variants and button labels in languages the target Page does not use are left
+    out. Raises InvalidMessage if the copy would not be valid there, for example when a
+    button or trigger points at a message the target Page does not have yet."""
+    source = _message(session, message_id)
+    if source.page_id == page_id:
+        raise InvalidMessage(["choose another Page"])
+    copy = create_message(session, page_id, source.key, source.name, user_id)
+    version = session.get(MessageVersion, source.current_version_id or 0)
+    if version is not None:
+        data = as_data(source, version)
+        languages = load_catalog(session, page_id).languages
+        data["variants"] = {k: v for k, v in data["variants"].items() if k in languages}
+        data["buttons"] = [
+            {**b, "labels": {k: v for k, v in b["labels"].items() if k in languages}}
+            for b in data["buttons"]
+        ]
+        save_version(session, copy.id, data, user_id)
+    _audit(session, user_id, "message_copy", copy, {"from": source.id})
+    return copy
+
+
+def clean(data: Mapping, languages: tuple[str, ...]) -> dict[str, Any]:
     """The stored form of a valid version: known fields only, in a fixed shape."""
     variants = {}
-    for lang in LANGUAGES:
+    for lang in languages:
         variant = data["variants"].get(lang)
         if variant and variant.get("text", "").strip():
             variants[lang] = {"text": variant["text"]}
@@ -237,7 +277,11 @@ def _rebuild(session: Session, message: Message) -> None:
     version = session.get(MessageVersion, message.current_version_id)
     after_keys = {t["after_key"] for t in version.triggers if t.get("after_key")}
     ids = dict(
-        session.execute(select(Message.key, Message.id).where(Message.key.in_(after_keys))).all()
+        session.execute(
+            select(Message.key, Message.id).where(
+                Message.page_id == message.page_id, Message.key.in_(after_keys)
+            )
+        ).all()
     )
     # Keyed by the unique columns, so a phrase that normalizes twice to the same row is kept once.
     rows = {
@@ -264,7 +308,11 @@ def _rebuild(session: Session, message: Message) -> None:
         session.execute(
             insert(ButtonPayload),
             [
-                {"payload": f"BTN:{b['button_id']}", "message_id": message.id}
+                {
+                    "page_id": message.page_id,
+                    "payload": f"BTN:{b['button_id']}",
+                    "message_id": message.id,
+                }
                 for b in version.buttons
             ],
         )

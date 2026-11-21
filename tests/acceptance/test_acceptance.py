@@ -210,3 +210,73 @@ def test_t12_logs_hold_no_names_texts_psids_or_tokens():
                "test-app-secret", "test-live-key", "test-telegram-token")  # fmt: skip
     for secret in secrets:
         assert secret not in logs, secret
+
+
+# --- T18 several Pages, T19 an added language (design §26) ----------------------------------
+
+P2 = "200000000000009"
+
+
+def second_page() -> None:
+    """Shop IN, with its own token and budget. The stack shares the test PAGE_TOKEN_KEY."""
+    from app.meta.tokens import encrypt
+    from tests.support import flow
+
+    META.configure(tokens={"tok-two": {"id": P2, "name": "Shop IN"}})
+    flow.add_page(P2, "Shop IN", token_encrypted=encrypt("tok-two"))
+    plain = {
+        "variants": {"en": {"text": "Hello from IN"}},
+        "triggers": [{"phrase": "plain please"}],
+    }
+    flow.make_catalog({"T_PLAIN": plain}, page_id=P2)
+
+
+def tokens(psid: str) -> list[str]:
+    return [c["headers"]["authorization"].removeprefix("Bearer ") for c in sends(psid)]
+
+
+def test_t18_each_page_answers_with_its_own_messages_token_and_budget():
+    second_page()
+    say("acc-t18", "plain please")  # the test Page
+    say("acc-t18b", "plain please", page_id=P2)  # Shop IN, just added: heard at once
+    settle()
+    assert texts("acc-t18") == ["Here it is"] and tokens("acc-t18") == ["test-page-token"]
+    assert texts("acc-t18b") == ["Hello from IN"] and tokens("acc-t18b") == ["tok-two"]
+    # Shop IN's budget runs out: only Shop IN stops (BUD-08).
+    sql("UPDATE budget_periods SET cap_micro = 0 WHERE page_id = :p", p=P2)
+    say("acc-t18c", "plain please", page_id=P2)
+    say("acc-t18d", "plain please")
+    settle()
+    assert texts("acc-t18c") == [] and texts("acc-t18d") == ["Here it is"]
+    # An unknown Page saves nothing.
+    say("acc-t18e", "plain please", page_id="999999")
+    settle()
+    assert sql("SELECT count(*) FROM conversations WHERE page_id = '999999'").scalar() == 0
+
+
+def test_t19_an_added_language_is_recognized_and_its_variant_sent():
+    from app import pages
+    from tests.support import flow
+
+    second_page()
+    user = flow.flow_user()
+    with transaction() as session:
+        pages.add_language(session, "ta", "Tamil", "தமிழ்", "Taml", user)
+        pages.update_page(
+            session, P2, user, name="Shop IN", languages=["en", "ta"], model_languages=[],
+            human_label="Talk to us", start_message_key=None,
+        )  # fmt: skip
+    flow.make_catalog({"T_TA": {"variants": {"ta": {"text": "வணக்கம்"}},
+                                "triggers": [{"phrase": "வணக்கம்"}]}}, page_id=P2)  # fmt: skip
+    say("acc-t19", "வணக்கம்", page_id=P2)
+    say("acc-t19b", "எனக்கு உதவி வேண்டும் தயவுசெய்து", page_id=P2)  # Tamil, no rule: staff
+    settle()
+    assert texts("acc-t19") == ["வணக்கம்"]
+    assert decisions_on(P2, "acc-t19")[-1].language == "ta"
+    assert texts("acc-t19b") == [] and decisions_on(P2, "acc-t19b")[-1].handoff_reason == "NO_MATCH"
+
+
+def decisions_on(page: str, psid: str):
+    from tests.support import flow
+
+    return flow.decisions(psid, page)

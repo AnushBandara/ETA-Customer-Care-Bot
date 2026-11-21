@@ -13,12 +13,12 @@ import sys
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.budget.periods import current_period, lock_period
+from app.budget.periods import current_period
 from app.config import get_settings
-from app.db.models.budget import ModelAttempt
+from app.db.models.budget import AutomationBlocker, BudgetPeriod, CapChange, ModelAttempt
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage, ReviewItem
 from app.db.models.handoffs import ContactLabel, Handoff, Milestone
@@ -30,15 +30,17 @@ from app.db.models.messages import (
     MessageTrigger,
     MessageVersion,
 )
+from app.db.models.pages import Page, PageLabel
 from app.db.models.system import AuditLog
 from app.db.models.users import User
 from app.db.session import transaction
 from app.messages import versions
 
-PAGE = "demo-page"
+PAGE = "demo-page"  # a Page of its own, so `clear` can remove everything (design §26)
 DOMAIN = "example.com"
 MODEL = "demo/model"
 BOUND = 2175  # a typical reservation, micro-USD
+DEMO_CAP = 10_000_000  # $10
 
 MESSAGES = {
     "DEMO_WELCOME": {
@@ -91,12 +93,15 @@ class DemoError(RuntimeError):
 
 def seed(session: Session, user_id: int) -> dict[str, int]:
     """Add the demo messages, conversations, replies, reviews, handoffs, and model calls."""
-    if session.scalar(select(Conversation.id).where(Conversation.page_id == PAGE).limit(1)):
+    if session.get(Page, PAGE) is not None:
         raise DemoError("Demo data already exists. Run `clear` first.")
+    session.add(Page(id=PAGE, name="Demo Page", status="active", created_by=user_id))
+    session.flush()
+    current_period(session, PAGE).cap_micro = DEMO_CAP  # so its screens show it running
     session.merge(AllowedLinkDomain(domain=DOMAIN))
     # All keys first: a button may point at a message that comes later.
     ids = {
-        key: versions.create_message(session, key, spec["name"], user_id).id
+        key: versions.create_message(session, PAGE, key, spec["name"], user_id).id
         for key, spec in MESSAGES.items()
     }
     for key, spec in MESSAGES.items():
@@ -188,7 +193,7 @@ def _handed_off(session, conv, event, at, user_id, story: str) -> None:
 
 def _attempts(session) -> None:
     """Demo model calls, with the ledger totals they would leave behind."""
-    period = current_period(session, lock=True)
+    period = current_period(session, PAGE, lock=True)
     for outcome, state, cost, source in ATTEMPTS:
         session.add(
             ModelAttempt(
@@ -212,14 +217,31 @@ def clear(session: Session) -> int:
     for model in (Milestone, ContactLabel, Job, Handoff, OutboundMessage, Decision, Event):
         session.execute(delete(model).where(model.conversation_id.in_(convs)))
     removed = session.execute(delete(Conversation).where(Conversation.page_id == PAGE)).rowcount
-    for attempt in session.scalars(select(ModelAttempt).where(ModelAttempt.model == MODEL)):
-        period = lock_period(session, attempt.period_id)
+    periods = select(BudgetPeriod.id).where(BudgetPeriod.page_id == PAGE)
+    # Demo calls seeded before Pages existed sit in a live Page's period: undo their totals.
+    for attempt in session.scalars(
+        select(ModelAttempt).where(
+            ModelAttempt.model == MODEL, ~ModelAttempt.period_id.in_(periods)
+        )
+    ):
+        period = session.get(BudgetPeriod, attempt.period_id, with_for_update=True)
         if attempt.state == "settled":
-            period.settled_micro = max(0, period.settled_micro - attempt.cost_micro)
+            period.settled_micro = max(0, period.settled_micro - (attempt.cost_micro or 0))
         else:
             period.reserved_micro = max(0, period.reserved_micro - attempt.reserved_micro)
-    session.execute(delete(ModelAttempt).where(ModelAttempt.model == MODEL))
-    demo = session.scalars(select(Message.id).where(Message.key.like("DEMO\\_%"))).all()
+    session.execute(
+        delete(ModelAttempt).where(
+            or_(ModelAttempt.period_id.in_(periods), ModelAttempt.model == MODEL)
+        )
+    )
+    session.execute(delete(CapChange).where(CapChange.period_id.in_(periods)))
+    session.execute(delete(BudgetPeriod).where(BudgetPeriod.page_id == PAGE))
+    session.execute(delete(AutomationBlocker).where(AutomationBlocker.page_id == PAGE))
+    session.execute(delete(PageLabel).where(PageLabel.page_id == PAGE))
+    # The demo Page's messages, and DEMO_* messages seeded before Pages existed.
+    demo = session.scalars(
+        select(Message.id).where(or_(Message.page_id == PAGE, Message.key.like("DEMO\\_%")))
+    ).all()
     session.execute(
         delete(AuditLog).where(
             AuditLog.target_type == "message", AuditLog.target_id.in_([str(i) for i in demo])
@@ -230,6 +252,7 @@ def clear(session: Session) -> int:
     session.execute(update(Message).where(Message.id.in_(demo)).values(current_version_id=None))
     session.execute(delete(MessageVersion).where(MessageVersion.message_id.in_(demo)))
     session.execute(delete(Message).where(Message.id.in_(demo)))
+    session.execute(delete(Page).where(Page.id == PAGE))
     return removed
 
 

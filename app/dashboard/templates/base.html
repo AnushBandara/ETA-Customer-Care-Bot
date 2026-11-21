@@ -20,7 +20,9 @@
   {% set status = live() %}
   {% set tabs = [("/", "Overview", "grid"), ("/queue", "Queue", "inbox"), ("/conversations", "Conversations", "chat"),
                  ("/reviews", "Reviews", "check-circle"), ("/messages", "Messages", "file-text"), ("/spend", "Spend", "dollar")] %}
+  {% set tabs = tabs + [("/pages", "Pages", "layers")] %}
   {% if staff.role == "admin" %}{% set tabs = tabs + [("/settings", "Settings", "sliders"), ("/users", "Users", "users")] %}{% endif %}
+  {% set choice = page_choice(request) %}
   <header class="bar">
     <div class="bar-inner">
       <a class="brand" href="/"><span class="brand-mark">{{ icon("chat") }}</span><span class="brand-name">ETA Support</span></a>
@@ -34,6 +36,20 @@
         {% endfor %}
       </nav>
       <div class="bar-end">
+        {% if choice.pages|length > 1 %}
+        {# Which Page the lists show; kept in a cookie for this browser (§26.7). #}
+        <form method="post" action="/page-filter" class="page-switch">
+          <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+          <input type="hidden" name="next" value="{{ request.url.path }}">
+          <label><span class="sr-only">Page</span>
+            <select name="page_id" aria-label="Show Page">
+              <option value=""{% if not choice.chosen %} selected{% endif %}>All Pages</option>
+              {% for id, name in choice.pages %}<option value="{{ id }}"{% if id == choice.chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+          <button type="submit" class="small secondary">Show</button>
+        </form>
+        {% endif %}
         {{ pill(status) }}
         <details class="menu">
           <summary aria-label="Account menu">{{ avatar(staff.name) }}<span class="who-name">{{ staff.name }}</span>{{ icon("chevron-down") }}</summary>

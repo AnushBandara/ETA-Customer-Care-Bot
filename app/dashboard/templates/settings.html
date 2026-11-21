@@ -79,61 +79,21 @@
 
 <section class="card" id="labels">
   <h2>Page labels</h2>
+  <p class="muted">The same labels on every Page. Each Page's labels are set up on the <a href="/pages">Pages</a> screen.</p>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Label</th><th>Page label</th><th>Mapped</th><th>Enabled</th><th>Contacts by sync status</th></tr></thead>
+      <thead><tr><th>Label</th><th>Page label</th><th>Enabled</th><th>Contacts by sync status</th></tr></thead>
       <tbody>
         {% for l in labels %}
-        <tr><td><strong>{{ l.key }}</strong></td><td>{{ l.page_label_name }}</td><td>{{ chip("Yes", "ok") if l.graph_label_id else chip("No", "warn") }}</td><td>{{ chip("Yes", "ok") if l.enabled else chip("No") }}</td>
+        <tr><td><strong>{{ l.key }}</strong></td><td>{{ l.page_label_name }}</td><td>{{ chip("Yes", "ok") if l.enabled else chip("No") }}</td>
           <td>{% for status, count in (label_counts.get(l.key) or {}).items() %}<span class="tag">{{ status }} {{ count }}</span>{% else %}—{% endfor %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <form method="post" action="/settings/labels/sync" class="spaced">{{ csrf() }}<button type="submit" class="secondary">Sync labels</button></form>
-</section>
-
-<section class="card" id="profile">
-  <h2>Messenger menu and ice breakers</h2>
-  <form method="post" action="/settings/profile">{{ csrf() }}
-    <div class="fields">
-      {% for key, label in menu.items() %}
-      <label>Menu: {{ key }} <input name="menu.{{ key }}" value="{{ label }}" maxlength="30" required></label>
-      {% endfor %}
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Ice breaker question</th><th>Payload (BTN:&lt;id&gt; or GET_STARTED)</th></tr></thead>
-        <tbody>
-          {% for i in range(max_ice_breakers) %}{% set b = ice_breakers[i] if i < ice_breakers|length else {} %}
-          <tr>
-            <td><input name="ib{{ i }}.question" value="{{ b.question or "" }}" maxlength="80" aria-label="Question {{ i + 1 }}"></td>
-            <td><input name="ib{{ i }}.payload" value="{{ b.payload or "" }}" aria-label="Payload {{ i + 1 }}"></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="spaced">
-      <button type="submit">Save</button>
-    </div>
-  </form>
-  <form method="post" action="/settings/profile/push" class="spaced">{{ csrf() }}<button type="submit" class="secondary">Push to Meta</button></form>
 </section>
 
 <div class="cols">
-  <section class="card" id="start">
-    <h2>Start message</h2>
-    <form method="post" action="/settings/start">{{ csrf() }}
-      <label>Sent when a customer taps Get Started
-        <select name="key"><option value="">None (staff answer)</option>
-          {% for k in enabled_keys %}<option value="{{ k }}"{% if k == start_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
-        </select>
-      </label>
-      <button type="submit">Save</button>
-    </form>
-  </section>
-
   <section class="card" id="alerts">
     <h2>Alert timing</h2>
     <p class="muted">Staff get these alerts in Telegram. The first one is sent when the problem starts, then a reminder until it is fixed, and a last message when it clears. The check for Facebook messages only runs during the active hours below. The "cannot reach the database" alert always reminds every 30 minutes.</p>

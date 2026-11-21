@@ -1,8 +1,10 @@
 """Spend ledger: cost bound, admission, settlement, and cap changes (design §15.1 to §15.3,
-BUD-01, BUD-03 to BUD-05). Money is integer micro-USD.
+§26.6, BUD-01, BUD-03 to BUD-05, BUD-08). Money is integer micro-USD.
 
-Every function that changes a period locks its row first, so admissions from several
-workers never share the same headroom, and lock order is always period, then attempt.
+Each Page has its own period row. Every function that changes a period locks its row first,
+so admissions from several workers never share the same headroom, and lock order is always
+period, then attempt. Blockers that come from the shared key (a Gateway rejection, a missing
+price) stop every Page.
 
 Shadow attempts (purpose 'shadow') use the evaluation key, whose own Gateway budget is
 their cap (BUD-07). They are recorded but never count against the live cap or blockers.
@@ -42,13 +44,14 @@ def usage_cost(tokens_in: int, tokens_out: int, price: ModelPrice) -> int:
 
 
 def admit(
-    session: Session, decision_id: int | None = None, purpose: str = "live"
+    session: Session, page_id: str, decision_id: int | None = None, purpose: str = "live"
 ) -> ModelAttempt | None:
-    """Reserve the cost bound for one model call (design §15.2). None means no call: the
-    turn goes to staff. Commit before calling the model, so the reservation is durable.
+    """Reserve the cost bound for one model call against the Page's budget (design §15.2).
+    None means no call: the turn goes to staff. Commit before calling the model, so the
+    reservation is durable.
     """
     live = purpose == "live"
-    period = current_period(session, lock=live)
+    period = current_period(session, page_id, lock=live)
     settings = get_settings()
     price = session.get(ModelPrice, settings.ai_price_version or "")
     if price is None or price.model != settings.ai_model:
@@ -61,7 +64,7 @@ def admit(
         price,
     )
     if live:
-        if active_blocker(session) is not None:
+        if active_blocker(session, page_id) is not None:
             return None
         if spent(period) + period.reserved_micro + bound > period.cap_micro:
             return None
@@ -112,6 +115,7 @@ def settle(
     attempt.outcome, attempt.tokens_in, attempt.tokens_out = outcome, tokens_in, tokens_out
     if outcome == "budget_rejected":
         if period is not None:  # a shadow rejection is the evaluation key's own budget
+            # The live key is shared, so every Page stops (BUD-08).
             open_blocker(session, "BUDGET", "The AI Gateway rejected a call for budget or credit.")
         cost = None
     elif cost_micro is not None:
@@ -130,16 +134,18 @@ def settle(
         period.reserved_micro -= attempt.reserved_micro
         period.settled_micro += cost
         if at_cap(period) and period.period_end > attempt.settled_at:
-            open_blocker(session, "BUDGET", "Spend reached the monthly cap.")
+            open_blocker(
+                session, "BUDGET", "Spend reached the monthly cap.", page_id=period.page_id
+            )
     return True
 
 
-def set_cap(session: Session, new_micro: int, user_id: int) -> None:
-    """Change this month's cap now, keeping spend so far (BUD-01). A cap of 0 opens NO_CAP;
-    a cap at or below spend latches BUDGET (BUD-05). Every change is recorded."""
+def set_cap(session: Session, page_id: str, new_micro: int, user_id: int) -> None:
+    """Change the Page's cap for this month now, keeping spend so far (BUD-01). A cap of 0
+    opens NO_CAP; a cap at or below spend latches BUDGET (BUD-05). Every change is recorded."""
     if new_micro < 0:
         raise ValueError("The cap cannot be negative.")
-    period = current_period(session, lock=True)
+    period = current_period(session, page_id, lock=True)
     old = period.cap_micro
     if new_micro == old:
         return
@@ -149,9 +155,11 @@ def set_cap(session: Session, new_micro: int, user_id: int) -> None:
     )
     log.info("budget cap changed for period %s", period.id)
     if new_micro == 0:
-        open_blocker(session, "NO_CAP", "The monthly cap was set to 0.", user_id)
+        open_blocker(session, "NO_CAP", "The monthly cap was set to 0.", user_id, page_id)
         return
     session.flush()
-    resolve_blocker(session, "NO_CAP", user_id)
+    resolve_blocker(session, "NO_CAP", user_id, page_id)
     if new_micro <= spent(period):
-        open_blocker(session, "BUDGET", "The cap was set at or below this month's spend.", user_id)
+        open_blocker(
+            session, "BUDGET", "The cap was set at or below this month's spend.", user_id, page_id
+        )

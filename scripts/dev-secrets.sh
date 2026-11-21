@@ -15,3 +15,11 @@ for name in pg_password redis_password; do
     echo "created $file"
   fi
 done
+# The Fernet key that encrypts Page tokens (design §26.2): 32 random bytes, URL-safe base64.
+file="secrets/page_token_key.txt"
+if [ ! -s "$file" ]; then
+  value="$(openssl rand -base64 32 | tr '+/' '-_')"
+  [ ${#value} -eq 44 ] || { echo "openssl produced no key" >&2; exit 1; }
+  printf '%s' "$value" > "$file"
+  echo "created $file"
+fi

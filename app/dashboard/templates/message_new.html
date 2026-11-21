@@ -7,6 +7,11 @@
   {% include "message_errors.html" %}
   <form method="post" action="/messages">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+    <label>Page
+      <select name="page_id" required>
+        {% for id, name in pages %}<option value="{{ id }}"{% if id == page_id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
     <label>Key (capital letters, digits, and _; it never changes)
       <input name="key" value="{{ key }}" required pattern="[A-Z][A-Z0-9_]{1,49}" placeholder="SEND_LINK">
     </label>

@@ -7,7 +7,7 @@ from app.config import Settings
 
 ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 # Supplied only as Docker secret files, never through .env.
-SECRET_FILE_ONLY = {"PG_PASSWORD", "REDIS_PASSWORD"}
+SECRET_FILE_ONLY = {"PG_PASSWORD", "REDIS_PASSWORD", "PAGE_TOKEN_KEY"}
 
 
 def read_example() -> dict[str, str]:

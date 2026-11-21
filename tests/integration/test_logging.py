@@ -51,7 +51,7 @@ def logs():
 def meta(fake_meta, monkeypatch):
     monkeypatch.setattr(tasks, "publish", lambda *args: True)
     client = meta_graph.Graph(fake_meta.url, "v23.0", "test-page-token", flow.PAGE)
-    monkeypatch.setattr(meta_graph, "graph", lambda: client)
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: client)
     with flow.cleaned():
         flow.make_catalog(SPECS)
         yield fake_meta

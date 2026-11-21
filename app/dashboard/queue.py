@@ -10,7 +10,7 @@ from sqlalchemy import any_, func, literal, select
 from sqlalchemy.orm import aliased
 
 from app.dashboard.auth import Rep
-from app.dashboard.common import back, now, page
+from app.dashboard.common import back, now, page, page_names, scope_ids
 from app.db.models.conversations import Conversation
 from app.db.models.handoffs import Handoff
 from app.db.models.users import User
@@ -23,8 +23,11 @@ OWNERS = ("all", "me", "unclaimed")
 router = APIRouter()
 
 
-def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all") -> list[dict]:
+def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all",
+                  pages: list[str] | None = None) -> list[dict]:  # fmt: skip
+    """Open cases, oldest first, on the given Pages (None: every Page)."""
     assignee = aliased(User)
+    names = page_names(session)
     query = (
         select(Handoff, Conversation, assignee.name)
         .join(Conversation, Conversation.id == Handoff.conversation_id)
@@ -34,6 +37,8 @@ def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all") 
     )
     if reason:
         query = query.where(literal(reason) == any_(Handoff.reasons))
+    if pages is not None:
+        query = query.where(Conversation.page_id.in_(pages))
     if owner == "me":
         query = query.where(Handoff.assignee_id == staff_id)
     elif owner == "unclaimed":
@@ -49,6 +54,7 @@ def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all") 
                 "id": handoff.id,
                 "conversation_id": conv.id,
                 "name": conv.first_name,
+                "page": names.get(conv.page_id),
                 "reason": handoff.primary_reason,
                 "reasons": handoff.reasons,
                 "assignee": assignee_name,
@@ -69,17 +75,17 @@ def reasons_in_use(session) -> list[str]:
     ).all()
 
 
-def paused_chats(session) -> list:
+def paused_chats(session, pages: list[str] | None = None) -> list:
     """Staff-owned chats with no open case: resolved with the bot paused (HND-02). They stay
     silent until someone returns them, so the queue lists them."""
     open_case = select(Handoff.id).where(
         Handoff.conversation_id == Conversation.id, Handoff.status == "open"
     )
+    query = select(Conversation).where(Conversation.ownership == "human", ~open_case.exists())
+    if pages is not None:
+        query = query.where(Conversation.page_id.in_(pages))
     return session.scalars(
-        select(Conversation)
-        .where(Conversation.ownership == "human", ~open_case.exists())
-        .order_by(Conversation.last_inbound_at.desc().nulls_last())
-        .limit(100)
+        query.order_by(Conversation.last_inbound_at.desc().nulls_last()).limit(100)
     ).all()
 
 
@@ -89,9 +95,10 @@ def queue_page(
 ):
     owner = owner if owner in OWNERS else "all"
     with transaction() as session:
-        rows = open_handoffs(session, staff.id, reason, owner)
+        pages = scope_ids(session, request)
+        rows = open_handoffs(session, staff.id, reason, owner, pages)
         reasons = reasons_in_use(session)
-        paused = paused_chats(session)
+        paused = paused_chats(session, pages)
     template = "queue_rows.html" if partial else "queue.html"
     return page(request, template, staff, rows=rows, reasons=reasons, reason=reason, paused=paused,
                 owner=owner, owners=OWNERS, query=request.url.query)  # fmt: skip

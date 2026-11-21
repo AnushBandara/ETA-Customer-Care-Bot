@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.intake.ingest import ingest_batch
 from app.meta.parse import to_events
 from app.meta.signature import verify
+from app.pages import connected_ids
 
 log = logging.getLogger(__name__)
 
@@ -57,13 +58,22 @@ async def receive(request: Request) -> Response:
     if not verify(raw, request.headers.get("x-hub-signature-256"), secret):
         return Response(status_code=401)  # nothing saved (MSG-01)
     try:
-        events = to_events(
-            json.loads(raw),
-            settings.meta_page_id,
-            settings.meta_app_id,
-            settings.ignored_echo_app_ids,
-        )
-    except ValueError:  # bad JSON (JSONDecodeError is a ValueError) or not a Page body
+        body = json.loads(raw)
+    except ValueError:  # JSONDecodeError is a ValueError
+        return Response(status_code=400)
+    # The Page list is read from the database, so it runs in a thread like the ingest.
+    entries = body.get("entry") if isinstance(body, dict) else None
+    named = (
+        [e.get("id") for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+    )
+    try:
+        page_ids = await run_in_threadpool(connected_ids, [str(n) for n in named if n])
+    except Exception:  # database unreachable: Meta retries (MSG-02)
+        log.warning("webhook could not read the Page list")
+        return Response(status_code=503)
+    try:
+        events = to_events(body, page_ids, settings.meta_app_id, settings.ignored_echo_app_ids)
+    except ValueError:  # not a Page body
         return Response(status_code=400)
     # Sync database work in a thread. Jobs are published after each commit; a Redis failure
     # is logged and the sweeper republishes them (design §8.4).

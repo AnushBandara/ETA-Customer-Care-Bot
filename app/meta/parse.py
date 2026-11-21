@@ -6,6 +6,7 @@ losing the rest of the batch. Deliveries, reads, reactions, and other Pages are 
 
 import hashlib
 import logging
+from collections.abc import Container
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -95,17 +96,22 @@ class NormalizedEvent:
 
 
 def to_events(
-    body: Any, page_id: str, app_id: str, ignored_echo_ids: frozenset[str] = frozenset()
+    body: Any,
+    page_ids: Container[str],
+    app_id: str,
+    ignored_echo_ids: frozenset[str] = frozenset(),
 ) -> list[NormalizedEvent]:
-    """Normalize a webhook body. Raises ValueError if it is not a Page webhook."""
+    """Normalize a webhook body. Entries of Pages not in `page_ids` are skipped (MSG-01).
+    Raises ValueError if it is not a Page webhook."""
     try:
         parsed = Body.model_validate(body)
     except ValidationError as exc:
         raise ValueError("not a Page webhook body") from exc
     events = []
     for entry in parsed.entry:
-        if entry.id != page_id:
-            continue  # another Page (MSG-01)
+        if entry.id not in page_ids:
+            continue  # not a connected Page (MSG-01, §26.3)
+        page_id = entry.id
         for raw in entry.messaging:
             try:
                 item = Messaging.model_validate(raw)

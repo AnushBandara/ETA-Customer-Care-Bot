@@ -1,8 +1,10 @@
-"""Predefined messages as a spreadsheet: CSV export and import (design §11.4).
+"""Predefined messages as a spreadsheet: CSV export and import (design §11.4, §26.7).
 
-One row is one message. The file opens in Excel and Google Sheets, and goes through the same
-checks as the editor and the YAML import (app.tools.messages), in one transaction: any error
-rolls back the whole file.
+A file holds one Page's messages, and its language columns are that Page's languages (by
+default si, si-Latn, and en; an added language such as ta adds ta_text, ta_text_no_name, and
+a button label). One row is one message. The file opens in Excel and Google Sheets, and goes
+through the same checks as the editor and the YAML import (app.tools.messages), in one
+transaction: any error rolls back the whole file.
 
 Columns (the header names; capitals, spaces, and - are ignored):
 
@@ -13,9 +15,11 @@ Columns (the header names; capitals, spaces, and - are ignored):
   model_may_choose     yes or no
   link_message         yes or no
   description          for the model; 20-500 characters when the model may choose it
-  si_text, si_latn_text, en_text                 the wording; blank removes that language
-  si_text_no_name, si_latn_text_no_name, en_text_no_name   the wording without {first_name}
-  buttons              one per line: button id | target key | si label | si-Latn label | en label
+  <lang>_text          the wording, per Page language (si_text, si_latn_text, en_text, ...);
+                       blank removes that language
+  <lang>_text_no_name  the wording without {first_name}
+  buttons              one per line: button id | target key | a label per Page language,
+                       in the Page's order
   triggers             one per line: phrase | language | after key | minutes
 
 A column that is not in the file is left as it is, so a file may hold only `key` and the
@@ -34,25 +38,42 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models.messages import Message, MessageVersion
-from app.messages.validate import LANGUAGES
-from app.messages.versions import InvalidMessage, as_data, lock_catalog
+from app.db.models.pages import BUILTIN_LANGUAGES
+from app.messages.versions import InvalidMessage, as_data, load_catalog, lock_catalog
 from app.tools.messages import import_messages
 
 MAX_BYTES = 500_000
-LANG_PREFIX = {"si": "si", "si-Latn": "si_latn", "en": "en"}
-COLUMNS = (
-    "key", "name", "status", "model_may_choose", "link_message", "description",
-    "si_text", "si_text_no_name", "si_latn_text", "si_latn_text_no_name",
-    "en_text", "en_text_no_name", "buttons", "triggers",
-)  # fmt: skip
 YES, NO = {"yes", "true", "1", "on", "y"}, {"no", "false", "0", "off", "n", ""}
 DANGER = "=+-@\t\r"  # a spreadsheet reads a cell starting with one of these as a formula
-BUTTON_FORMAT = '"button id | target key | si label | si-Latn label | en label"'
 TRIGGER_FORMAT = '"phrase | language | after key | minutes"'
 NOT_UTF8 = (
     "the file is not UTF-8 text. In Excel use Save As > CSV UTF-8; "
     "in Google Sheets use File > Download > Comma-separated values."
 )
+
+
+def prefix(language: str) -> str:
+    """The column prefix of a language: si-Latn -> si_latn."""
+    return re.sub(r"[\s\-]+", "_", language.lower())
+
+
+def columns(languages: tuple[str, ...]) -> tuple[str, ...]:
+    """The file's columns for a Page with these languages."""
+    texts = [
+        c for lang in languages for c in (f"{prefix(lang)}_text", f"{prefix(lang)}_text_no_name")
+    ]
+    return (
+        "key", "name", "status", "model_may_choose", "link_message", "description",
+        *texts, "buttons", "triggers",
+    )  # fmt: skip
+
+
+COLUMNS = columns(BUILTIN_LANGUAGES)  # a Page with the built-in languages
+
+
+def button_format(languages: tuple[str, ...]) -> str:
+    labels = " | ".join(f"{lang} label" for lang in languages)
+    return f'"button id | target key | {labels}"'
 
 
 class Change(NamedTuple):
@@ -64,13 +85,17 @@ class Change(NamedTuple):
 # --- Export --------------------------------------------------------------------------------
 
 
-def export_csv(session: Session) -> str:
-    """Every message that is not archived, at its current version."""
+def export_csv(session: Session, page_id: str) -> str:
+    """The Page's messages that are not archived, at their current version."""
+    languages = load_catalog(session, page_id).languages
+    names = columns(languages)
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(COLUMNS)
+    writer.writerow(names)
     for message in session.scalars(
-        select(Message).where(Message.status != "archived").order_by(Message.key)
+        select(Message)
+        .where(Message.page_id == page_id, Message.status != "archived")
+        .order_by(Message.key)
     ):
         version = session.get(MessageVersion, message.current_version_id or 0)
         row = {"key": message.key, "name": message.name, "status": message.status}
@@ -80,18 +105,18 @@ def export_csv(session: Session) -> str:
                 "model_may_choose": "yes" if data["model_available"] else "no",
                 "link_message": "yes" if data["link_message"] else "no",
                 "description": data["description"],
-                "buttons": "\n".join(_button_line(b) for b in data["buttons"]),
+                "buttons": "\n".join(_button_line(b, languages) for b in data["buttons"]),
                 "triggers": "\n".join(_trigger_line(t) for t in data["triggers"]),
             }  # fmt: skip
             for lang, variant in data["variants"].items():
-                row[f"{LANG_PREFIX[lang]}_text"] = variant["text"]
-                row[f"{LANG_PREFIX[lang]}_text_no_name"] = variant.get("text_no_name", "")
-        writer.writerow(_safe(row.get(column, "")) for column in COLUMNS)
+                row[f"{prefix(lang)}_text"] = variant["text"]
+                row[f"{prefix(lang)}_text_no_name"] = variant.get("text_no_name", "")
+        writer.writerow(_safe(row.get(column, "")) for column in names)
     return out.getvalue()
 
 
-def _button_line(button: dict[str, Any]) -> str:
-    labels = (button["labels"].get(lang, "") for lang in LANGUAGES)
+def _button_line(button: dict[str, Any], languages: tuple[str, ...]) -> str:
+    labels = (button["labels"].get(lang, "") for lang in languages)
     return _join([button["button_id"], button["target_key"], *labels])
 
 
@@ -141,10 +166,12 @@ def decode(raw: bytes) -> str:
         raise InvalidMessage([NOT_UTF8]) from None
 
 
-def import_csv(session: Session, text: str, user_id: int) -> list[Change]:
-    """Load the file. Raises InvalidMessage, naming the row of every problem, on any error."""
-    present, rows = _read(text)
+def import_csv(session: Session, page_id: str, text: str, user_id: int) -> list[Change]:
+    """Load the file into a Page. Raises InvalidMessage, naming the row of every problem, on
+    any error."""
     lock_catalog(session)  # before reading what the columns not in the file keep
+    languages = load_catalog(session, page_id).languages
+    present, rows = _read(text, columns(languages))
     items, row_of, before, errors = [], {}, {}, []
     for number, cells in rows:
         key = cells["key"].strip()
@@ -152,22 +179,27 @@ def import_csv(session: Session, text: str, user_id: int) -> list[Change]:
             errors.append(f"row {number}: key is empty")
             continue
         row_of.setdefault(key, number)
-        message = session.scalar(select(Message).where(Message.key == key))
+        message = session.scalar(
+            select(Message).where(Message.page_id == page_id, Message.key == key)
+        )
         current = None
         if message is not None and message.current_version_id:
             current = as_data(message, session.get(MessageVersion, message.current_version_id))
             before[key] = current
-        item, problems = _item(key, cells, present, current)
+        item, problems = _item(key, cells, present, current, languages)
         errors += [f"row {number} ({key}): {p}" for p in problems]
         items.append(item)
     if errors:
         raise InvalidMessage(errors)
     outcomes: dict[str, str] = {}
     try:
-        import_messages(session, {"messages": items}, user_id, outcomes)
+        import_messages(session, page_id, {"messages": items}, user_id, outcomes)
     except InvalidMessage as exc:
         raise InvalidMessage([_with_row(e, row_of) for e in exc.errors]) from None
-    return [_change(session, item["key"], outcomes[item["key"]], before) for item in items]
+    return [
+        _change(session, page_id, item["key"], outcomes[item["key"]], before, languages)
+        for item in items
+    ]
 
 
 def _with_row(error: str, row_of: dict[str, int]) -> str:
@@ -182,17 +214,19 @@ def _with_row(error: str, row_of: dict[str, int]) -> str:
     )
 
 
-def _change(session: Session, key: str, outcome: str, before: dict[str, Any]) -> Change:
+def _change(session: Session, page_id: str, key: str, outcome: str, before: dict[str, Any],
+            languages: tuple[str, ...]) -> Change:  # fmt: skip
     if outcome != "changed":
         return Change(key, outcome, ())
-    message = session.scalar(select(Message).where(Message.key == key))
+    message = session.scalar(select(Message).where(Message.page_id == page_id, Message.key == key))
     if key not in before:  # it had no version: the first one, or only a new name
         return Change(key, outcome, ("first version",) if message.current_version_id else ("name",))
     after = as_data(message, session.get(MessageVersion, message.current_version_id))
-    return Change(key, outcome, tuple(_diff(before[key], after)))
+    return Change(key, outcome, tuple(_diff(before[key], after, languages)))
 
 
-def _diff(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+def _diff(old: dict[str, Any], new: dict[str, Any],
+          languages: tuple[str, ...] = BUILTIN_LANGUAGES) -> list[str]:  # fmt: skip
     """Plain names of what differs between two versions' data."""
     out = [
         label
@@ -204,7 +238,7 @@ def _diff(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
         )
         if old[field] != new[field]
     ]
-    for lang in LANGUAGES:
+    for lang in languages:
         was, now = old["variants"].get(lang, {}), new["variants"].get(lang, {})
         if was.get("text") != now.get("text"):
             out.append(f"{lang} text")
@@ -214,7 +248,9 @@ def _diff(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return out
 
 
-def _read(text: str) -> tuple[set[str], list[tuple[int, dict[str, str]]]]:
+def _read(
+    text: str, allowed: tuple[str, ...] = COLUMNS
+) -> tuple[set[str], list[tuple[int, dict[str, str]]]]:
     """The header's column names, and each row as {column: cell} with its row number."""
     text = text.lstrip("﻿")
     first = re.split(r"[\r\n]", text, maxsplit=1)[0]  # Excel for Mac ends lines with \r only
@@ -223,7 +259,7 @@ def _read(text: str) -> tuple[set[str], list[tuple[int, dict[str, str]]]]:
     try:
         header = next(reader, None)
         names = [re.sub(r"[\s\-]+", "_", h.strip().lower()) for h in header or []]
-        errors = _header_errors(names)
+        errors = _header_errors(names, allowed)
         if errors:
             raise InvalidMessage(errors)
         rows = []
@@ -242,21 +278,22 @@ def _read(text: str) -> tuple[set[str], list[tuple[int, dict[str, str]]]]:
     return set(names) - {""}, rows
 
 
-def _header_errors(names: list[str]) -> list[str]:
+def _header_errors(names: list[str], allowed: tuple[str, ...] = COLUMNS) -> list[str]:
     errors = []
     if "key" not in names:
         errors.append('the first row must be the column names, including "key"')
     for name in dict.fromkeys(n for n in names if n and names.count(n) > 1):
         errors.append(f'column "{name}" appears twice')
-    unknown = [n for n in dict.fromkeys(names) if n and n not in COLUMNS]
+    unknown = [n for n in dict.fromkeys(names) if n and n not in allowed]
     if unknown and "key" in names:
-        errors.append(f"unknown columns: {', '.join(unknown)}. Allowed: {', '.join(COLUMNS)}")
+        errors.append(f"unknown columns: {', '.join(unknown)}. Allowed: {', '.join(allowed)}")
     return errors
 
 
 def _item(
-    key: str, cells: dict[str, str], present: set[str], current: dict[str, Any] | None
-) -> tuple[dict[str, Any], list[str]]:
+    key: str, cells: dict[str, str], present: set[str], current: dict[str, Any] | None,
+    languages: tuple[str, ...] = BUILTIN_LANGUAGES,
+) -> tuple[dict[str, Any], list[str]]:  # fmt: skip
     """One message in the YAML import's shape. Columns not in the file keep their value."""
     problems: list[str] = []
     base = current or {
@@ -280,8 +317,8 @@ def _item(
     if "description" in present:
         item["description"] = cells["description"]
     variants = deepcopy(base["variants"])
-    for lang, prefix in LANG_PREFIX.items():
-        text_column, plain_column = f"{prefix}_text", f"{prefix}_text_no_name"
+    for lang in languages:
+        text_column, plain_column = f"{prefix(lang)}_text", f"{prefix(lang)}_text_no_name"
         if text_column not in present and plain_column not in present:
             continue
         if text_column in present and not cells[text_column].strip():
@@ -303,7 +340,7 @@ def _item(
     if variants or current is not None:
         item["variants"] = variants
     if "buttons" in present:
-        item["buttons"] = _buttons(cells["buttons"], problems)
+        item["buttons"] = _buttons(cells["buttons"], languages, problems)
     if "triggers" in present:
         item["triggers"] = _triggers(cells["triggers"], problems)
     if "variants" not in item and (item["buttons"] or item["triggers"]):
@@ -320,17 +357,19 @@ def _flag(cell: str, column: str, problems: list[str]) -> bool:
     return word in YES
 
 
-def _buttons(cell: str, problems: list[str]) -> list[dict[str, Any]]:
+def _buttons(cell: str, languages: tuple[str, ...], problems: list[str]) -> list[dict[str, Any]]:
+    """One button per line: id | target | a label per Page language, in the Page's order."""
     out = []
     for n, line in enumerate(_lines(cell), 1):
         parts = _split(line)
-        if len(parts) != 2 + len(LANGUAGES):
-            problems.append(f"buttons line {n}: use {BUTTON_FORMAT}")
+        if len(parts) != 2 + len(languages):
+            problems.append(f"buttons line {n}: use {button_format(languages)}")
             continue
         button_id, target, *labels = parts
+        pairs = zip(languages, labels, strict=True)
         out.append({
             "button_id": button_id, "target_key": target,
-            "labels": {lang: label for lang, label in zip(LANGUAGES, labels, strict=True) if label},
+            "labels": {lang: label for lang, label in pairs if label},
         })  # fmt: skip
     return out
 

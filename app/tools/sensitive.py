@@ -31,6 +31,7 @@ from app.db.models.messages import SensitiveTerm
 from app.db.models.users import User
 from app.db.session import transaction
 from app.messages.validate import LANGUAGES
+from app.pages import language_codes
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN
 
@@ -42,8 +43,9 @@ class InvalidTerms(ValueError):
     pass
 
 
-def parse(doc: Any) -> list[dict]:
-    """Rows to store. Raises InvalidTerms listing every problem."""
+def parse(doc: Any, languages: tuple[str, ...] | list[str] = LANGUAGES) -> list[dict]:
+    """Rows to store. Raises InvalidTerms listing every problem. `languages` are the codes
+    in the shared language list (LANG-04)."""
     topics = doc.get("topics") if isinstance(doc, dict) else None
     if not isinstance(topics, dict) or not topics:
         raise InvalidTerms("the file needs a `topics` mapping")
@@ -56,11 +58,11 @@ def parse(doc: Any) -> list[dict]:
             problems.append(f"{topic!r}: a topic is lowercase letters and _")
             continue
         if not isinstance(by_language, dict):
-            problems.append(f"{topic}: list terms under any, si, si-Latn, or en")
+            problems.append(f"{topic}: list terms under any or a language code")
             continue
         for language, terms in by_language.items():
-            if language != ANY and language not in LANGUAGES:
-                problems.append(f"{topic}.{language}: not any, si, si-Latn, or en")
+            if language != ANY and language not in languages:
+                problems.append(f"{topic}.{language}: not any or one of {', '.join(languages)}")
                 continue
             for term in terms if isinstance(terms, list) else [terms]:
                 normalized = normalize(term) if isinstance(term, str) else ""
@@ -77,7 +79,7 @@ def parse(doc: Any) -> list[dict]:
 
 
 def import_terms(session: Session, doc: Any, user_id: int) -> int:
-    rows = parse(doc)
+    rows = parse(doc, language_codes(session))
     removed = session.execute(delete(SensitiveTerm)).rowcount
     session.add_all(SensitiveTerm(**row) for row in rows)
     audit(session, user_id, "terms_import", "sensitive_term", "all",

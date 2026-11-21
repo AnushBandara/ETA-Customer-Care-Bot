@@ -67,7 +67,8 @@ def test_set_label_does_nothing_for_unusable_label():
     session = FakeSession(None)
     assert labels.set_label(session, 1, "HUMAN_NEEDED", True) is None
     [check] = session.sql
-    assert "enabled" in check and "graph_label_id IS NOT NULL" in check
+    # Only an enabled label mapped on the conversation's Page (LBL-01, design §26.1).
+    assert "enabled" in check and "JOIN page_labels" in check and "conversations.id" in check
 
 
 def test_add_upserts_only_when_not_already_wanted():

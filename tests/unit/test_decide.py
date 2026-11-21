@@ -38,10 +38,13 @@ def test_handler_is_registered_for_every_worker():
     assert "app.routing.decide" in celery.conf.include
 
 
-def turn(kind, text, language=None, reason=None):
+PAGE = SimpleNamespace(id="p1", languages=["si", "si-Latn", "en"], model_languages=[])
+
+
+def turn(kind, text, language=None, reason=None, page=PAGE):
     conv = SimpleNamespace(language=language, language_reason=reason)
     event = SimpleNamespace(kind=kind, text=text)
-    return decide.Turn(None, conv, event), conv
+    return decide.Turn(None, conv, event, page), conv
 
 
 def test_clear_text_is_remembered():
@@ -105,4 +108,4 @@ def test_get_int_setting(stored, expected):
 
 
 def test_empty_text_triggers_nothing_without_a_query():
-    assert find_trigger(None, "", "en", SimpleNamespace(), None) is None
+    assert find_trigger(None, "p1", "", "en", SimpleNamespace(), None) is None

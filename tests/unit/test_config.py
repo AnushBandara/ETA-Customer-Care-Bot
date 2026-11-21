@@ -12,6 +12,7 @@ PROD_ENV = {
     "META_VERIFY_TOKEN": "verify",
     "META_PAGE_ID": "2",
     "META_PAGE_ACCESS_TOKEN": "page-token",
+    "PAGE_TOKEN_KEY": "token-key",
     "GRAPH_API_VERSION": "v23.0",
     "TELEGRAM_BOT_TOKEN": "tg-token",
     "TELEGRAM_CHAT_ID": "-100",
@@ -66,7 +67,7 @@ def test_prod_lists_every_missing_value(env):
     for name in (
         "DATABASE_URL",
         "META_APP_SECRET",
-        "META_PAGE_ACCESS_TOKEN",
+        "PAGE_TOKEN_KEY",
         "TELEGRAM_CHAT_ID",
         "BACKUP_AGE_RECIPIENT",
         "LAN_IP",
@@ -74,6 +75,8 @@ def test_prod_lists_every_missing_value(env):
     ):
         assert name in message
     assert "AI_MODEL" not in message  # rules_only needs no model
+    # Pages and their tokens live in the database (design §26.2): no single Page is required.
+    assert "META_PAGE_ID" not in message and "META_PAGE_ACCESS_TOKEN" not in message
 
 
 def test_empty_secret_counts_as_missing(env):
@@ -121,6 +124,7 @@ def test_secrets_never_shown(env):
     env(PROD_ENV)
     s = make()
     assert "page-token" not in repr(s)
+    assert "token-key" not in repr(s)
     assert "app-secret" not in str(s.model_dump())
 
 

@@ -1,19 +1,21 @@
-"""Automation blockers (design §6.6, §15.6, BUD-05, BUD-06).
+"""Automation blockers (design §6.6, §15.6, §26.6, BUD-05, BUD-06, BUD-08).
 
-Automation runs only while no blocker is active and the budget is not full. Opening one
-queues a `blocker_handoff` job that hands off every queued reply. Intake, labels, review,
-and the dashboard keep working. Resolving one never touches handoffs: resume applies to
-new turns only.
+A blocker stops one Page (page_id set) or every Page (page_id null). A Page's automation runs
+only while no blocker for it or for every Page is active and its budget is not full. Opening
+one queues a `blocker_handoff` job that hands off the queued replies it covers. Intake,
+labels, review, and the dashboard keep working. Resolving one never touches handoffs: resume
+applies to new turns only.
 """
 
 import logging
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.budget.periods import current_period, full, headroom
 from app.db.models.budget import AutomationBlocker
+from app.db.models.conversations import Conversation
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.system import AuditLog
@@ -28,30 +30,35 @@ log = logging.getLogger(__name__)
 
 # Blockers about money hand off as BUDGET_PAUSED; the rest as MANUAL_PAUSE.
 BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
-# These resolve only while the current period has budget left (plan S11.5).
+# For one Page, these resolve only while its period has budget left (plan S11.5).
 NEEDS_HEADROOM = frozenset({"BUDGET", "MANUAL_PAUSE"})
+# Blockers that always belong to one Page (§26.6). The rest may cover every Page.
+PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION"})
+ACTIVE = AutomationBlocker.resolved_at.is_(None)
 
 
 class CannotResolve(Exception):
     """The blocker must stay. The message tells the admin what to do first."""
 
 
-def active_blockers(session: Session) -> list[AutomationBlocker]:
-    """Active blockers, oldest first."""
-    return list(
-        session.scalars(
-            select(AutomationBlocker)
-            .where(AutomationBlocker.resolved_at.is_(None))
-            .order_by(AutomationBlocker.started_at, AutomationBlocker.id)
-        )
-    )
+def covers(page_id: str):
+    """The condition for blockers that stop this Page: its own and those for every Page."""
+    return or_(AutomationBlocker.page_id.is_(None), AutomationBlocker.page_id == page_id)
 
 
-def active_blocker(session: Session) -> str | None:
-    """The kind of the oldest active blocker, or None when automation may run."""
+def active_blockers(session: Session, page_id: str | None = None) -> list[AutomationBlocker]:
+    """Active blockers, oldest first: every one, or those that stop one Page."""
+    query = select(AutomationBlocker).where(ACTIVE)
+    if page_id is not None:
+        query = query.where(covers(page_id))
+    return list(session.scalars(query.order_by(AutomationBlocker.started_at, AutomationBlocker.id)))
+
+
+def active_blocker(session: Session, page_id: str) -> str | None:
+    """The kind of the oldest blocker that stops this Page, or None when it may run."""
     return session.scalar(
         select(AutomationBlocker.kind)
-        .where(AutomationBlocker.resolved_at.is_(None))
+        .where(ACTIVE, covers(page_id))
         .order_by(AutomationBlocker.started_at, AutomationBlocker.id)
         .limit(1)
     )
@@ -62,32 +69,41 @@ def pause_reason(kind: str) -> str:
     return "BUDGET_PAUSED" if kind in BUDGET_BLOCKERS else "MANUAL_PAUSE"
 
 
-def paused(session: Session) -> str | None:
-    """The handoff reason if automation must stop now, else None. Checked by decide and
-    again just before each send (BUD-05)."""
-    if (kind := active_blocker(session)) is not None:
+def paused(session: Session, page_id: str) -> str | None:
+    """The handoff reason if this Page's automation must stop now, else None. Checked by
+    decide and again just before each send (BUD-05)."""
+    if (kind := active_blocker(session, page_id)) is not None:
         return pause_reason(kind)
-    if full(current_period(session)):
+    if full(current_period(session, page_id)):
         return "BUDGET_PAUSED"  # spend plus reservations reached the cap (BUD-05)
     return None
 
 
-def open_blocker(session: Session, kind: str, details: str, user_id: int | None = None) -> bool:
-    """Open a blocker, unless one of this kind is already active. Returns True if opened.
+def open_blocker(
+    session: Session, kind: str, details: str, user_id: int | None = None,
+    page_id: str | None = None,
+) -> bool:  # fmt: skip
+    """Open a blocker for one Page, or for every Page when page_id is None, unless one of
+    this kind and scope is already active. Returns True if opened.
 
     A new blocker also queues the job that hands off queued replies (design §15.6).
     """
+    if kind in PAGE_ONLY and page_id is None:
+        raise ValueError(f"{kind} belongs to one Page")
     blocker_id = session.execute(
         insert(AutomationBlocker)
-        .values(kind=kind, details=details)
+        .values(kind=kind, details=details, page_id=page_id)
         # Literal predicate: a bound one fails once psycopg prepares the statement (S4).
-        .on_conflict_do_nothing(index_elements=["kind"], index_where=text("resolved_at IS NULL"))
+        .on_conflict_do_nothing(
+            index_elements=["kind", text("coalesce(page_id, '')")],
+            index_where=text("resolved_at IS NULL"),
+        )
         .returning(AutomationBlocker.id)
     ).scalar()
     if blocker_id is None:
         return False
-    log.warning("automation blocker %s opened", kind)
-    _audit(session, user_id, "blocker_open", blocker_id, kind)
+    log.warning("automation blocker %s opened for page %s", kind, page_id or "all")
+    _audit(session, user_id, "blocker_open", blocker_id, kind, page_id)
     job_id = create_job(
         session, "blocker_handoff", "maintenance", f"blocker_handoff:{blocker_id}",
         ref_id=blocker_id,
@@ -96,28 +112,35 @@ def open_blocker(session: Session, kind: str, details: str, user_id: int | None 
     return True
 
 
-def resolve_blocker(session: Session, kind: str, user_id: int) -> bool:
-    """Resolve the active blocker of this kind. Returns False if none is active.
+def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | None = None) -> bool:
+    """Resolve the active blocker of this kind and scope (one Page, or every Page when
+    page_id is None). Returns False if none is active.
 
-    Raises CannotResolve when NO_CAP has no cap yet, or BUDGET or MANUAL_PAUSE has no budget
-    left this month (BUD-06). Handoffs and cancelled replies stay as they are.
+    For one Page, raises CannotResolve when NO_CAP has no cap yet, or BUDGET or MANUAL_PAUSE
+    has no budget left this month (BUD-06). A blocker for every Page needs no headroom: each
+    Page's own budget still gates it. Handoffs and cancelled replies stay as they are.
     """
     # The period lock comes first, as in admission and set_cap, so the two never deadlock.
-    period = current_period(session, lock=True)
+    period = current_period(session, page_id, lock=True) if page_id is not None else None
+    scope = (
+        AutomationBlocker.page_id.is_(None)
+        if page_id is None
+        else AutomationBlocker.page_id == page_id
+    )
     blocker = session.scalars(
         select(AutomationBlocker)
-        .where(AutomationBlocker.kind == kind, AutomationBlocker.resolved_at.is_(None))
+        .where(AutomationBlocker.kind == kind, ACTIVE, scope)
         .with_for_update()
     ).one_or_none()
     if blocker is None:
         return False
-    if kind == "NO_CAP" and period.cap_micro <= 0:
+    if period is not None and kind == "NO_CAP" and period.cap_micro <= 0:
         raise CannotResolve("Set a monthly cap above 0 first.")
-    if kind in NEEDS_HEADROOM and headroom(period) <= 0:
+    if period is not None and kind in NEEDS_HEADROOM and headroom(period) <= 0:
         raise CannotResolve("No budget left this month. Raise the cap or reconcile first.")
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id
-    _audit(session, user_id, "blocker_resolve", blocker.id, kind)
+    _audit(session, user_id, "blocker_resolve", blocker.id, kind, page_id)
     return True
 
 
@@ -131,7 +154,7 @@ def handle_blocker_handoff(job: Job) -> None:
     with transaction() as session:
         blocker = session.get(AutomationBlocker, job.ref_id)
         reason = pause_reason(blocker.kind)
-        queued = session.execute(
+        query = (
             select(OutboundMessage.id, OutboundMessage.conversation_id)
             .join(Decision, Decision.id == OutboundMessage.decision_id)
             .where(
@@ -139,7 +162,12 @@ def handle_blocker_handoff(job: Job) -> None:
                 Decision.created_at <= blocker.started_at,
             )
             .order_by(OutboundMessage.id)
-        ).all()
+        )
+        if blocker.page_id is not None:  # only that Page's replies
+            query = query.join(
+                Conversation, Conversation.id == OutboundMessage.conversation_id
+            ).where(Conversation.page_id == blocker.page_id)
+        queued = session.execute(query).all()
     for outbound_id, conversation_id in queued:
         with transaction() as session:
             conversation_lock(session, conversation_id, wait=True)
@@ -153,13 +181,14 @@ def handle_blocker_handoff(job: Job) -> None:
 HANDLERS["blocker_handoff"] = handle_blocker_handoff
 
 
-def _audit(session: Session, user_id: int | None, action: str, blocker_id: int, kind: str):
+def _audit(session: Session, user_id: int | None, action: str, blocker_id: int, kind: str,
+           page_id: str | None):  # fmt: skip
     session.add(
         AuditLog(
             actor_id=user_id,
             action=action,
             target_type="automation_blocker",
             target_id=str(blocker_id),
-            details={"kind": kind},
+            details={"kind": kind, "page": page_id},
         )
     )

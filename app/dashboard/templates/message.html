@@ -27,6 +27,16 @@
       <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit" class="small danger-outline">Archive</button>
     </form>
     {% endif %}
+    {% if others %}
+    {# A disabled copy on another Page; buttons and triggers must point at messages it has. #}
+    <form method="post" action="/messages/{{ message.id }}/copy" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+      <label><span class="sr-only">Copy to</span>
+        <select name="page_id" aria-label="Copy to Page">{% for id, name in others %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+      </label>
+      <button type="submit" class="small secondary">Copy to Page</button>
+    </form>
+    {% endif %}
     {% endif %}
   </div>
 </header>
@@ -34,6 +44,7 @@
 <section class="card">
   {% include "message_errors.html" %}
   <dl class="facts">
+    <dt>Page</dt><dd>{{ page_name or message.page_id }}</dd>
     <dt>Status</dt><dd>{{ message.status }}</dd>
     <dt>Model may choose</dt><dd>{{ "Yes" if message.model_available else "No" }}</dd>
     <dt>Current version</dt><dd>{{ "v" ~ current.version if current else "None saved" }}</dd>

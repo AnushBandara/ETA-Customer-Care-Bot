@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, alert, chip, empty, csrf with context %}
+{% block title %}Pages · ETA Support{% endblock %}
+{% block content %}
+{% set admin = staff.role == "admin" %}
+{{ page_head("Pages and languages", "The Facebook Pages the bot answers. Each Page has its own messages, languages, budget, and pause.") }}
+{% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
+{% if notice %}{% call alert("ok", "status") %}{{ notice }}{% endcall %}{% endif %}
+
+<section class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Page</th><th>Status</th><th>Languages</th><th>AI chooses in</th><th>Labels set up</th><th>Last AI test</th></tr></thead>
+      <tbody>
+        {% for p in pages %}
+        <tr>
+          <td><a href="/pages/{{ p.id }}"><strong>{{ p.name }}</strong></a><br><span class="muted">{{ p.id }}</span></td>
+          <td>{% if p.status == "removed" %}{{ chip("Removed") }}{% elif p.id in paused %}{{ chip("Paused", "warn") }}{% else %}{{ chip("Connected", "ok") }}{% endif %}</td>
+          <td>{{ p.languages|join(", ") }}</td>
+          <td>{{ p.model_languages|join(", ") if p.model_languages else "None (buttons and rules only)" }}</td>
+          <td>{{ chip("Yes", "ok") if mapped.get(p.id) else chip("No", "warn") }}</td>
+          <td>{{ tested[p.id]|local if tested.get(p.id) else "Never" }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ empty("No Page yet", "Connect one below.", "layers") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if admin %}
+<section class="card narrow" id="connect">
+  <h2>Connect a Page</h2>
+  <p class="muted">Paste the Page access token from the Meta app (Messenger settings). The bot checks it with Meta and subscribes to the Page's messages. The token is stored locked and never shown again. A new Page stays quiet until you set its monthly cap on the Spend screen.</p>
+  <form method="post" action="/pages">{{ csrf() }}
+    <label>Page access token <input type="password" name="token" autocomplete="off" required></label>
+    <label>Name for staff (optional; default: the Page's name on Facebook) <input name="name" maxlength="100"></label>
+    <button type="submit">Connect</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card" id="languages">
+  <h2>Languages</h2>
+  <p class="muted">The languages any Page can use. Every Page starts with Sinhala, Singlish, and English. Admins add a language here, then add it to a Page and write its messages. The AI answers in a new language only after an admin switches it on for that Page.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Code</th><th>Name</th><th>Menu label</th><th>Recognized by alphabet</th>{% if admin %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for lang in languages %}
+        <tr>
+          {% if admin %}
+          <td><strong>{{ lang.code }}</strong>{% if lang.builtin %} {{ chip("built in") }}{% endif %}</td>
+          <td colspan="3">
+            <form method="post" action="/languages/{{ lang.code }}" class="inline" id="lang-{{ lang.code }}">{{ csrf() }}
+              <input name="name" value="{{ lang.name }}" maxlength="100" aria-label="Name of {{ lang.code }}" required>
+              <input name="menu_label" value="{{ lang.menu_label }}" maxlength="30" aria-label="Menu label of {{ lang.code }}" required>
+              {% if lang.builtin %}<input type="hidden" name="script" value="{{ lang.script or '' }}">{{ lang.script or "No (word lists)" }}
+              {% else %}
+              <select name="script" aria-label="Alphabet of {{ lang.code }}">
+                <option value="">None</option>
+                {% for code, word in scripts.items() %}<option value="{{ code }}"{% if code == lang.script %} selected{% endif %}>{{ word|title }}</option>{% endfor %}
+              </select>
+              {% endif %}
+            </form>
+          </td>
+          <td><button type="submit" form="lang-{{ lang.code }}" class="small secondary">Save</button></td>
+          {% else %}
+          <td><strong>{{ lang.code }}</strong></td><td>{{ lang.name }}</td><td>{{ lang.menu_label }}</td><td>{{ lang.script or "No" }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if admin %}
+  <h3>Add a language</h3>
+  <form method="post" action="/languages" class="spaced">{{ csrf() }}
+    <div class="fields">
+      <label>Code (such as ta or hi) <input name="code" maxlength="12" required pattern="[a-z]{2,3}(-[A-Za-z0-9]{2,8})?"></label>
+      <label>Name <input name="name" maxlength="100" required></label>
+      <label>Menu label (as customers see it) <input name="menu_label" maxlength="30" required></label>
+      <label>Alphabet
+        <select name="script">
+          <option value="">None (written in English letters)</option>
+          {% for code, word in scripts.items() %}<option value="{{ code }}">{{ word|title }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <p class="muted">With an alphabet, the bot recognizes the language by its letters. Without one, it knows the language only from the menu choice, from buttons, or from the AI once it is switched on.</p>
+    <button type="submit">Add language</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

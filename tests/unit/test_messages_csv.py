@@ -240,7 +240,7 @@ def test_badly_shaped_lines_are_named():
     cells = blank(key="T_A", buttons="B1 | T_X | only three", triggers="fine | | | \nnot | enough")
     _, problems = build(cells, {"key", "buttons", "triggers"})
     assert problems == [
-        f"buttons line 1: use {sheet.BUTTON_FORMAT}",
+        f"buttons line 1: use {sheet.button_format(sheet.BUILTIN_LANGUAGES)}",
         f"triggers line 2: use {sheet.TRIGGER_FORMAT}",
     ]
 

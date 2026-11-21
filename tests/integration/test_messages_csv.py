@@ -16,8 +16,10 @@ from app.messages import versions
 from app.messages.versions import InvalidMessage
 from app.tools import messages as tool
 from app.tools import messages_csv as sheet
+from tests.support.webhook import TEST_PAGE_ID
 
 EMAIL = "admin@csv.test"
+P = TEST_PAGE_ID  # the first Page (migration 0007)
 MINE = "SELECT id FROM messages WHERE key LIKE 'T\\_%'"
 
 
@@ -96,13 +98,13 @@ DOC = {
 def make(doc=DOC) -> None:
     with transaction() as session:
         user = session.scalar(text("SELECT id FROM users WHERE email = :e"), {"e": EMAIL})
-        tool.import_messages(session, doc, user)
+        tool.import_messages(session, P, doc, user)
 
 
 def exported() -> str:
     """The export, with only this test's messages."""
     with transaction() as session:
-        rows = list(csv.reader(io.StringIO(sheet.export_csv(session), newline="")))
+        rows = list(csv.reader(io.StringIO(sheet.export_csv(session, P), newline="")))
     out = io.StringIO()
     csv.writer(out).writerows([rows[0], *(r for r in rows[1:] if r[0].startswith("T_"))])
     return out.getvalue()
@@ -110,7 +112,7 @@ def exported() -> str:
 
 def load(text_: str, user: int) -> list[sheet.Change]:
     with transaction() as session:
-        return sheet.import_csv(session, text_, user)
+        return sheet.import_csv(session, P, text_, user)
 
 
 def problems(file_text: str, user: int) -> list[str]:

@@ -12,9 +12,9 @@ from app.alerts.health import STALE
 from app.budget.blockers import active_blockers
 from app.config import get_settings
 from app.dashboard.auth import Rep
-from app.dashboard.common import now, page
+from app.dashboard.common import now, page, scope_ids
 from app.db.session import transaction
-from app.messages.validate import LANGUAGES
+from app.pages import language_codes
 
 DEFAULT_DAYS = 7
 OUTCOMES = {"": "Any", "automated": "Got an automated reply", "handed_off": "Handed to staff"}
@@ -23,7 +23,8 @@ OUTCOMES = {"": "Any", "automated": "Got an automated reply", "handed_off": "Han
 CONVS = """
 WITH convs AS (
   SELECT c.id FROM conversations c
-  WHERE (:language = '' OR c.language = :language)
+  WHERE (CAST(:pages AS text[]) IS NULL OR c.page_id = ANY(CAST(:pages AS text[])))
+    AND (:language = '' OR c.language = :language)
     AND (:source = ''
          OR (:source = 'unknown' AND c.first_referral->>'ad_id' IS NULL)
          OR c.first_referral->>'ad_id' = :source)
@@ -173,17 +174,19 @@ def overview_page(request: Request, staff: Rep, start: str = "", end: str = "",
                   language: str = "", source: str = "", outcome: str = ""):  # fmt: skip
     tz = ZoneInfo(get_settings().tz_display)
     first, last = period(start, end, datetime.now(tz).date())
-    filters = {
-        "language": language if language in LANGUAGES else "",
-        "source": source.strip()[:64],
-        "outcome": outcome if outcome in OUTCOMES else "",
-    }
-    params = {
-        **filters,
-        "start": datetime.combine(first, time(), tz),
-        "end": datetime.combine(last + timedelta(days=1), time(), tz),
-    }
     with transaction() as session:
+        languages = language_codes(session)
+        filters = {
+            "language": language if language in languages else "",
+            "source": source.strip()[:64],
+            "outcome": outcome if outcome in OUTCOMES else "",
+        }
+        params = {
+            **filters,
+            "pages": scope_ids(session, request),  # the header's Page choice (§26.7)
+            "start": datetime.combine(first, time(), tz),
+            "end": datetime.combine(last + timedelta(days=1), time(), tz),
+        }
         view = metrics(session, params)
         status = health(session)
         blockers = active_blockers(session)
@@ -194,5 +197,5 @@ def overview_page(request: Request, staff: Rep, start: str = "", end: str = "",
             )
         ).all()
     return page(request, "overview.html", staff, m=view, h=status, blockers=blockers,
-                first=first, last=last, filters=filters, languages=LANGUAGES,
+                first=first, last=last, filters=filters, languages=languages,
                 outcomes=OUTCOMES, sources=sources)  # fmt: skip

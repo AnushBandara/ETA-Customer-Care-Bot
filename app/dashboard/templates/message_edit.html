@@ -2,7 +2,7 @@
 {% from "_ui.html" import page_head with context %}
 {% block title %}Edit {{ message.key }} · ETA Support{% endblock %}
 {% block content %}
-{{ page_head("Edit " ~ message.key, "Saving makes a new version and takes effect at once.") }}
+{{ page_head("Edit " ~ message.key, ("Page " ~ page_name ~ ". " if page_name else "") ~ "Saving makes a new version and takes effect at once.") }}
 <section class="card">
   <p class="muted">Use <code>{first_name}</code> for the customer's first name; each variant that uses it needs a no-name version. Links must be on an allowed domain: {{ domains|join(", ") or "none yet (add them in Settings)" }}.</p>
   <form method="post" action="/messages/{{ message.id }}"

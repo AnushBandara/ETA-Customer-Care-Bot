@@ -21,10 +21,12 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         CheckConstraint("status IN ('enabled','disabled','archived')", name="status"),
+        UniqueConstraint("page_id", "key"),
     )
 
     id: Mapped[IdPk]
-    key: Mapped[str] = mapped_column(unique=True)  # e.g. SEND_LINK, immutable
+    page_id: Mapped[str] = mapped_column(ForeignKey("pages.id"))  # set at creation (§26.1)
+    key: Mapped[str]  # e.g. SEND_LINK, immutable, unique per Page
     name: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="disabled")
     model_available: Mapped[bool] = mapped_column(server_default=false())
@@ -82,10 +84,11 @@ class MessageTrigger(Base):
 
 
 class ButtonPayload(Base):
-    """Derived lookup for enabled messages: 'BTN:<button_id>' to message."""
+    """Derived lookup for enabled messages: 'BTN:<button_id>' to message, per Page."""
 
     __tablename__ = "button_payloads"
 
+    page_id: Mapped[str] = mapped_column(ForeignKey("pages.id"), primary_key=True)
     payload: Mapped[str] = mapped_column(primary_key=True)
     message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
 

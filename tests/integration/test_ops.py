@@ -26,6 +26,7 @@ from app.ops import purge
 from app.sending.profile import due_for_lookup
 from app.tools import restore
 from tests.support.rows import Rows
+from tests.support.webhook import TEST_PAGE_ID
 
 AD = {"ad_id": "120000000000009", "ref": "spring-offer", "source": "ADS", "at": "2026-01-01"}
 
@@ -199,7 +200,7 @@ def test_restore_mark_blocks_automation_and_marks_in_flight_sends(db):
     assert no_time.status == "uncertain" and no_time.dispatched_at is not None
     assert (unsure.error_code, done.status) == ("timeout", "sent")  # unchanged
     assert [b.kind for b in active_blockers(db)] == ["RESTORED"]
-    assert paused(db) == "MANUAL_PAUSE"
+    assert paused(db, TEST_PAGE_ID) == "MANUAL_PAUSE"  # RESTORED stops every Page
     assert restore.mark(db)["blocker_opened"] is False  # running it twice is harmless
 
 
@@ -274,10 +275,14 @@ left="SELECT count(*) FROM pg_tables WHERE tablename = 'newer_release'"
 echo "LEFTOVER $(psql -tA postgresql://eta:test@postgres/eta_restore -c "$left")"
 python -m app.tools.restore mark
 python -c '
+from sqlalchemy import select
 from app.budget.blockers import active_blockers, paused
+from app.db.models.pages import Page
 from app.db.session import transaction
 with transaction() as s:
-    print("PAUSED", paused(s), "BLOCKERS", ",".join(sorted(b.kind for b in active_blockers(s))))
+    page = s.scalar(select(Page.id).where(Page.status == "active").order_by(Page.id).limit(1))
+    kinds = ",".join(sorted(b.kind for b in active_blockers(s)))
+    print("PAUSED", paused(s, page), "BLOCKERS", kinds)
 '
 """
 

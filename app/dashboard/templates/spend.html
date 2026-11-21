@@ -3,31 +3,29 @@
 {% block title %}Spend · ETA Support{% endblock %}
 {% block content %}
 {% set admin = staff.role == "admin" %}
-{{ page_head("Spend and controls", "Month " ~ (period.period_start|local("%Y-%m-%d %H:%M")) ~ " to " ~ (period.period_end|local("%Y-%m-%d %H:%M")) ~ " (" ~ tz_name ~ "). The cap resets at the end.") }}
+{{ page_head("Spend and controls", "Month " ~ (month_start|local("%Y-%m-%d %H:%M")) ~ " to " ~ ((month_end|local("%Y-%m-%d %H:%M")) if month_end else "the end of the month") ~ " (" ~ tz_name ~ "). Each Page has its own cap, which resets at the end.") }}
 {% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
-{% if used_percent is not none and used_percent >= near %}
-{% call alert("warn") %}Spend and reservations are at {{ "%.0f"|format(used_percent) }}% of the cap (warning at {{ near }}%).{% endcall %}
-{% endif %}
 
+{% for v in pages %}
 <section class="card">
+  <h2>{{ v.page.name }}</h2>
+  {% if v.used_percent is not none and v.used_percent >= near %}
+  {% call alert("warn") %}Spend and reservations are at {{ "%.0f"|format(v.used_percent) }}% of this Page's cap (warning at {{ near }}%).{% endcall %}
+  {% endif %}
   <div class="stats">
-    {{ stat("Automation", state, "", "ok" if state == "Running" else "bad") }}
-    {% call stat("Monthly cap", period.cap_micro|usd) %}{% if used_percent is not none %}{{ meter(used_percent, 100, "Share of the cap used") }}<span class="stat-sub">{{ "%.0f"|format(used_percent) }}% used</span>{% endif %}{% endcall %}
-    {{ stat("Recorded, confirmed", confirmed|usd, "reported by the Gateway") }}
-    {{ stat("Recorded, estimated", estimated|usd, "from tokens at the pinned price") }}
-    {{ stat("Pending", pending|usd, "reserved for calls in flight or unresolved") }}
-    {{ stat("Available", available|usd) }}
-    {{ stat("Gateway spend", period.gateway_micro|usd, ("entered " ~ (period.gateway_checked_at|local)) if period.gateway_checked_at else "not checked yet") }}
+    {{ stat("Automation", v.state, "", "ok" if v.state == "Running" else "bad") }}
+    {% call stat("Monthly cap", v.period.cap_micro|usd) %}{% if v.used_percent is not none %}{{ meter(v.used_percent, 100, "Share of the cap used") }}<span class="stat-sub">{{ "%.0f"|format(v.used_percent) }}% used</span>{% endif %}{% endcall %}
+    {{ stat("Recorded, confirmed", v.confirmed|usd, "reported by the Gateway") }}
+    {{ stat("Recorded, estimated", v.estimated|usd, "from tokens at the pinned price") }}
+    {{ stat("Pending", v.pending|usd, "reserved for calls in flight or unresolved") }}
+    {{ stat("Available", v.available|usd) }}
   </div>
-</section>
-
-<section class="card">
-  <h2>Active blockers</h2>
+  {% if v.blockers %}
   <div class="table-wrap">
     <table>
       <thead><tr><th>Blocker</th><th>Since</th><th>Details</th><th>What to do</th>{% if admin %}<th></th>{% endif %}</tr></thead>
       <tbody>
-        {% for b in blockers %}
+        {% for b in v.blockers %}
         <tr>
           <td>{{ chip(b.kind, "bad") }}</td><td>{{ b.started_at|local }}</td><td>{{ b.details or "" }}</td><td>{{ help.get(b.kind, "") }}</td>
           {% if admin %}<td class="actions">
@@ -36,17 +34,65 @@
             </form>
           </td>{% endif %}
         </tr>
-        {% else %}<tr><td colspan="5">{{ empty("None. Automation may run.", "", "check-circle") }}</td></tr>{% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if admin %}
+  <div class="spaced">
+    <form method="post" action="/spend/cap" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+      <input type="hidden" name="page_id" value="{{ v.page.id }}">
+      <label>Cap in US dollars <input name="cap_usd" inputmode="decimal" required placeholder="25.00"></label>
+      <button type="submit">Set cap</button>
+    </form>
+    <form method="post" action="/automation/pause" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><input type="hidden" name="page_id" value="{{ v.page.id }}">
+      <button type="submit" class="danger">Pause this Page</button>
+    </form>
+    <form method="post" action="/automation/resume" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><input type="hidden" name="page_id" value="{{ v.page.id }}">
+      <button type="submit">Resume this Page</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">{{ empty("No connected Page", "Add a Page on the Pages screen.", "layers") }}</section>
+{% endfor %}
+
+<section class="card">
+  <h2>Every Page and the shared AI key</h2>
+  <div class="stats">
+    {{ stat("All Pages, recorded", local_total|usd, "this month") }}
+    {{ stat("Caps added up", caps_total|usd, "set the key's Gateway budget to at least this") }}
+    {{ stat("Gateway spend", gateway.gateway_micro|usd if gateway else "—", ("entered " ~ (gateway.at|local)) if gateway else "not checked yet") }}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Blocker for every Page</th><th>Since</th><th>Details</th><th>What to do</th>{% if admin %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for b in everywhere %}
+        <tr>
+          <td>{{ chip(b.kind, "bad") }}</td><td>{{ b.started_at|local }}</td><td>{{ b.details or "" }}</td><td>{{ help.get(b.kind, "") }}</td>
+          {% if admin %}<td class="actions">
+            <form method="post" action="/blockers/{{ b.id }}/resolve" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit" class="small secondary">Resolve</button>
+            </form>
+          </td>{% endif %}
+        </tr>
+        {% else %}<tr><td colspan="5">{{ empty("None.", "", "check-circle") }}</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
   {% if admin %}
   <div class="spaced">
     <form method="post" action="/automation/pause" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit" class="danger">Pause all automation</button>
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit" class="danger">Pause every Page</button>
     </form>
     <form method="post" action="/automation/resume" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit">Resume</button>
+      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}"><button type="submit">Resume every Page</button>
     </form>
     <p class="muted spaced">Resume answers new messages only. Conversations with staff stay with staff.</p>
   </div>
@@ -55,14 +101,6 @@
 
 {% if admin %}
 <div class="cols">
-  <section class="card">
-    <h2>Monthly cap</h2>
-    <form method="post" action="/spend/cap">
-      <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-      <label>Cap in US dollars <input name="cap_usd" inputmode="decimal" required placeholder="25.00"></label>
-      <button type="submit">Set cap</button>
-    </form>
-  </section>
   <section class="card">
     <h2>Review mode</h2>
     <form method="post" action="/settings/review">
@@ -81,15 +119,15 @@
 </div>
 <section class="card">
   <h2>Record the Gateway total</h2>
-  <p class="muted">Enter this month's total for the dedicated key from the Vercel dashboard. Tick uncertain calls that the total already includes.</p>
+  <p class="muted">Enter this month's total for the shared live key from the Vercel dashboard. It is checked against every Page added up. Tick uncertain calls that the total already includes.</p>
   <form method="post" action="/spend/reconcile">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <div class="fields">
       <label>Gateway total in US dollars <input name="gateway_usd" inputmode="decimal" required></label>
       <label>Note <input name="note" maxlength="500"></label>
     </div>
-    {% for a in uncertain %}
-    <label class="check"><input type="checkbox" name="release" value="{{ a.id }}"> Call {{ a.request_id }} on {{ a.dispatched_at|local }} ({{ a.outcome or "no result" }}, reserved {{ a.reserved_micro|usd }})</label>
+    {% for a, page_name in uncertain %}
+    <label class="check"><input type="checkbox" name="release" value="{{ a.id }}"> {{ page_name }}: call {{ a.request_id }} on {{ a.dispatched_at|local }} ({{ a.outcome or "no result" }}, reserved {{ a.reserved_micro|usd }})</label>
     {% else %}<p class="muted">No uncertain calls.</p>{% endfor %}
     <button type="submit">Record</button>
   </form>
@@ -118,7 +156,7 @@
     <h2>Reconciliations this month</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>When</th><th class="num">Gateway</th><th class="num">Local</th><th>By</th><th>Note</th></tr></thead>
+        <thead><tr><th>When</th><th class="num">Gateway</th><th class="num">All Pages</th><th>By</th><th>Note</th></tr></thead>
         <tbody>
           {% for r, by in reconciliations %}
           <tr><td>{{ r.at|local }}</td><td class="num">{{ r.gateway_micro|usd }}</td><td class="num">{{ r.local_micro|usd }}</td><td>{{ by or r.source }}</td><td>{{ r.note or "" }}</td></tr>
@@ -131,11 +169,11 @@
     <h2>Cap changes</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>When</th><th class="num">From</th><th class="num">To</th><th>By</th></tr></thead>
+        <thead><tr><th>When</th><th>Page</th><th class="num">From</th><th class="num">To</th><th>By</th></tr></thead>
         <tbody>
-          {% for c, by in cap_changes %}
-          <tr><td>{{ c.at|local }}</td><td class="num">{{ c.old_micro|usd }}</td><td class="num">{{ c.new_micro|usd }}</td><td>{{ by }}</td></tr>
-          {% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}
+          {% for c, by, page_name in cap_changes %}
+          <tr><td>{{ c.at|local }}</td><td>{{ page_name }}</td><td class="num">{{ c.old_micro|usd }}</td><td class="num">{{ c.new_micro|usd }}</td><td>{{ by }}</td></tr>
+          {% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>

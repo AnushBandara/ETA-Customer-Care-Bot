@@ -17,7 +17,7 @@ from app.meta import graph as meta_graph
 from app.sending import dispatch, profile, reconcile
 from app.sending.authorize import Dispatch
 
-READY = Dispatch(7, "p1", "Hi", [], "ob:7")
+READY = Dispatch(7, "page-1", "p1", "Hi", [], "ob:7")
 
 
 class FakeGraph:
@@ -43,7 +43,7 @@ class FakeGraph:
     ],
 )
 def test_send(monkeypatch, result, kind, mid):
-    monkeypatch.setattr(meta_graph, "graph", lambda: FakeGraph(result))
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: FakeGraph(result))
     outcome, got = dispatch.send(READY)
     assert (outcome.kind, got) == (kind, mid)
 
@@ -60,17 +60,17 @@ class BrokenGraph:
 
 
 def test_lookup_has_one_overall_time_limit(monkeypatch):
-    monkeypatch.setattr(meta_graph, "graph", lambda: SlowGraph())
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: SlowGraph())
     monkeypatch.setattr(meta_graph, "PROFILE_TIMEOUT", 0.1)
     start = time.monotonic()
-    result = profile.lookup("p1")
+    result = profile.lookup("page-1", "p1")
     assert time.monotonic() - start < 0.5
     assert errors.classify(result).kind == errors.UNCERTAIN
 
 
 def test_lookup_turns_any_failure_into_no_name(monkeypatch):
-    monkeypatch.setattr(meta_graph, "graph", lambda: BrokenGraph())
-    assert errors.classify(profile.lookup("p1")).kind == errors.UNCERTAIN
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: BrokenGraph())
+    assert errors.classify(profile.lookup("page-1", "p1")).kind == errors.UNCERTAIN
 
 
 class LostClaimJob:
@@ -123,3 +123,24 @@ def test_handlers_and_tasks_are_registered_for_every_worker():
         assert module in celery.conf.include
     assert "app.sending.reconcile.resolve_dispatching_sends" in celery.tasks
     assert "app.sending.profile.refresh_profiles" in celery.tasks
+
+
+def test_a_page_token_that_cannot_be_read_is_a_definite_auth_failure(monkeypatch):
+    # Nothing left the process, so the reply is not left 'possibly sent' (REL-01, §26.2).
+    from app.meta.tokens import TokenKeyError
+
+    def unreadable(page_id):
+        raise TokenKeyError("the Page token cannot be read with this PAGE_TOKEN_KEY")
+
+    monkeypatch.setattr(meta_graph, "graph", unreadable)
+    outcome, mid = dispatch.send(READY)
+    assert (outcome.kind, outcome.reason, mid) == (errors.AUTH, "token_key", None)
+
+
+def test_a_token_that_cannot_be_loaded_is_retried(monkeypatch):
+    def database_down(page_id):
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(meta_graph, "graph", database_down)
+    outcome, _ = dispatch.send(READY)
+    assert (outcome.kind, outcome.reason) == (errors.RETRYABLE, "graph_setup:ConnectionError")

@@ -11,6 +11,9 @@ import app.db.models  # noqa: F401  registers every table
 from app.db.base import Base, include_name
 from app.db.session import get_engine
 from tests.integration.conftest import alembic_config
+from tests.support.webhook import TEST_PAGE_ID
+
+P = TEST_PAGE_ID  # the first Page, created by migration 0007 from META_PAGE_ID
 
 
 def table_names() -> set[str]:
@@ -84,7 +87,7 @@ def violates(db, sql: str, **params) -> bool:
 
 @pytest.fixture
 def conv(db):
-    return insert(db, "INSERT INTO conversations (page_id, psid) VALUES ('p1', 'u1')")
+    return insert(db, "INSERT INTO conversations (page_id, psid) VALUES (:p, 'u1')", p=P)
 
 
 @pytest.fixture
@@ -92,8 +95,9 @@ def event(db, conv):
     return insert(
         db,
         "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts) "
-        "VALUES ('p1', 'm1', :c, 'text', 'in', now())",
+        "VALUES (:p, 'm1', :c, 'text', 'in', now())",
         c=conv,
+        p=P,
     )
 
 
@@ -119,13 +123,17 @@ def decision(db, conv, event):
 
 @pytest.fixture
 def message(db, user):
-    return insert(db, "INSERT INTO messages (key, name, created_by) VALUES ('K', 'K', :u)", u=user)
+    return insert(
+        db, "INSERT INTO messages (page_id, key, name, created_by) VALUES (:p, 'K', 'K', :u)",
+        u=user, p=P,
+    )  # fmt: skip
 
 
 def test_conversation_unique_per_page_and_psid(db, conv):
+    db.execute(text("INSERT INTO pages (id, name) VALUES ('p2', 'Two')"))
     sql = "INSERT INTO conversations (page_id, psid) VALUES (:p, 'u1')"
-    assert violates(db, sql, p="p1")
-    assert not violates(db, sql, p="p2")
+    assert violates(db, sql, p=P)
+    assert not violates(db, sql, p="p2")  # the same person on another Page
 
 
 def test_duplicate_event_source_key_fails(db, conv, event):
@@ -133,7 +141,7 @@ def test_duplicate_event_source_key_fails(db, conv, event):
         "INSERT INTO events (page_id, source_key, conversation_id, kind, direction, meta_ts) "
         "VALUES (:p, 'm1', :c, 'text', 'in', now())"
     )
-    assert violates(db, sql, p="p1", c=conv)
+    assert violates(db, sql, p=P, c=conv)
     assert not violates(db, sql, p="p2", c=conv)
 
 
@@ -148,13 +156,34 @@ def test_one_open_handoff_per_conversation(db, conv):
     assert not violates(db, sql, c=conv, s="resolved")
 
 
-def test_one_active_blocker_per_kind(db):
-    # The seed already has an active NO_CAP blocker.
-    sql = "INSERT INTO automation_blockers (kind, resolved_at) VALUES (:k, :r)"
-    assert violates(db, sql, k="NO_CAP", r=None)
-    assert not violates(db, sql, k="NO_CAP", r="2026-11-01T00:00:00Z")
-    assert not violates(db, sql, k="MANUAL_PAUSE", r=None)
-    assert violates(db, sql, k="MANUAL_PAUSE", r=None)
+def test_one_active_blocker_per_kind_and_scope(db):
+    # The first Page already has an active NO_CAP blocker (moved there by migration 0007).
+    sql = "INSERT INTO automation_blockers (kind, page_id, resolved_at) VALUES (:k, :p, :r)"
+    assert violates(db, sql, k="NO_CAP", p=P, r=None)
+    assert not violates(db, sql, k="NO_CAP", p=P, r="2026-11-01T00:00:00Z")
+    # One for every Page and one for a Page can both be active (design §26.6).
+    assert not violates(db, sql, k="MANUAL_PAUSE", p=None, r=None)
+    assert violates(db, sql, k="MANUAL_PAUSE", p=None, r=None)
+    assert not violates(db, sql, k="MANUAL_PAUSE", p=P, r=None)
+    assert violates(db, sql, k="MANUAL_PAUSE", p=P, r=None)
+    assert violates(db, sql, k="MANUAL_PAUSE", p="no-such-page", r=None)  # foreign key
+
+
+def test_message_keys_are_unique_per_page(db, message):
+    db.execute(text("INSERT INTO pages (id, name) VALUES ('p2', 'Two')"))
+    sql = "INSERT INTO messages (page_id, key, name) VALUES (:p, 'K', 'K')"
+    assert violates(db, sql, p=P)  # the fixture's K on the first Page
+    assert not violates(db, sql, p="p2")  # the same key on another Page
+    assert violates(db, sql, p="nowhere")
+
+
+def test_button_payloads_are_unique_per_page(db, message):
+    db.execute(text("INSERT INTO pages (id, name) VALUES ('p2', 'Two')"))
+    other = insert(db, "INSERT INTO messages (page_id, key, name) VALUES ('p2', 'K', 'K')")
+    sql = "INSERT INTO button_payloads (page_id, payload, message_id) VALUES (:p, 'BTN:A', :m)"
+    assert not violates(db, sql, p=P, m=message)
+    assert violates(db, sql, p=P, m=message)
+    assert not violates(db, sql, p="p2", m=other)
 
 
 def test_one_decision_per_event(db, conv, event, decision):
@@ -180,7 +209,7 @@ def test_one_outbound_per_decision_and_one_review_per_outbound(db, conv, decisio
 
 
 def test_trigger_phrase_unique_per_message_language_and_context(db, user, message):
-    other = insert(db, "INSERT INTO messages (key, name) VALUES ('K2', 'K2')")
+    other = insert(db, "INSERT INTO messages (page_id, key, name) VALUES (:p, 'K2', 'K2')", p=P)
     sql = (
         "INSERT INTO message_triggers (normalized_phrase, language, message_id, after_message_id) "
         "VALUES ('ow', :lang, :m, :after)"
@@ -201,8 +230,10 @@ def test_job_idempotency_key_unique(db):
 @pytest.mark.parametrize(
     "sql",
     [
-        "INSERT INTO conversations (page_id, psid, language) VALUES ('p', 'x', 'fr')",
-        "INSERT INTO conversations (page_id, psid, ownership) VALUES ('p', 'x', 'robot')",
+        f"INSERT INTO conversations (page_id, psid, language) VALUES ('{P}', 'x', 'fr')",  # noqa: S608
+        f"INSERT INTO conversations (page_id, psid, ownership) VALUES ('{P}', 'x', 'robot')",  # noqa: S608
+        "INSERT INTO conversations (page_id, psid) VALUES ('not-a-page', 'x')",
+        "INSERT INTO pages (id, name, status) VALUES ('p9', 'P', 'paused')",
         "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('other', 'q', 'k')",
         "INSERT INTO users (email, name, role, password_hash) VALUES ('b@x', 'B', 'boss', 'x')",
         "INSERT INTO eval.runs (route) VALUES ('magic')",

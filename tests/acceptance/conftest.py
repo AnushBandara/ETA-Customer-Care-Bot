@@ -61,22 +61,22 @@ def wait(check: Callable[[], object], timeout: float = 25.0, what: str = "") -> 
 
 
 def busy() -> int:
+    """Jobs due for any test Page (several Pages: T18)."""
     return sql(
         "SELECT count(*) FROM jobs j JOIN conversations c ON c.id = j.conversation_id "
-        "WHERE c.page_id = :p AND j.status IN ('pending', 'claimed') AND j.due_at < now() "
-        "+ interval '10 seconds'",
-        p=PAGE,
+        "WHERE j.status IN ('pending', 'claimed') AND j.due_at < now() + interval '10 seconds'"
     ).scalar()
 
 
 def settle() -> None:
-    """Wait until the workers have finished everything due for the test Page."""
+    """Wait until the workers have finished everything due for the test Pages."""
     time.sleep(2.0)  # the debounce, so a just-posted turn has its job
     wait(lambda: busy() == 0, what="the workers to finish")
 
 
 def post(*items, secret: str = wh.TEST_APP_SECRET) -> httpx.Response:
-    raw, headers = wh.signed(wh.event(*items), secret)
+    page = items[0]["recipient"]["id"] if items else PAGE  # the Page the items were made for
+    raw, headers = wh.signed(wh.event(*items, page_id=page), secret)
     return httpx.post(WEBHOOK, content=raw, headers=headers, timeout=10)
 
 

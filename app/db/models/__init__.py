@@ -8,6 +8,7 @@ from app.db.models import (  # noqa: F401
     handoffs,
     jobs,
     messages,
+    pages,
     system,
     users,
 )

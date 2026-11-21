@@ -18,6 +18,7 @@ from app.db.models.conversations import Event
 from app.db.models.decisions import OutboundMessage, ReviewItem
 from app.db.models.handoffs import ContactLabel
 from app.db.models.jobs import Job
+from app.db.models.pages import Page
 from app.db.models.system import Heartbeat
 from app.db.settings import get_int_setting, get_setting, reply_deadline
 from app.display import age, local
@@ -99,10 +100,18 @@ def queue_stuck(session: Session, now: datetime) -> str | None:
 
 
 def blocker_active(session: Session, now: datetime) -> str | None:
-    kinds = sorted({b.kind for b in active_blockers(session)})
-    if not kinds:
+    """Why automation is stopped, and where: "an admin paused it (Shop LK)". A Page name is
+    not customer data (§26.7)."""
+    blockers = active_blockers(session)
+    if not blockers:
         return None
-    return f"Reason: {', '.join(BLOCKER_WORDS.get(kind, kind) for kind in kinds)}."
+    names = dict(session.execute(select(Page.id, Page.name)).all())
+    reasons = dict.fromkeys(  # by kind, as before Pages, without repeats
+        BLOCKER_WORDS.get(b.kind, b.kind)
+        + (f" ({names.get(b.page_id, b.page_id)})" if b.page_id else "")
+        for b in sorted(blockers, key=lambda b: (b.kind, b.page_id or ""))
+    )
+    return f"Reason: {', '.join(reasons)}."
 
 
 def send_failures(session: Session, now: datetime) -> str | None:
@@ -128,14 +137,19 @@ def label_permission(session: Session, now: datetime) -> str | None:
 
 
 def budget_near_cap(session: Session, now: datetime) -> str | None:
-    period = current_period(session)
-    if period.cap_micro <= 0:
-        return None  # no cap is the NO_CAP blocker's alert
-    used = spent(period) + period.reserved_micro
+    """Pages whose own budget is nearly used (BUD-08)."""
     near = get_int_setting(session, "near_cap_warning_percent", DEFAULT_NEAR_CAP)
-    if used * 100 < period.cap_micro * near:
+    full_pages = []
+    for page in session.scalars(select(Page).where(Page.status == "active").order_by(Page.name)):
+        period = current_period(session, page.id)
+        if period.cap_micro <= 0:
+            continue  # no cap is the NO_CAP blocker's alert
+        used = spent(period) + period.reserved_micro
+        if used * 100 >= period.cap_micro * near:
+            full_pages.append(f"{page.name} {used * 100 // period.cap_micro}%")
+    if not full_pages:
         return None
-    return f"The AI budget is {used * 100 // period.cap_micro}% used (warning at {near}%)."
+    return f"The AI budget is nearly used: {', '.join(full_pages)} (warning at {near}%)."
 
 
 def backup_failed(session: Session, now: datetime) -> str | None:

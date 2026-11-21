@@ -27,6 +27,7 @@ from app.jobs.tasks import HANDLERS, backoff
 from app.messages.render import PLACEHOLDER
 from app.meta import errors
 from app.meta import graph as meta_graph
+from app.meta.tokens import TokenKeyError
 from app.sending.authorize import Dispatch, authorize
 from app.sending.profile import fetch_first_name
 from app.sending.reconcile import hand_off, mark_sent
@@ -79,9 +80,13 @@ HANDLERS["send"] = handle_send
 
 def send(ready: Dispatch) -> tuple[errors.Outcome, str | None]:
     try:
-        response = meta_graph.graph().send_message(
-            ready.psid, ready.text, ready.quick_replies, ready.metadata
-        )
+        client = meta_graph.graph(ready.page_id)
+    except TokenKeyError:  # the token cannot be read: an admin must fix the key (§26.2)
+        return errors.Outcome(errors.AUTH, "token_key"), None
+    except Exception as exc:  # the token could not be loaded; nothing was sent, so retry
+        return errors.Outcome(errors.RETRYABLE, f"graph_setup:{type(exc).__name__}"), None
+    try:
+        response = client.send_message(ready.psid, ready.text, ready.quick_replies, ready.metadata)
     except httpx.HTTPError as exc:
         return errors.classify(exc), None
     outcome = errors.classify(response)
@@ -123,8 +128,11 @@ def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, m
             outbound.status = "queued"
             return Next("retry", backoff(job.attempts), outcome.reason)
     outbound.status = "failed"
-    if outcome.kind in BLOCKERS:  # a bad token or permission pauses all automation
-        open_blocker(session, BLOCKERS[outcome.kind], f"Send API: {_detail(outcome)}")
+    if outcome.kind in BLOCKERS:  # a bad token or permission pauses that Page
+        page_id = session.get(Conversation, outbound.conversation_id).page_id
+        open_blocker(
+            session, BLOCKERS[outcome.kind], f"Send API: {_detail(outcome)}", page_id=page_id
+        )
     reason = "STALE_MESSAGE" if outcome.reason == "outside_window" else "SEND_FAILED"
     hand_off(session, outbound, reason)
     return DONE
@@ -162,6 +170,7 @@ def lookup_name_if_needed(outbound_id: int) -> None:
         row = session.execute(
             select(
                 Conversation.id,
+                Conversation.page_id,
                 Conversation.psid,
                 Conversation.first_name_at,
                 OutboundMessage.status,
@@ -177,4 +186,4 @@ def lookup_name_if_needed(outbound_id: int) -> None:
         return
     text = ((row.variants or {}).get(row.language) or {}).get("text") or ""
     if PLACEHOLDER in text:
-        fetch_first_name(row.id, row.psid)
+        fetch_first_name(row.id, row.page_id, row.psid)

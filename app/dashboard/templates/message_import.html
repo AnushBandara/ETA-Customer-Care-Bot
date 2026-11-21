@@ -40,6 +40,7 @@
   {% if not applied and (n_new or n_changed) %}
   <form method="post" action="/messages/import/apply" class="spaced">
     {{ csrf() }}
+    <input type="hidden" name="page_id" value="{{ page_id }}">
     <textarea name="csv" hidden>{{ text }}</textarea>
     <button type="submit">Save these changes</button>
   </form>
@@ -49,8 +50,8 @@
 
 <section class="card" id="export">
   <div class="card-head"><h2>1. Download</h2></div>
-  <p>One row for each message, with every language, the buttons, and the trigger phrases. It opens in Excel and Google Sheets, and keeps Sinhala letters.</p>
-  <a class="btn" href="/messages/export.csv">Download all messages (CSV)</a>
+  <p>One file for each Page: one row for each of its messages, with every language of the Page, the buttons, and the trigger phrases. It opens in Excel and Google Sheets, and keeps Sinhala letters.</p>
+  {% for id, name in pages %}<a class="btn" href="/messages/export.csv?page_id={{ id }}">Download {{ name }} (CSV)</a> {% endfor %}
 </section>
 
 <section class="card" id="import">
@@ -58,6 +59,11 @@
   <p>Edit the file, save it as <strong>CSV UTF-8</strong>, and choose it here. The check shows what would change. It saves nothing until you press the second button.</p>
   <form method="post" action="/messages/import" enctype="multipart/form-data">
     {{ csrf() }}
+    <label>Into Page
+      <select name="page_id" required>
+        {% for id, name in pages %}<option value="{{ id }}"{% if id == page_id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
     <label>The CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
     <button type="submit">Check the file</button>
   </form>
@@ -72,8 +78,8 @@
     <li>The <code>status</code> column is only for your information. An import never enables, disables, or archives a message.</li>
     <li>Each changed message gets a new saved version with your name, like an edit in the editor.</li>
     <li><code>model_may_choose</code> and <code>link_message</code>: write <code>yes</code> or <code>no</code>.</li>
-    <li>The columns <code>si_text</code>, <code>si_latn_text</code>, <code>en_text</code> hold the wording, and the <code>..._no_name</code> columns hold the version without {first_name}.</li>
-    <li><code>buttons</code>, one per line: <code>button id | target key | si label | si-Latn label | en label</code></li>
+    <li>A file belongs to one Page. Its language columns are that Page's languages: <code>si_text</code>, <code>si_latn_text</code>, <code>en_text</code> by default, plus for example <code>ta_text</code> for an added language. The <code>..._no_name</code> columns hold the version without {first_name}. Start from the downloaded file to get the right columns.</li>
+    <li><code>buttons</code>, one per line: <code>button id | target key</code>, then a label for each language of the Page, in the order of the download.</li>
     <li><code>triggers</code>, one per line: <code>phrase | language | after key | minutes</code>. Leave language, after key, and minutes empty for "any".</li>
     <li>Write <code>\|</code> for a <code>|</code> that is part of the text. A cell that starts with <code>'</code> before <code>+</code>, <code>=</code>, <code>-</code>, or <code>@</code> is how the export protects it from the spreadsheet. Leave it as it is.</li>
     <li>Links must be to the allowed domains in Settings. Add a domain there first.</li>

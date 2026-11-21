@@ -19,15 +19,12 @@ from app.db.models.handoffs import ContactLabel, LabelDefinition
 from app.db.models.messages import AllowedLinkDomain, Message, MessageVersion, SensitiveTerm
 from app.db.session import transaction
 from app.db.settings import get_setting
-from app.messages.validate import LANGUAGES
+from app.pages import language_codes
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN
-from app.tools import labels as label_tool
-from app.tools import messenger_profile
 from app.tools.messages import DOMAIN_RE
 
 MAX_TERM = 100
-MAX_ICE_BREAKERS = messenger_profile.MAX_ICE_BREAKERS
 HOUR_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 # name: (minimum, maximum, default), design §6.7
 NUMBERS = {
@@ -69,7 +66,7 @@ def settings_view(session) -> dict:
             select(SensitiveTerm).order_by(SensitiveTerm.topic, SensitiveTerm.normalized_term)
         ).all(),
         "topics": topics(session),
-        "languages": LANGUAGES,
+        "languages": language_codes(session),
         "domains": session.scalars(
             select(AllowedLinkDomain.domain).order_by(AllowedLinkDomain.domain)
         ).all(),
@@ -83,16 +80,6 @@ def settings_view(session) -> dict:
         "suitabilities": SUITABILITY,
         "labels": session.scalars(select(LabelDefinition).order_by(LabelDefinition.key)).all(),
         "label_counts": label_counts,
-        "menu": {
-            **messenger_profile.DEFAULT_MENU_LABELS,
-            **(get_setting(session, "menu_labels") or {}),
-        },
-        "ice_breakers": list(get_setting(session, "ice_breakers") or []),
-        "max_ice_breakers": MAX_ICE_BREAKERS,
-        "start_key": get_setting(session, "start_message_key"),
-        "enabled_keys": session.scalars(
-            select(Message.key).where(Message.status == "enabled").order_by(Message.key)
-        ).all(),
         "hours": get_setting(session, "active_hours") or {"start": "08:00", "end": "23:00"},
     }
 
@@ -107,7 +94,7 @@ def _apply(request, staff, action, next_url="/settings"):
     try:
         with transaction() as session:
             action(session)
-    except (SettingsError, messenger_profile.ProfileError) as exc:
+    except SettingsError as exc:
         return _settings_page(request, staff, error=str(exc), status=400)
     return back(next_url, "/settings")
 
@@ -137,7 +124,7 @@ def add_term(
             raise SettingsError(f"Enter a term of 1-{MAX_TERM} characters.")
         if topic not in topics(session):
             raise SettingsError("Choose a topic.")
-        if language and language not in LANGUAGES:
+        if language and language not in language_codes(session):
             raise SettingsError("Choose a language.")
         session.execute(
             insert(SensitiveTerm)
@@ -255,17 +242,6 @@ async def alert_timing(request: Request, staff: Admin):
     return await run_in_threadpool(_apply, request, staff, action)
 
 
-@router.post("/settings/start")
-def start_message(request: Request, staff: Admin, key: Annotated[str, Form()] = ""):
-    def action(session):
-        enabled = session.scalars(select(Message.key).where(Message.status == "enabled")).all()
-        if key and key not in enabled:
-            raise SettingsError("Choose an enabled message.")
-        set_setting(session, "start_message_key", key or None, staff.id)
-
-    return _apply(request, staff, action)
-
-
 @router.post("/settings/hours")
 def active_hours(
     request: Request,
@@ -280,50 +256,3 @@ def active_hours(
         set_setting(session, "active_hours", hours, staff.id)
 
     return _apply(request, staff, action)
-
-
-@router.post("/settings/profile")
-async def profile(request: Request, staff: Admin):
-    """The persistent menu labels and ice breakers. Push to Meta is a separate step."""
-    form = await request.form()
-    menu = {
-        key: str(form.get(f"menu.{key}", "")).strip()
-        for key in messenger_profile.DEFAULT_MENU_LABELS
-    }
-    breakers = [
-        {"question": str(form.get(f"ib{i}.question", "")).strip(),
-         "payload": str(form.get(f"ib{i}.payload", "")).strip()}
-        for i in range(MAX_ICE_BREAKERS)
-    ]  # fmt: skip
-    breakers = [b for b in breakers if b["question"] or b["payload"]]
-
-    def action(session):
-        messenger_profile.build(menu, breakers)  # raises ProfileError with the problem
-        set_setting(session, "menu_labels", menu, staff.id)
-        set_setting(session, "ice_breakers", breakers, staff.id)
-
-    return await run_in_threadpool(_apply, request, staff, action)
-
-
-@router.post("/settings/profile/push")
-def push_profile(request: Request, staff: Admin):
-    try:
-        body = messenger_profile.push()
-    except messenger_profile.ProfileError as exc:
-        return _settings_page(request, staff, error=f"Push failed: {exc}", status=400)
-    with transaction() as session:
-        audit(session, staff.id, "profile_push", "messenger_profile", "page")
-    count = sum(len(group["call_to_actions"]) for group in body.get("ice_breakers", []))
-    return _settings_page(request, staff, notice=f"Pushed the menu and {count} ice breakers.")
-
-
-@router.post("/settings/labels/sync")
-def sync_labels(request: Request, staff: Admin):
-    try:
-        counts = label_tool.sync()
-    except label_tool.SyncError as exc:
-        return _settings_page(request, staff, error=f"Label sync failed: {exc}", status=400)
-    with transaction() as session:
-        audit(session, staff.id, "labels_sync", "labels", "page", counts)
-    summary = ", ".join(f"{k} {v}" for k, v in counts.items())
-    return _settings_page(request, staff, notice=f"Labels synced: {summary}.")
