@@ -357,3 +357,8 @@ main.auth { display: grid; place-items: center; min-height: 100vh; min-height: 1
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Page switcher in the header (design §26.7) */
+.page-switch { display: flex; gap: 0.35rem; align-items: center; margin: 0; }
+.page-switch select { padding: 0.25rem 0.5rem; font-size: 0.85rem; max-width: 12rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

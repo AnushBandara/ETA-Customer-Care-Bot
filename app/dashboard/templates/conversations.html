@@ -15,7 +15,7 @@
         {% for c in conversations %}
         <tr>
           <td data-label="Ref"><a href="/conversations/{{ c.id }}">C{{ c.id }}</a></td>
-          <td data-label="Name">{{ c.first_name or "Unknown name" }}</td>
+          <td data-label="Name">{{ c.first_name or "Unknown name" }}{% if names.get(c.page_id) %}<br><span class="muted">{{ names[c.page_id] }}</span>{% endif %}</td>
           <td data-label="Language">{{ chip(c.language) if c.language else "—" }}</td>
           <td data-label="Owner">{{ owner(c.ownership) }}</td>
           <td data-label="Last message">{{ c.last_inbound_at|local }}</td>

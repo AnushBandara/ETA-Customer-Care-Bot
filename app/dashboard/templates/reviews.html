@@ -39,7 +39,7 @@
 {% for row in items %}{% set item = row.item %}{% set out = row.out %}
 <article class="card">
   <div class="card-head">
-    <h2>{{ row.key }}{% if row.version %} v{{ row.version }}{% endif %} · <a href="/conversations/{{ out.conversation_id }}">C{{ out.conversation_id }}</a></h2>
+    <h2>{{ row.key }}{% if row.version %} v{{ row.version }}{% endif %} · <a href="/conversations/{{ out.conversation_id }}">C{{ out.conversation_id }}</a>{% if row.page %} <span class="muted">· {{ row.page }}</span>{% endif %}</h2>
     <div>
       {{ chip("button" if row.decision.path == "payload" else row.decision.path, "info") }}
       {{ chip(out.language) }}

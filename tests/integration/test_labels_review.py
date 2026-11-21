@@ -41,7 +41,7 @@ def flow_db(monkeypatch):
 @pytest.fixture
 def meta(fake_meta, monkeypatch):
     client = meta_graph.Graph(fake_meta.url, "v23.0", "test-page-token", flow.PAGE)
-    monkeypatch.setattr(meta_graph, "graph", lambda: client)
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: client)
     return fake_meta
 
 

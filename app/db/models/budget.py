@@ -3,23 +3,25 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, IdPk
 
 
 class BudgetPeriod(Base):
+    """One Page's month (BUD-08). The shared key's Gateway total lives in reconciliations."""
+
     __tablename__ = "budget_periods"
+    __table_args__ = (UniqueConstraint("page_id", "period_start"),)
 
     id: Mapped[IdPk]
-    period_start: Mapped[datetime] = mapped_column(unique=True)  # first instant of UTC month
+    page_id: Mapped[str] = mapped_column(ForeignKey("pages.id"))
+    period_start: Mapped[datetime]  # first instant of UTC month
     period_end: Mapped[datetime]
     cap_micro: Mapped[int] = mapped_column(server_default="0")
     settled_micro: Mapped[int] = mapped_column(server_default="0")  # estimated + confirmed
     reserved_micro: Mapped[int] = mapped_column(server_default="0")  # outstanding reservations
-    gateway_micro: Mapped[int | None]  # latest reconciled key total
-    gateway_checked_at: Mapped[datetime | None]
 
 
 class ModelAttempt(Base):
@@ -71,12 +73,14 @@ class CapChange(Base):
 
 
 class Reconciliation(Base):
+    """The shared live key's month total against the sum of every Page (§26.6)."""
+
     __tablename__ = "reconciliations"
 
     id: Mapped[IdPk]
-    period_id: Mapped[int] = mapped_column(ForeignKey("budget_periods.id"))
+    period_start: Mapped[datetime]  # the UTC month
     gateway_micro: Mapped[int]
-    local_micro: Mapped[int]
+    local_micro: Mapped[int]  # settled total of all Pages that month
     source: Mapped[str]  # manual, api
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str | None]
@@ -88,15 +92,18 @@ class AutomationBlocker(Base):
 
     __tablename__ = "automation_blockers"
     __table_args__ = (
+        # One active blocker per kind and scope. '' stands for "every Page" (page_id null).
         Index(
             "one_active_blocker_per_kind",
             "kind",
+            func.coalesce(text("page_id"), text("''")),
             unique=True,
             postgresql_where=text("resolved_at IS NULL"),
         ),
     )
 
     id: Mapped[IdPk]
+    page_id: Mapped[str | None] = mapped_column(ForeignKey("pages.id"))  # null = every Page
     # NO_CAP, MANUAL_PAUSE, BUDGET, LEDGER_DRIFT, META_AUTH, META_PERMISSION, RESTORED
     kind: Mapped[str]
     details: Mapped[str | None]

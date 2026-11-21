@@ -507,7 +507,8 @@ def test_clean_keeps_known_fields_in_a_fixed_shape():
             ],
             "triggers": [{"phrase": "hari", "extra": 1}],
             "unknown": True,
-        }
+        },
+        ("si", "si-Latn", "en"),
     )
     assert stored == {
         "description": "why",

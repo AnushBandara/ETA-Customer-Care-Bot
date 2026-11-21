@@ -2,23 +2,25 @@
 {% from "_ui.html" import page_head, message_status, chip, empty with context %}
 {% block title %}Messages · ETA Support{% endblock %}
 {% block content %}
-{% call page_head("Predefined messages", "The replies the bot may send. Changes are live at once, with a saved version each time.") %}
-  <a class="btn secondary" href="/messages/export.csv">Export CSV</a>
+{% call page_head("Predefined messages", "The replies the bot may send. Each Page has its own. Changes are live at once, with a saved version each time.") %}
+  {% if working %}<a class="btn secondary" href="/messages/export.csv?page_id={{ working }}">Export CSV{% if names %} ({{ working_name }}){% endif %}</a>{% endif %}
   {% if staff.role == "admin" %}
   <a class="btn secondary" href="/messages/import">Import CSV</a>
   <a class="btn" href="/messages/new">Add a message</a>
   {% endif %}
 {% endcall %}
+{% if not working %}<p class="muted">To export, choose a Page in the header.</p>{% endif %}
 <section class="card">
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Key</th><th>Name</th><th>Status</th><th>Model may choose</th><th>Version</th><th>Last edit</th><th class="num">Sent</th><th class="num">Reviewed (correct)</th></tr>
+        <tr><th>Key</th>{% if names %}<th>Page</th>{% endif %}<th>Name</th><th>Status</th><th>Model may choose</th><th>Version</th><th>Last edit</th><th class="num">Sent</th><th class="num">Reviewed (correct)</th></tr>
       </thead>
       <tbody>
         {% for message, version, edited_at, author in rows %}{% set r = reviews.get(message.id) %}
         <tr>
           <td><a href="/messages/{{ message.id }}"><strong>{{ message.key }}</strong></a></td>
+          {% if names %}<td>{{ names.get(message.page_id, message.page_id) }}</td>{% endif %}
           <td>{{ message.name }}</td>
           <td>{{ message_status(message.status) }}</td>
           <td>{{ chip("Yes", "info") if message.model_available else chip("No") }}</td>
@@ -28,7 +30,7 @@
           <td class="num">{% if r %}{{ r.reviewed }} ({{ r.correct }}){% else %}0{% endif %}</td>
         </tr>
         {% else %}
-        <tr><td colspan="8">{{ empty("No messages yet", "", "file-text") }}</td></tr>
+        <tr><td colspan="9">{{ empty("No messages yet", "", "file-text") }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -223,6 +223,9 @@ def test_shadow_task_is_registered_and_runs_at_most_once():
 # --- Acceptance rules (design §10.4) --------------------------------------------------------
 
 
+LANGS = ("si", "si-Latn", "en")
+
+
 @pytest.mark.parametrize(
     ("result", "reason"),
     [
@@ -237,7 +240,7 @@ def test_shadow_task_is_registered_and_runs_at_most_once():
 )
 def test_judge_reasons_before_any_lookup(monkeypatch, result, reason):
     monkeypatch.setattr(acceptance, "get_setting", lambda *_: "high")
-    assert acceptance.judge(None, result, "si", "detected").reason == reason
+    assert acceptance.judge(None, result, "si", "detected", "p1", LANGS).reason == reason
 
 
 @pytest.mark.parametrize(
@@ -256,7 +259,7 @@ def test_judge_threshold(monkeypatch, minimum, suitability, weak):
             return None
 
     result = ModelOutcome(status="ok", choice="SEND_LINK", suitability=suitability)
-    reason = acceptance.judge(NoMessage(), result, "si", "detected").reason
+    reason = acceptance.judge(NoMessage(), result, "si", "detected", "p1", LANGS).reason
     assert reason == ("MODEL_WEAK" if weak else "MODEL_INVALID")
 
 

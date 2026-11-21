@@ -6,6 +6,7 @@ evaluation set (design §20), never by hand in production.
 
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -36,6 +37,17 @@ AFFIRMATION_EMOJI = frozenset("👍👌✅🆗")
 
 LATIN_RE = re.compile(r"[a-z]+")
 
+# Alphabets an added language can be recognized by (design §26.5): ISO 15924 code -> the
+# first word of its letters' Unicode names. Sinhala is built in.
+SCRIPTS = {
+    "Arab": "ARABIC", "Armn": "ARMENIAN", "Beng": "BENGALI", "Cyrl": "CYRILLIC",
+    "Deva": "DEVANAGARI", "Ethi": "ETHIOPIC", "Geor": "GEORGIAN", "Grek": "GREEK",
+    "Gujr": "GUJARATI", "Guru": "GURMUKHI", "Hang": "HANGUL", "Hani": "CJK", "Hebr": "HEBREW",
+    "Khmr": "KHMER", "Knda": "KANNADA", "Laoo": "LAO", "Mlym": "MALAYALAM", "Mymr": "MYANMAR",
+    "Sinh": "SINHALA", "Taml": "TAMIL", "Telu": "TELUGU", "Thai": "THAI", "Tibt": "TIBETAN",
+}  # fmt: skip
+SCRIPT_MIN_SHARE = SINHALA_MIN_SHARE  # of all letters, the same rule as Sinhala
+
 
 @dataclass(frozen=True)
 class Detection:
@@ -52,12 +64,16 @@ class Resolution:
     remember: bool  # store as the conversation's language (a clear turn that differs)
 
 
-def detect(text: str) -> Detection:
+def detect(text: str, scripts: Mapping[str, str] | None = None) -> Detection:
+    """The language of one turn. `scripts` maps added languages to their alphabet (code ->
+    ISO 15924 script); the built-in detector handles si, si-Latn, and en (design §26.5)."""
     if is_affirmation(text):
         return Detection("unknown", False, True, "affirmation")
     t = normalize(URL.sub(" ", text))
     if not any(ch.isalpha() for ch in t):
         return Detection("unknown", False, False, "no_letters")  # emoji, digits, or links only
+    if scripts and (found := _by_script(t, scripts)) is not None:
+        return Detection(found, True, False, "script")
     # Product words count for neither language (LANG-01). Sinhala vowel signs count as
     # Sinhala, so a short Sinhala sentence is not outweighed by one English word.
     tokens = [tok for tok in LATIN_RE.findall(t) if tok not in PRODUCT_TERMS]
@@ -78,6 +94,17 @@ def detect(text: str) -> Detection:
     ):
         return Detection("en", True, False, "english")
     return Detection("unknown", False, False, "unclear")
+
+
+def _by_script(text: str, scripts: Mapping[str, str]) -> str | None:
+    """The added language whose alphabet has at least SCRIPT_MIN_SHARE of the letters."""
+    letters = [ch for ch in text if ch.isalpha()]
+    for code, script in scripts.items():
+        prefix = SCRIPTS.get(script, "\0") + " "
+        count = sum(unicodedata.name(ch, "").startswith(prefix) for ch in letters)
+        if count and count / len(letters) >= SCRIPT_MIN_SHARE:
+            return code
+    return None
 
 
 def resolve(detection: Detection, conversation: Any) -> Resolution:

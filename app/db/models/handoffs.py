@@ -39,7 +39,6 @@ class LabelDefinition(Base):
     __tablename__ = "label_definitions"
 
     key: Mapped[str] = mapped_column(primary_key=True)  # HUMAN_NEEDED, LINK_SENT, ...
-    graph_label_id: Mapped[str | None]  # resolved once at setup
     page_label_name: Mapped[str]
     system_managed: Mapped[bool]
     enabled: Mapped[bool] = mapped_column(server_default=true())

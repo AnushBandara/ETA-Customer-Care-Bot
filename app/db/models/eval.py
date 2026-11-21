@@ -59,6 +59,7 @@ class EvalRun(Base):
 
     id: Mapped[IdPk]
     route: Mapped[str]
+    page: Mapped[str | None]  # the Page whose messages the run used (§26)
     model: Mapped[str | None]
     price_version: Mapped[str | None]
     note: Mapped[str | None]

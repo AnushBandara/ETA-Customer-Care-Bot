@@ -1,16 +1,24 @@
-"""Meta Graph API client (design §12.3, §13.3, §13.4, MSG-05, MSG-07).
+"""Meta Graph API client (design §12.3, §13.3, §13.4, §26.2, MSG-05, MSG-07).
 
 Every method returns the raw httpx.Response or raises an httpx error. app.meta.errors turns
 either into an outcome, so callers decide what a failure means. The token goes in the
-Authorization header, never in a URL, so it cannot reach a log line.
+Authorization header, never in a URL, so it cannot reach a log line. Each Page has its own
+token, stored encrypted; `graph(page_id)` builds that Page's client.
 """
 
-from functools import cache
+from functools import lru_cache
 from typing import Any
 
 import httpx
+from sqlalchemy import select
 
 from app.config import get_settings
+from app.db.models.pages import Page
+from app.db.session import transaction
+from app.meta.tokens import decrypt
+
+# The webhook fields the app subscribes a Page to (design §7.2, §26.3).
+SUBSCRIBED_FIELDS = "messages,messaging_postbacks,messaging_referrals,message_echoes"
 
 SEND_TIMEOUT = 10.0
 PROFILE_TIMEOUT = 2.0  # a slow lookup must not delay a reply beyond this (MSG-07)
@@ -56,15 +64,33 @@ class Graph:
     def set_messenger_profile(self, body: dict) -> httpx.Response:
         return self.client.post("/me/messenger_profile", json=body)
 
+    def whoami(self) -> httpx.Response:
+        """The Page the token belongs to: {"id", "name"} (§26.3)."""
+        return self.client.get("/me", params={"fields": "id,name"})
 
-@cache
-def graph() -> Graph:
-    """The client for the configured Page. Tests replace this function."""
+    def subscribe(self) -> httpx.Response:
+        return self.client.post(
+            f"/{self.page_id}/subscribed_apps", json={"subscribed_fields": SUBSCRIBED_FIELDS}
+        )
+
+    def unsubscribe(self) -> httpx.Response:
+        return self.client.delete(f"/{self.page_id}/subscribed_apps")
+
+
+def client_for(token: str, page_id: str = "me") -> Graph:
+    """A client for a token that is not saved yet, such as one an admin is adding."""
     settings = get_settings()
-    token = settings.meta_page_access_token
-    return Graph(
-        settings.graph_base_url,
-        settings.graph_api_version,
-        token.get_secret_value() if token else "",
-        settings.meta_page_id,
-    )
+    return Graph(settings.graph_base_url, settings.graph_api_version, token, page_id)
+
+
+def graph(page_id: str) -> Graph:
+    """The client for a connected Page. Reads its token each call, so a replaced token is
+    used at once; clients are cached per token. Tests replace this function."""
+    with transaction() as session:
+        blob = session.scalar(select(Page.token_encrypted).where(Page.id == page_id))
+    return _client(page_id, bytes(blob) if blob is not None else None)
+
+
+@lru_cache(maxsize=32)
+def _client(page_id: str, blob: bytes | None) -> Graph:
+    return client_for(decrypt(blob) if blob is not None else "", page_id)

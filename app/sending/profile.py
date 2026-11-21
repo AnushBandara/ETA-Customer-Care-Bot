@@ -30,11 +30,11 @@ REFRESH_BATCH = 1000
 LOOKUPS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="profile")
 
 
-def fetch_first_name(conversation_id: int, psid: str) -> bool:
+def fetch_first_name(conversation_id: int, page_id: str, psid: str) -> bool:
     """One profile call, outside any transaction, then store the result. True if a name
     came back. Otherwise only the time is stored, so the name is not asked for again for
     30 days, and a name stored earlier is kept."""
-    response = lookup(psid)
+    response = lookup(page_id, psid)
     outcome = errors.classify(response)
     values = {"first_name_at": func.now()}
     if outcome.kind == errors.OK:
@@ -53,10 +53,10 @@ def fetch_first_name(conversation_id: int, psid: str) -> bool:
     return values.get("first_name") is not None
 
 
-def lookup(psid: str) -> httpx.Response | Exception:
+def lookup(page_id: str, psid: str) -> httpx.Response | Exception:
     """The profile call, given at most PROFILE_TIMEOUT in total. httpx applies its timeout
     to each phase (connect, write, each read), so a slow server could take longer."""
-    future = LOOKUPS.submit(meta_graph.graph().get_first_name, psid)
+    future = LOOKUPS.submit(lambda: meta_graph.graph(page_id).get_first_name(psid))
     try:
         return future.result(timeout=meta_graph.PROFILE_TIMEOUT)
     except TimeoutError:
@@ -72,12 +72,12 @@ def due_for_lookup(first_name_at, now) -> bool:
 def handle_profile_fetch(job: Job) -> None:
     with transaction() as session:
         row = session.execute(
-            select(Conversation.psid, Conversation.first_name_at, func.now()).where(
-                Conversation.id == job.conversation_id
-            )
+            select(
+                Conversation.page_id, Conversation.psid, Conversation.first_name_at, func.now()
+            ).where(Conversation.id == job.conversation_id)
         ).one_or_none()
-    if row is not None and due_for_lookup(row.first_name_at, row[2]):
-        fetch_first_name(job.conversation_id, row.psid)
+    if row is not None and due_for_lookup(row.first_name_at, row[3]):
+        fetch_first_name(job.conversation_id, row.page_id, row.psid)
     with transaction() as session:
         complete(session, job)
 

@@ -66,6 +66,7 @@ services:
       META_PAGE_ID: "100000000000001"
       META_VERIFY_TOKEN: test-verify-token
       META_PAGE_ACCESS_TOKEN: test-page-token
+      PAGE_TOKEN_KEY: dGVzdC1wYWdlLXRva2VuLWtleS0zMi1ieXRlcy1vayE=
       GRAPH_API_VERSION: v23.0
       GRAPH_BASE_URL: http://fake-meta:8000
       AI_GATEWAY_BASE_URL: http://fake-gateway:8000/v1

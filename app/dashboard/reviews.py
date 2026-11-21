@@ -8,12 +8,12 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select, text
 
 from app.dashboard.auth import Rep
-from app.dashboard.common import back, now, page
+from app.dashboard.common import back, now, page, page_names, scope_ids
 from app.db.models.conversations import Event
 from app.db.models.decisions import Decision, OutboundMessage, ReviewItem
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
-from app.messages.validate import LANGUAGES
+from app.pages import language_codes
 from app.review.review import VERDICTS, ReviewError, handoff_from_review, record_verdict
 
 LIST_LIMIT = 50
@@ -24,7 +24,8 @@ MAX_NOTE = 1000
 router = APIRouter()
 
 
-def review_items(session, status="open", message="", language="", path="", verdict=""):
+def review_items(session, status="open", message="", language="", path="", verdict="",
+                 pages: list[str] | None = None):  # fmt: skip
     query = (
         select(ReviewItem, OutboundMessage, Decision, Message.key, MessageVersion.version, Event)
         .join(OutboundMessage, OutboundMessage.id == ReviewItem.outbound_id)
@@ -34,6 +35,8 @@ def review_items(session, status="open", message="", language="", path="", verdi
         .outerjoin(MessageVersion, MessageVersion.id == OutboundMessage.message_version_id)
         .where(ReviewItem.status == ("done" if status == "done" else "open"))
     )
+    if pages is not None:  # the header's Page choice (§26.7)
+        query = query.where(Message.page_id.in_(pages))
     if message:
         query = query.where(Message.key == message)
     if language:
@@ -48,10 +51,11 @@ def review_items(session, status="open", message="", language="", path="", verdi
         query = query.order_by(ReviewItem.created_at, ReviewItem.id)
     rows = session.execute(query.limit(LIST_LIMIT)).all()
     context = earlier_turns(session, [(row[0].id, row[5]) for row in rows])
+    names = page_names(session)
     return [
         {
             "item": item, "out": out, "decision": decision, "key": key, "version": version,
-            "event": event, "context": context.get(item.id, []),
+            "event": event, "context": context.get(item.id, []), "page": names.get(event.page_id),
         }
         for item, out, decision, key, version, event in rows
     ]  # fmt: skip
@@ -100,13 +104,15 @@ def backlog(session) -> tuple[int, object]:
 def reviews_page(request: Request, staff: Rep, status: str = "open", message: str = "",
                  language: str = "", path: str = "", verdict: str = ""):  # fmt: skip
     with transaction() as session:
-        items = review_items(session, status, message, language, path, verdict)
+        pages = scope_ids(session, request)
+        items = review_items(session, status, message, language, path, verdict, pages)
         open_count, oldest = backlog(session)
-        keys = session.scalars(select(Message.key).order_by(Message.key)).all()
+        keys = session.scalars(select(Message.key).distinct().order_by(Message.key)).all()
+        languages = language_codes(session)
     filters = {"status": status, "message": message, "language": language, "path": path,
                "verdict": verdict}  # fmt: skip
     return page(request, "reviews.html", staff, items=items, open_count=open_count,
-                oldest=oldest, keys=keys, languages=LANGUAGES, paths=PATHS,
+                oldest=oldest, keys=keys, languages=languages, paths=PATHS,
                 verdicts=VERDICTS, filters=filters, query=request.url.query)  # fmt: skip
 
 

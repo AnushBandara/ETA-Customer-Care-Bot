@@ -21,6 +21,8 @@ TEST_ENV = {
     "META_PAGE_ID": TEST_PAGE_ID,
     "META_VERIFY_TOKEN": TEST_VERIFY_TOKEN,
     "META_PAGE_ACCESS_TOKEN": "test-page-token",
+    # A fixed Fernet key for Page tokens (design §26.2), never a real one.
+    "PAGE_TOKEN_KEY": "dGVzdC1wYWdlLXRva2VuLWtleS0zMi1ieXRlcy1vayE=",
     "GRAPH_API_VERSION": "v23.0",
     "IGNORED_ECHO_APP_IDS": "",
 }

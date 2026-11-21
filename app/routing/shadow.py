@@ -17,9 +17,11 @@ from app.db.models.budget import ModelAttempt
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision
 from app.db.models.eval import EvalResult, EvalRun
+from app.db.models.pages import Page
 from app.db.session import transaction
 from app.db.settings import get_int_setting
 from app.jobs.celery_app import app
+from app.pages import prompt_languages
 from app.routing import context, model_client
 from app.routing.acceptance import judge
 
@@ -36,8 +38,8 @@ def enqueue(decision_id: int) -> None:
         log.warning("shadow %s: not queued (%s)", decision_id, type(exc).__name__)
 
 
-def current_run(session: Session) -> int:
-    """The open shadow run for this model, price, and prompt, created if missing."""
+def current_run(session: Session, page_id: str) -> int:
+    """The Page's open shadow run for this model, price, and prompt, created if missing."""
     settings = get_settings()
     note = f"prompt {model_client.PROMPT_VERSION}"
     session.execute(text("SELECT pg_advisory_xact_lock(:a, :b)"), RUN_LOCK)
@@ -45,6 +47,7 @@ def current_run(session: Session) -> int:
         select(EvalRun.id)
         .where(
             EvalRun.route == "shadow",
+            EvalRun.page == page_id,
             EvalRun.finished_at.is_(None),
             EvalRun.model == settings.ai_model,
             EvalRun.price_version == settings.ai_price_version,
@@ -56,6 +59,7 @@ def current_run(session: Session) -> int:
     if run_id is None:
         run = EvalRun(
             route="shadow",
+            page=page_id,
             model=settings.ai_model,
             price_version=settings.ai_price_version,
             note=note,
@@ -73,27 +77,30 @@ def shadow_select(decision_id: int) -> str:
         decision = session.get(Decision, decision_id)
         event = session.get(Event, decision.trigger_event_id)
         conv = session.get(Conversation, decision.conversation_id)
-        found = context.candidates(session)
-        content = context.build(session, conv, event, found)
+        page = session.get(Page, conv.page_id)
+        page_id, allowed = page.id, tuple(page.languages)  # what it would do if switched on
+        languages = prompt_languages(session, page)
+        found = context.candidates(session, page_id)
+        content = context.build(session, conv, event, found, languages)
         if not found or content is None:
             return "skipped"
-        attempt = admit(session, purpose="shadow")
+        attempt = admit(session, page_id, purpose="shadow")
         if attempt is None:
             return "no_price"
         attempt_id, request_id = attempt.id, attempt.request_id
-        run_id = current_run(session)
+        run_id = current_run(session, page_id)
         max_tokens = get_int_setting(session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
         rule_language, rule_reason = decision.language, decision.language_reason
     keys = [c.key for c in found]
     started = time.monotonic()
-    result = model_client.select(content, keys, "shadow", request_id, max_tokens)
+    result = model_client.select(content, keys, "shadow", request_id, max_tokens, languages)
     latency_ms = round((time.monotonic() - started) * 1000)
     with transaction() as session:
         settle(
             session, attempt_id, result.attempt_outcome,
             result.cost_micro, result.tokens_in, result.tokens_out,
         )  # fmt: skip
-        verdict = judge(session, result, rule_language, rule_reason)
+        verdict = judge(session, result, rule_language, rule_reason, page_id, allowed)
         session.add(
             EvalResult(
                 run_id=run_id,

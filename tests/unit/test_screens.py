@@ -81,7 +81,7 @@ def test_form_data_builds_the_save_shape():
         "t0.after_key": "OFFER", "t0.window_min": "30", "t1.phrase": "  ", "t2.phrase": "x",
         "t2.window_min": "soon",
     }  # fmt: skip
-    data = messages_ui.form_data(form)
+    data = messages_ui.form_data(form, ("si", "si-Latn", "en"))
     assert data["description"] == "Sends the link.\nTwo lines."
     assert (data["model_available"], data["link_message"]) == (True, False)
     assert data["variants"] == {

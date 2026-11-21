@@ -16,7 +16,7 @@ from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import OutboundMessage
 from app.db.models.messages import Message, MessageVersion
 from app.db.settings import get_int_setting
-from app.routing.model_client import SYSTEM_PROMPT, response_schema
+from app.routing.model_client import BUILTIN, Languages, response_schema, system_prompt
 from app.routing.redact import redact
 
 DEFAULT_CONTEXT_TURNS = 4
@@ -37,22 +37,26 @@ def estimate_tokens(text: str) -> int:
     return ceil(len(text.encode("utf-8")) / 3)
 
 
-def estimate_request(content: dict, keys: list[str]) -> int:
+def estimate_request(content: dict, keys: list[str], languages: Languages = BUILTIN) -> int:
     """The input the Gateway bills: system prompt, user content, and the answer schema,
     which repeats every candidate key."""
     return estimate_tokens(
-        SYSTEM_PROMPT
+        system_prompt(languages)
         + json.dumps(content, ensure_ascii=False)
-        + json.dumps(response_schema(keys), ensure_ascii=False)
+        + json.dumps(response_schema(keys, languages), ensure_ascii=False)
     )
 
 
-def candidates(session: Session) -> list[Candidate]:
-    """Enabled, model-available messages with text for at least one language."""
+def candidates(session: Session, page_id: str) -> list[Candidate]:
+    """The Page's enabled, model-available messages with text for at least one language."""
     rows = session.execute(
         select(Message.id, Message.key, MessageVersion.description, MessageVersion.variants)
         .join(MessageVersion, MessageVersion.id == Message.current_version_id)
-        .where(Message.status == "enabled", Message.model_available.is_(True))
+        .where(
+            Message.page_id == page_id,
+            Message.status == "enabled",
+            Message.model_available.is_(True),
+        )
         .order_by(Message.key)
     ).all()
     return [
@@ -63,8 +67,9 @@ def candidates(session: Session) -> list[Candidate]:
 
 
 def build(
-    session: Session, conv: Conversation, event: Event, found: list[Candidate]
-) -> dict | None:
+    session: Session, conv: Conversation, event: Event, found: list[Candidate],
+    languages: Languages = BUILTIN,
+) -> dict | None:  # fmt: skip
     """The user content for the model, or None if even the latest turn alone is too long.
 
     Earlier turns are dropped from the oldest end until the estimated input fits (RPL-03).
@@ -78,7 +83,7 @@ def build(
         "candidates": [{"key": c.key, "description": c.description} for c in found],
     }
     keys = [c.key for c in found]
-    while estimate_request(content, keys) > max_input_tokens:
+    while estimate_request(content, keys, languages) > max_input_tokens:
         if len(content["turns"]) == 1:
             return None
         content["turns"].pop(0)

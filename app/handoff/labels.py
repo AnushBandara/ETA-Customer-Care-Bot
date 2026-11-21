@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.db.models.conversations import Conversation
 from app.db.models.handoffs import ContactLabel, LabelDefinition
 from app.db.models.jobs import Job
+from app.db.models.pages import PageLabel
 from app.db.session import transaction
 from app.jobs.celery_app import app
 from app.jobs.claims import complete, create_job, retry_later
@@ -41,12 +42,15 @@ def set_label(session: Session, conversation_id: int, key: str, desired: bool) -
     one (LBL-02).
     """
     usable = session.scalar(
-        select(LabelDefinition.key).where(
+        select(LabelDefinition.key)
+        .join(PageLabel, PageLabel.label_key == LabelDefinition.key)
+        .join(Conversation, Conversation.page_id == PageLabel.page_id)
+        .where(
             LabelDefinition.key == key,
             LabelDefinition.enabled,
-            LabelDefinition.graph_label_id.is_not(None),
+            Conversation.id == conversation_id,
         )
-    )
+    )  # mapped on the conversation's Page (LBL-01)
     if usable is None:
         return None
     if desired:
@@ -107,12 +111,18 @@ def handle_label_sync(job: Job) -> None:
                 ContactLabel.desired_seq,
                 ContactLabel.observed_seq,
                 ContactLabel.attempts,
-                LabelDefinition.graph_label_id,
+                PageLabel.graph_label_id,
                 LabelDefinition.enabled,
                 Conversation.psid,
+                Conversation.page_id,
             )
             .join(LabelDefinition, LabelDefinition.key == ContactLabel.label_key)
             .join(Conversation, Conversation.id == ContactLabel.conversation_id)
+            .outerjoin(
+                PageLabel,
+                (PageLabel.page_id == Conversation.page_id)
+                & (PageLabel.label_key == ContactLabel.label_key),
+            )
             .where(
                 ContactLabel.conversation_id == job.conversation_id,
                 ContactLabel.label_key == key,
@@ -125,7 +135,7 @@ def handle_label_sync(job: Job) -> None:
         ):
             complete(session, job)  # in sync, or a label we no longer manage
             return
-    outcome = errors.classify(_apply(row.graph_label_id, row.psid, row.desired))
+    outcome = errors.classify(_apply(row.page_id, row.graph_label_id, row.psid, row.desired))
     seq = row.desired_seq
     # Every write is guarded: a job for an older change never overwrites a newer result.
     newer_not_applied = (
@@ -206,8 +216,10 @@ def _resync(session: Session, conversation_id: int, key: str) -> None:
 HANDLERS["label_sync"] = handle_label_sync
 
 
-def _apply(graph_label_id: str, psid: str, desired: bool) -> httpx.Response | Exception:
-    client = meta_graph.graph()
+def _apply(
+    page_id: str, graph_label_id: str, psid: str, desired: bool
+) -> httpx.Response | Exception:
+    client = meta_graph.graph(page_id)
     try:
         if desired:
             return client.add_label(graph_label_id, psid)
@@ -230,9 +242,14 @@ def reconcile_labels() -> int:
         rows = session.execute(
             select(ContactLabel.conversation_id, ContactLabel.label_key, ContactLabel.desired_seq)
             .join(LabelDefinition, LabelDefinition.key == ContactLabel.label_key)
+            .join(Conversation, Conversation.id == ContactLabel.conversation_id)
+            .join(
+                PageLabel,
+                (PageLabel.page_id == Conversation.page_id)
+                & (PageLabel.label_key == ContactLabel.label_key),
+            )  # only labels mapped on the conversation's Page
             .where(
                 LabelDefinition.enabled,  # only labels we manage, or jobs would churn
-                LabelDefinition.graph_label_id.is_not(None),
                 ContactLabel.sync_status.in_(("pending", "failed_retrying")),
                 or_(
                     ContactLabel.observed_seq.is_(None),

@@ -85,8 +85,11 @@ def test_a_duplicate_item_is_not_created_twice():
 # --- Messenger profile -----------------------------------------------------------------------
 
 
+BUILTIN_MENU = [("si", "සිංහල"), ("si-Latn", "Singlish"), ("en", "English")]
+
+
 def test_profile_defaults():
-    body = messenger_profile.build(None, None)
+    body = messenger_profile.build("Talk to a person", BUILTIN_MENU, None)
     assert body["get_started"] == {"payload": "GET_STARTED"}
     assert [m["payload"] for m in body["persistent_menu"][0]["call_to_actions"]] == [
         "MENU:HUMAN",
@@ -97,22 +100,32 @@ def test_profile_defaults():
     assert "ice_breakers" not in body
 
 
+def test_profile_menu_follows_the_pages_languages():
+    # A Page with an added language gets a menu item for it, in the Page's order (LANG-03).
+    body = messenger_profile.build("Talk to us", [("en", "English"), ("ta", "தமிழ்")], None)
+    actions = body["persistent_menu"][0]["call_to_actions"]
+    assert [(m["title"], m["payload"]) for m in actions] == [
+        ("Talk to us", "MENU:HUMAN"), ("English", "MENU:LANG:en"), ("தமிழ்", "MENU:LANG:ta"),
+    ]  # fmt: skip
+
+
 @pytest.mark.parametrize(
-    ("menu", "breakers", "error"),
+    ("human", "languages", "breakers", "error"),
     [
-        ({"human": ""}, None, "menu_labels.human"),
-        ({"en": "x" * 31}, None, "menu_labels.en"),
-        (None, "x", "ice_breakers"),
-        (None, [{"question": "q", "payload": "GET_STARTED"}] * 5, "ice_breakers"),
-        (None, [{"question": "", "payload": "GET_STARTED"}], "question"),
-        (None, [{"question": "q" * 81, "payload": "GET_STARTED"}], "question"),
-        (None, [{"question": "q", "payload": "MENU:HUMAN"}], "payload"),
-        (None, ["not a mapping"], "question"),
+        ("", BUILTIN_MENU, None, "menu label human"),
+        ("Talk", [("en", "x" * 31)], None, "menu label en"),
+        ("Talk", [(f"l{i}", "x") for i in range(20)], None, "at most 19 languages"),
+        ("Talk", BUILTIN_MENU, "x", "ice_breakers"),
+        ("Talk", BUILTIN_MENU, [{"question": "q", "payload": "GET_STARTED"}] * 5, "ice_breakers"),
+        ("Talk", BUILTIN_MENU, [{"question": "", "payload": "GET_STARTED"}], "question"),
+        ("Talk", BUILTIN_MENU, [{"question": "q" * 81, "payload": "GET_STARTED"}], "question"),
+        ("Talk", BUILTIN_MENU, [{"question": "q", "payload": "MENU:HUMAN"}], "payload"),
+        ("Talk", BUILTIN_MENU, ["not a mapping"], "question"),
     ],
 )
-def test_profile_rejects_bad_settings(menu, breakers, error):
+def test_profile_rejects_bad_settings(human, languages, breakers, error):
     with pytest.raises(messenger_profile.ProfileError, match=error):
-        messenger_profile.build(menu, breakers)
+        messenger_profile.build(human, languages, breakers)
 
 
 # --- label paging ----------------------------------------------------------------------------
@@ -138,16 +151,16 @@ def test_page_labels_follows_the_cursor(monkeypatch):
             {"data": [{"id": "2", "page_label_name": "B"}], "paging": {"cursors": {"after": "c2"}}},
         ]
     )
-    monkeypatch.setattr(meta_graph, "graph", lambda: graph)
-    assert labels_tool.page_labels() == {"A": "1", "B": "2"}
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: graph)
+    assert labels_tool.page_labels("P1") == {"A": "1", "B": "2"}
     assert graph.afters == [None, "c1"]
 
 
 def test_page_labels_gives_up_on_endless_pages(monkeypatch):
     page = {"data": [], "paging": {"cursors": {"after": "c"}, "next": "https://graph/next"}}
-    monkeypatch.setattr(meta_graph, "graph", lambda: PagedGraph([page] * 100))
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: PagedGraph([page] * 100))
     with pytest.raises(labels_tool.SyncError, match="too many"):
-        labels_tool.page_labels()
+        labels_tool.page_labels("P1")
 
 
 @pytest.mark.parametrize(
@@ -172,20 +185,27 @@ class RaisingGraph:
 
 
 def test_label_call_errors_become_outcomes(monkeypatch):
-    monkeypatch.setattr(meta_graph, "graph", lambda: RaisingGraph())
-    assert isinstance(labels._apply("L1", "p1", True), httpx.ConnectError)
-    assert isinstance(labels._apply("L1", "p1", False), httpx.ConnectError)
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: RaisingGraph())
+    assert isinstance(labels._apply("P1", "L1", "p1", True), httpx.ConnectError)
+    assert isinstance(labels._apply("P1", "L1", "p1", False), httpx.ConnectError)
 
 
 def test_profile_push_network_error(monkeypatch):
     from contextlib import contextmanager
 
-    @contextmanager
-    def tx():
-        yield None
+    class OnePage:
+        def get(self, *_):
+            return SimpleNamespace(status="active", languages=[], menu_human_label="Talk",
+                                   ice_breakers=[])  # fmt: skip
 
-    monkeypatch.setattr(meta_graph, "graph", lambda: RaisingGraph())
-    monkeypatch.setattr(messenger_profile, "transaction", tx)
-    monkeypatch.setattr(messenger_profile, "get_setting", lambda *args: None)
+        def execute(self, *_):
+            return SimpleNamespace(all=lambda: [])
+
+    @contextmanager
+    def one_page():
+        yield OnePage()
+
+    monkeypatch.setattr(meta_graph, "graph", lambda page_id: RaisingGraph())
+    monkeypatch.setattr(messenger_profile, "transaction", one_page)
     with pytest.raises(messenger_profile.ProfileError, match="connect"):
-        messenger_profile.push()
+        messenger_profile.push("P1")

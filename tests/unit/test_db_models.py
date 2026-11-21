@@ -20,6 +20,7 @@ PUBLIC_TABLES = {
     "handoffs", "label_definitions", "contact_labels", "milestones",
     "budget_periods", "model_attempts", "model_prices", "cap_changes", "reconciliations",
     "automation_blockers",
+    "languages", "pages", "page_labels",
     "users", "sessions", "login_attempts", "audit_log", "settings", "heartbeats", "alerts",
 }  # fmt: skip
 EVAL_TABLES = {"eval.cases", "eval.runs", "eval.results"}
@@ -46,7 +47,8 @@ def test_every_design_table_and_nothing_else():
         ("handoffs", "one_open_handoff", "CREATE UNIQUE INDEX one_open_handoff ON handoffs "
          "(conversation_id) WHERE status = 'open'"),
         ("automation_blockers", "one_active_blocker_per_kind", "CREATE UNIQUE INDEX "
-         "one_active_blocker_per_kind ON automation_blockers (kind) WHERE resolved_at IS NULL"),
+         "one_active_blocker_per_kind ON automation_blockers (kind, coalesce(page_id, '')) "
+         "WHERE resolved_at IS NULL"),
         ("jobs", "jobs_due", "CREATE INDEX jobs_due ON jobs (due_at) WHERE status = 'pending'"),
         ("jobs", "jobs_claim", "CREATE INDEX jobs_claim ON jobs (claimed_until) "
          "WHERE status = 'claimed'"),
@@ -68,7 +70,15 @@ def test_indexes(table, index, sql):
     ("table", "fragment"),
     [
         ("conversations", "CONSTRAINT conversations_page_id_psid_key UNIQUE (page_id, psid)"),
-        ("conversations", "CHECK (language IN ('si','si-Latn','en'))"),
+        ("conversations", "FOREIGN KEY(language) REFERENCES languages (code)"),
+        ("conversations", "FOREIGN KEY(page_id) REFERENCES pages (id)"),
+        ("messages", "CONSTRAINT messages_page_id_key_key UNIQUE (page_id, key)"),
+        ("button_payloads", "PRIMARY KEY (page_id, payload)"),
+        ("page_labels", "PRIMARY KEY (page_id, label_key)"),
+        ("pages", "CHECK (status IN ('active','removed'))"),
+        ("pages", "languages TEXT[] DEFAULT '{si,si-Latn,en}' NOT NULL"),
+        ("pages", "token_encrypted BYTEA"),
+        ("automation_blockers", "FOREIGN KEY(page_id) REFERENCES pages (id)"),
         ("conversations", "ownership TEXT DEFAULT 'bot' NOT NULL"),
         ("events", "CONSTRAINT events_page_id_source_key_key UNIQUE (page_id, source_key)"),
         ("events", "attachment_types TEXT[]"),
@@ -88,7 +98,10 @@ def test_indexes(table, index, sql):
         ("milestones", "PRIMARY KEY (conversation_id, kind)"),
         ("model_attempts", "request_id UUID NOT NULL"),
         ("model_attempts", "CONSTRAINT model_attempts_request_id_key UNIQUE (request_id)"),
-        ("budget_periods", "CONSTRAINT budget_periods_period_start_key UNIQUE (period_start)"),
+        (
+            "budget_periods",
+            "CONSTRAINT budget_periods_page_id_period_start_key UNIQUE (page_id, period_start)",
+        ),
         ("sessions", "token_hash BYTEA NOT NULL"),
         ("settings", "value JSONB NOT NULL"),
         ("eval.results", "FOREIGN KEY(run_id) REFERENCES eval.runs (id)"),
@@ -100,7 +113,9 @@ def test_constraints_and_defaults(table, fragment):
 
 def test_ids_are_bigint_identity_and_times_are_utc():
     for table in TABLES.values():
-        if "id" in table.c and table.c.id.primary_key:
+        if table.name == "pages":  # keyed by the Meta Page ID, a text (design §26.1)
+            assert str(table.c.id.type) == "TEXT"
+        elif "id" in table.c and table.c.id.primary_key:
             assert isinstance(table.c.id.type, BigInteger), table.name
             assert table.c.id.identity is not None and table.c.id.identity.always, table.name
         for column in table.c:

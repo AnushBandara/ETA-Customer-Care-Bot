@@ -26,18 +26,19 @@ from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import ButtonPayload, Message, MessageVersion
+from app.db.models.pages import Page
 from app.db.session import transaction
-from app.db.settings import get_int_setting, get_setting, reply_deadline
+from app.db.settings import get_int_setting, reply_deadline
 from app.handoff.handoff import open_handoff
 from app.jobs.celery_app import app
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, call_after_commit, publish_after_commit
-from app.messages.validate import LANGUAGES
+from app.pages import detection_scripts, prompt_languages
 from app.routing import context, model_client, shadow
 from app.routing.acceptance import judge, unsendable
 from app.routing.language import Detection, Resolution, detect, resolve
-from app.routing.model_client import ModelOutcome
+from app.routing.model_client import BUILTIN, Languages, ModelOutcome
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN, load_terms, match
 from app.routing.triggers import AMBIGUOUS, find_trigger
@@ -66,6 +67,7 @@ class ModelCall:
     content: dict
     keys: list[str]
     max_tokens: int
+    languages: Languages = BUILTIN  # the Page's, as the model sees them (§26.4)
 
 
 def handle_decide(job: Job) -> None:
@@ -79,7 +81,7 @@ def handle_decide(job: Job) -> None:
     if isinstance(outcome, ModelCall):
         call = outcome
         result = model_client.select(
-            call.content, call.keys, "live", call.request_id, call.max_tokens
+            call.content, call.keys, "live", call.request_id, call.max_tokens, call.languages
         )  # phase B
         outcome = finish(job, call, result)
     log.info("decide event %s: %s", job.ref_id, outcome)  # ids and reason codes only
@@ -125,8 +127,9 @@ def decide(session: Session, event_id: int, evaluation: str | None = None) -> "s
     conv = session.get(Conversation, event.conversation_id, populate_existing=True)
     if event.revision is None or event.revision < conv.revision:
         return "superseded"  # a newer turn has its own job (debounce); no decision row
+    page = session.get(Page, conv.page_id)
     code = (event.payload or "").removeprefix("MENU:LANG:")
-    if event.kind in PAYLOAD_KINDS and event.payload != code and code in LANGUAGES:
+    if event.kind in PAYLOAD_KINDS and event.payload != code and code in page.languages:
         # A language choice only stores the language (LANG-03). It sends nothing, so no
         # gate applies, and staff are not asked to look at it.
         conv.language, conv.language_reason = code, "menu"
@@ -136,10 +139,12 @@ def decide(session: Session, event_id: int, evaluation: str | None = None) -> "s
     if conv.bot_resume_after is not None and event.meta_ts <= conv.bot_resume_after:
         return "before_resume"  # backlog from before a return to bot (HND-02)
 
-    turn = Turn(session, conv, event, evaluation)
+    turn = Turn(session, conv, event, page, evaluation)
     if event.kind == "attachment" or conv.pending_attachment:
         return turn.handoff(attachment_reason(session, conv, event))
-    if evaluation is None and (reason := paused(session)) is not None:
+    if page.status != "active":
+        return turn.handoff("MANUAL_PAUSE")  # a removed Page sends nothing (PAGE-04)
+    if evaluation is None and (reason := paused(session, page.id)) is not None:
         return turn.handoff(reason)
     if session.scalar(select(func.now())) - event.meta_ts > reply_deadline(session):
         return turn.handoff("STALE_MESSAGE")
@@ -150,7 +155,9 @@ def decide(session: Session, event_id: int, evaluation: str | None = None) -> "s
     topic = match(normalized, load_terms(session))
     if topic is not None:
         return turn.handoff("HUMAN_REQUESTED" if topic == HUMAN else "SENSITIVE_TOPIC")
-    found = find_trigger(session, normalized, turn.resolution.language, conv, event.meta_ts)
+    found = find_trigger(
+        session, page.id, normalized, turn.resolution.language, conv, event.meta_ts
+    )
     if found == AMBIGUOUS:
         return turn.handoff("NO_MATCH")
     if found is not None:
@@ -163,13 +170,16 @@ def decide(session: Session, event_id: int, evaluation: str | None = None) -> "s
 class Turn:
     """One customer turn being decided: its language and the ways it can end."""
 
-    def __init__(
-        self, session: Session, conv: Conversation, event: Event, evaluation: str | None = None
-    ):
-        self.session, self.conv, self.event = session, conv, event
+    def __init__(self, session: Session, conv: Conversation, event: Event, page: Page,
+                 evaluation: str | None = None):  # fmt: skip
+        self.session, self.conv, self.event, self.page = session, conv, event, page
         self.evaluation = evaluation
-        self.detection = detect(event.text or "")
-        resolution = resolve(self.detection, conv)
+        detection = detect(event.text or "", detection_scripts(session, page))
+        if detection.language not in page.languages and detection.confident:
+            # Not a language of this Page: as if unclear (LANG-01).
+            detection = Detection("unknown", False, detection.affirmation, "other_language")
+        self.detection = detection
+        resolution = resolve(detection, conv)
         if event.kind in PAYLOAD_KINDS:
             # A tapped label is not the customer's writing: it never changes the remembered
             # language, and a known language wins. Without one, the label's language is used
@@ -190,8 +200,10 @@ class Turn:
         if payload == "MENU:HUMAN":
             return self.handoff("HUMAN_REQUESTED")
         if payload == "GET_STARTED":
-            key = get_setting(self.session, "start_message_key")
-            message_id = self.session.scalar(select(Message.id).where(Message.key == key))
+            key = self.page.start_message_key
+            message_id = self.session.scalar(
+                select(Message.id).where(Message.page_id == self.page.id, Message.key == key)
+            )
             if message_id is not None:
                 return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
         return self.handoff("NO_MATCH")  # unknown payload or no start message
@@ -206,21 +218,32 @@ class Turn:
             select(MessageVersion.buttons)
             .join(Message, Message.current_version_id == MessageVersion.id)
             .join(ButtonPayload, ButtonPayload.message_id == Message.id)
-            .where(ButtonPayload.payload == f"BTN:{button_id}")
+            .where(
+                ButtonPayload.page_id == self.page.id,
+                ButtonPayload.payload == f"BTN:{button_id}",
+            )
         )
         target = next((b["target_key"] for b in buttons or [] if b["button_id"] == button_id), None)
         if target is None:
             return self.handoff("NO_MATCH")  # unknown or stale (BTN-01)
         # Targets always exist: the editor checks them and messages are never deleted.
-        message_id = self.session.scalar(select(Message.id).where(Message.key == target))
+        message_id = self.session.scalar(
+            select(Message.id).where(Message.page_id == self.page.id, Message.key == target)
+        )
         return self.select("payload", message_id)  # MESSAGE_DISABLED if disabled
 
     def model(self) -> "str | ModelCall":
         """No rule matched: the model may choose, depending on MODE (plan S12.4)."""
         mode = EVALUATION_MODES.get(self.evaluation, get_settings().mode)
-        found = context.candidates(self.session) if mode != "rules_only" else []
+        # Live, the model is on only for the Page's model languages; an evaluation tries all
+        # of the Page's languages, so a new one can be tested first (LANG-04).
+        allowed = self.page.languages if self.evaluation else self.page.model_languages
+        language = self.resolution.language
+        if mode == "rules_only" or not allowed or (language and language not in allowed):
+            return self.handoff("NO_MATCH")  # rules only for this turn
+        found = context.candidates(self.session, self.page.id)
         if not found:
-            return self.handoff("NO_MATCH")  # rules only, or nothing the model may choose
+            return self.handoff("NO_MATCH")  # nothing the model may choose
         if mode == "shadow":
             result = self.handoff("NO_MATCH")  # as a rules-only system would (design §10.5)
             decision_id = self.session.scalar(
@@ -228,7 +251,8 @@ class Turn:
             )
             call_after_commit(self.session, shadow.enqueue, decision_id)
             return result
-        content = context.build(self.session, self.conv, self.event, found)
+        languages = prompt_languages(self.session, self.page)
+        content = context.build(self.session, self.conv, self.event, found, languages)
         if content is None:
             return self.handoff("NO_MATCH")  # too long for the model's input limit
         max_tokens = get_int_setting(
@@ -237,13 +261,15 @@ class Turn:
         keys = [c.key for c in found]
         if self.evaluation is not None:
             decision = self._decision("model", "awaiting_model")
-            return ModelCall(decision.id, None, uuid.uuid4(), content, keys, max_tokens)
-        attempt = admit(self.session)
+            return ModelCall(decision.id, None, uuid.uuid4(), content, keys, max_tokens, languages)
+        attempt = admit(self.session, self.page.id)
         if attempt is None:
             return self.handoff("BUDGET_PAUSED")  # no budget for the call (BUD-03)
         decision = self._decision("model", "awaiting_model", model_attempt_id=attempt.id)
         attempt.decision_id = decision.id
-        return ModelCall(decision.id, attempt.id, attempt.request_id, content, keys, max_tokens)
+        return ModelCall(
+            decision.id, attempt.id, attempt.request_id, content, keys, max_tokens, languages
+        )
 
     def select(self, path: str, message_id: int) -> str:
         """Queue the message for sending (S9 renders and sends it), or hand off."""
@@ -304,9 +330,11 @@ def act(session: Session, decision_id: int, result: ModelOutcome, evaluation: bo
         decision.status = "superseded"
         return "model:superseded"
     decision.suitability = result.suitability
-    if not evaluation and (reason := paused(session)) is not None:
+    page = session.get(Page, conv.page_id)
+    if not evaluation and (reason := paused(session, page.id)) is not None:
         return _model_handoff(session, conv, decision, reason)  # includes the cap just reached
-    verdict = judge(session, result, decision.language, decision.language_reason)
+    allowed = page.languages if evaluation else page.model_languages
+    verdict = judge(session, result, decision.language, decision.language_reason, page.id, allowed)
     if verdict.reason is not None:
         return _model_handoff(session, conv, decision, verdict.reason)
     decision.status, decision.message_id = "selected", verdict.message_id

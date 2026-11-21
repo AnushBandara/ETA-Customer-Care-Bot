@@ -5,7 +5,7 @@ import pytest
 import respx
 
 from app.meta import errors
-from app.meta.graph import PROFILE_TIMEOUT, SEND_TIMEOUT, Graph, graph
+from app.meta.graph import PROFILE_TIMEOUT, SEND_TIMEOUT, SUBSCRIBED_FIELDS, Graph, client_for
 
 BASE = "https://graph.test"
 
@@ -69,15 +69,32 @@ def test_profile_and_label_requests(client):
     assert menu.calls.last.request.content == b'{"get_started":{"payload":"GET_STARTED"}}'
 
 
-def test_graph_from_settings():
-    graph.cache_clear()
-    try:
-        client = graph()
-        assert str(client.client.base_url) == "https://graph.facebook.com/v23.0/"
-        assert client.client.headers["authorization"] == "Bearer test-page-token"
-        assert graph() is client
-    finally:
-        graph.cache_clear()
+def test_client_for_a_token_uses_the_settings():
+    client = client_for("new-token", "PAGE9")
+    assert str(client.client.base_url) == "https://graph.facebook.com/v23.0/"
+    assert client.client.headers["authorization"] == "Bearer new-token"
+    assert client.page_id == "PAGE9"
+    assert client_for("t").page_id == "me"  # a token not saved yet: ask Meta which Page
+
+
+@respx.mock
+def test_whoami_subscribe_and_unsubscribe(client):
+    me = respx.get(f"{BASE}/v23.0/me").mock(
+        return_value=httpx.Response(200, json={"id": "PAGE1", "name": "Shop"})
+    )
+    sub = respx.post(f"{BASE}/v23.0/PAGE1/subscribed_apps").mock(
+        return_value=httpx.Response(200, json={"success": True})
+    )
+    unsub = respx.delete(f"{BASE}/v23.0/PAGE1/subscribed_apps").mock(
+        return_value=httpx.Response(200, json={"success": True})
+    )
+    assert client.whoami().json()["id"] == "PAGE1"
+    assert me.calls.last.request.url.params["fields"] == "id,name"
+    client.subscribe()
+    body = httpx.Response(200, content=sub.calls.last.request.content).json()
+    assert body == {"subscribed_fields": SUBSCRIBED_FIELDS}
+    client.unsubscribe()
+    assert unsub.called
 
 
 # --- classify --------------------------------------------------------------------------------

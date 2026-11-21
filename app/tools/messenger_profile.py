@@ -1,11 +1,12 @@
-"""Push the Get Started button, persistent menu, and ice breakers (design §13.4, BTN-02).
+"""Push a Page's Get Started button, persistent menu, and ice breakers (design §13.4, §26.5,
+BTN-02, LANG-03).
 
 Usage:
-  python -m app.tools.messenger_profile push
+  python -m app.tools.messenger_profile push [--page PAGE_ID]   (default: every Page)
 
-Labels and ice breakers come from settings:
-  menu_labels   {"human": ..., "si": ..., "si-Latn": ..., "en": ...}  (defaults below)
-  ice_breakers  [{"question": "...", "payload": "BTN:<id>" or "GET_STARTED"}]  (default none)
+The menu has "Talk to a person" (the Page's own label) and one item per language the Page
+uses, with that language's menu label. Ice breakers are the Page's own:
+  [{"question": "...", "payload": "BTN:<id>" or "GET_STARTED"}]  (default none)
 """
 
 import argparse
@@ -13,19 +14,15 @@ import sys
 from typing import Any
 
 import httpx
+from sqlalchemy import select
 
+from app.db.models.pages import Language, Page
 from app.db.session import transaction
-from app.db.settings import get_setting
 from app.meta import errors
 from app.meta import graph as meta_graph
 
-DEFAULT_MENU_LABELS = {
-    "human": "Talk to a person",
-    "si": "සිංහල",
-    "si-Latn": "Singlish",
-    "en": "English",
-}
 MAX_MENU_TITLE = 30  # Meta persistent menu limit
+MAX_MENU_ITEMS = 20  # Meta persistent menu limit (call_to_actions)
 MAX_QUESTION = 80  # Meta ice breaker limit
 MAX_ICE_BREAKERS = 4
 
@@ -34,16 +31,18 @@ class ProfileError(ValueError):
     pass
 
 
-def build(menu_labels: Any, ice_breakers: Any) -> dict[str, Any]:
-    """The Messenger profile body. Raises ProfileError on a bad setting."""
-    labels = {**DEFAULT_MENU_LABELS, **(menu_labels if isinstance(menu_labels, dict) else {})}
-    for name, title in labels.items():
-        if not isinstance(title, str) or not 1 <= len(title) <= MAX_MENU_TITLE:
-            raise ProfileError(f"menu_labels.{name}: 1-{MAX_MENU_TITLE} characters")
-    menu = [{"type": "postback", "title": labels["human"], "payload": "MENU:HUMAN"}] + [
-        {"type": "postback", "title": labels[lang], "payload": f"MENU:LANG:{lang}"}
-        for lang in ("si", "si-Latn", "en")
+def build(human_label: Any, languages: list[tuple[str, str]], ice_breakers: Any) -> dict[str, Any]:
+    """The Messenger profile body. `languages` is (code, menu label) in the Page's order.
+    Raises ProfileError on a bad setting."""
+    items = [("human", human_label, "MENU:HUMAN")] + [
+        (code, label, f"MENU:LANG:{code}") for code, label in languages
     ]
+    if len(items) > MAX_MENU_ITEMS:
+        raise ProfileError(f"menu: at most {MAX_MENU_ITEMS - 1} languages")
+    for name, title, _ in items:
+        if not isinstance(title, str) or not 1 <= len(title) <= MAX_MENU_TITLE:
+            raise ProfileError(f"menu label {name}: 1-{MAX_MENU_TITLE} characters")
+    menu = [{"type": "postback", "title": title, "payload": payload} for _, title, payload in items]
     body: dict[str, Any] = {
         "get_started": {"payload": "GET_STARTED"},  # required for a persistent menu
         "persistent_menu": [
@@ -68,11 +67,24 @@ def build(menu_labels: Any, ice_breakers: Any) -> dict[str, Any]:
     return body
 
 
-def push() -> dict[str, Any]:
+def body_for(session, page: Page) -> dict[str, Any]:
+    labels = dict(
+        session.execute(
+            select(Language.code, Language.menu_label).where(Language.code.in_(page.languages))
+        ).all()
+    )
+    languages = [(code, labels[code]) for code in page.languages if code in labels]
+    return build(page.menu_human_label, languages, page.ice_breakers)
+
+
+def push(page_id: str) -> dict[str, Any]:
     with transaction() as session:
-        body = build(get_setting(session, "menu_labels"), get_setting(session, "ice_breakers"))
+        page = session.get(Page, page_id)
+        if page is None or page.status == "removed":
+            raise ProfileError(f"no connected Page {page_id}")
+        body = body_for(session, page)
     try:
-        response = meta_graph.graph().set_messenger_profile(body)
+        response = meta_graph.graph(page_id).set_messenger_profile(body)
     except httpx.HTTPError as exc:
         response = exc
     outcome = errors.classify(response)
@@ -83,18 +95,26 @@ def push() -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.tools.messenger_profile")
-    parser.add_subparsers(dest="command", required=True).add_parser(
+    command = parser.add_subparsers(dest="command", required=True).add_parser(
         "push", help="send Get Started, the persistent menu, and ice breakers to Meta"
     )
-    parser.parse_args(argv)
-    try:
-        body = push()
-    except ProfileError as exc:
-        print(f"messenger profile push failed: {exc}", file=sys.stderr)
-        return 1
-    breakers = sum(len(group["call_to_actions"]) for group in body.get("ice_breakers", []))
-    print(f"pushed Get Started, the persistent menu, and {breakers} ice breakers")
-    return 0
+    command.add_argument("--page", help="one Page ID (default: every connected Page)")
+    args = parser.parse_args(argv)
+    with transaction() as session:
+        pages = [args.page] if args.page else list(
+            session.scalars(select(Page.id).where(Page.status == "active").order_by(Page.id))
+        )  # fmt: skip
+    status = 0
+    for page_id in pages:
+        try:
+            body = push(page_id)
+        except ProfileError as exc:
+            print(f"messenger profile push failed for Page {page_id}: {exc}", file=sys.stderr)
+            status = 1
+            continue
+        breakers = sum(len(group["call_to_actions"]) for group in body.get("ice_breakers", []))
+        print(f"Page {page_id}: pushed Get Started, the menu, and {breakers} ice breakers")
+    return status
 
 
 if __name__ == "__main__":  # pragma: no cover

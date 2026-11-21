@@ -1,5 +1,6 @@
-"""Spend and controls: the BUD-02 values, cap, pause and resume, blockers, reconciliation
-(requirements §7, BUD-01 to BUD-07). Everyone sees it; only admins change it."""
+"""Spend and controls: each Page's BUD-02 values, cap, pause and resume, and blockers, and
+the shared live key's reconciliation (requirements §7, BUD-01 to BUD-08, design §26.6).
+Everyone sees it; only admins change it."""
 
 from typing import Annotated
 
@@ -17,11 +18,18 @@ from app.budget.blockers import (
     open_blocker,
     resolve_blocker,
 )
-from app.budget.periods import current_period, full, spent
+from app.budget.periods import current_period, full, month_start, spent
 from app.config import get_settings
 from app.dashboard.auth import Admin, Rep, Staff
-from app.dashboard.common import page, parse_usd
-from app.db.models.budget import AutomationBlocker, CapChange, ModelAttempt, Reconciliation
+from app.dashboard.common import page, page_scope, parse_usd
+from app.db.models.budget import (
+    AutomationBlocker,
+    BudgetPeriod,
+    CapChange,
+    ModelAttempt,
+    Reconciliation,
+)
+from app.db.models.pages import Page
 from app.db.models.users import User
 from app.db.session import transaction
 from app.db.settings import get_int_setting, get_setting
@@ -36,7 +44,7 @@ BLOCKER_HELP = {
     "or wait for the next month, then resolve.",
     "LEDGER_DRIFT": "The Gateway total and the local ledger disagree. Check the Vercel "
     "dashboard and the uncertain calls, then resolve.",
-    "META_AUTH": "Meta refused the Page token. Replace it (runbook), then resolve.",
+    "META_AUTH": "Meta refused the Page token. Replace it on the Pages screen, then resolve.",
     "META_PERMISSION": "A Meta permission is missing. Fix it, run Sync labels, then resolve.",
     "RESTORED": "The database was restored. Finish the reconciliation checklist, then resolve.",
 }
@@ -57,8 +65,9 @@ def automation_state(kinds: set[str], is_full: bool) -> str:
     return ", ".join(states) or "Running"
 
 
-def spend_view(session) -> dict:
-    period = current_period(session)
+def page_view(session, page: Page) -> dict:
+    """One Page's month: the BUD-02 values, its state, and its own blockers (BUD-08)."""
+    period = current_period(session, page.id)
     live = (ModelAttempt.period_id == period.id, ModelAttempt.purpose == "live")
     by_source = dict(
         session.execute(
@@ -67,10 +76,27 @@ def spend_view(session) -> dict:
             .group_by(ModelAttempt.cost_source)
         ).all()
     )
-    blockers = active_blockers(session)
-    kinds = {b.kind for b in blockers}
+    blockers = active_blockers(session, page.id)  # its own and those for every Page
     used = spent(period) + period.reserved_micro
-    near = get_int_setting(session, "near_cap_warning_percent", DEFAULT_NEAR_CAP)
+    return {
+        "page": page,
+        "period": period,
+        "confirmed": by_source.get("confirmed", 0),
+        "estimated": by_source.get("estimated", 0),
+        "pending": period.reserved_micro,
+        "available": max(0, period.cap_micro - used),
+        "used_percent": (100 * used / period.cap_micro) if period.cap_micro else None,
+        "state": automation_state({b.kind for b in blockers}, full(period)),
+        "blockers": [b for b in blockers if b.page_id == page.id],
+    }
+
+
+def spend_view(session, pages: list[Page]) -> dict:
+    """The Pages in view, and the shared live key: its Gateway total against every Page."""
+    start = month_start(session)
+    month = select(BudgetPeriod.id).where(BudgetPeriod.period_start == start)
+    in_view = select(BudgetPeriod.id).where(BudgetPeriod.page_id.in_([p.id for p in pages]))
+    live = (ModelAttempt.purpose == "live",)
     tz = get_settings().tz_display
     day = func.date(func.timezone(tz, ModelAttempt.dispatched_at))
     by_day = session.execute(
@@ -83,38 +109,53 @@ def spend_view(session) -> dict:
             func.bool_or(ModelAttempt.cost_source == "estimated").label("estimated"),
             func.count().filter(ModelAttempt.state.in_(("uncertain", "reserved"))).label("open"),
         )
-        .where(*live)
+        .where(*live, ModelAttempt.period_id.in_(month), ModelAttempt.period_id.in_(in_view))
         .group_by(day, ModelAttempt.model, ModelAttempt.outcome)
         .order_by(day.desc(), ModelAttempt.model, ModelAttempt.outcome)
     ).all()
-    uncertain = session.scalars(
-        select(ModelAttempt)
-        .where(*live, ModelAttempt.state == "uncertain")
+    uncertain = session.execute(
+        select(ModelAttempt, Page.name)
+        .join(BudgetPeriod, BudgetPeriod.id == ModelAttempt.period_id)
+        .join(Page, Page.id == BudgetPeriod.page_id)
+        .where(*live, ModelAttempt.period_id.in_(month), ModelAttempt.state == "uncertain")
         .order_by(ModelAttempt.id)
     ).all()
     reconciliations = session.execute(
         select(Reconciliation, User.name)
         .outerjoin(User, User.id == Reconciliation.actor_id)
-        .where(Reconciliation.period_id == period.id)
+        .where(Reconciliation.period_start == start)
         .order_by(Reconciliation.id.desc())
         .limit(HISTORY)
     ).all()
     cap_changes = session.execute(
-        select(CapChange, User.name)
+        select(CapChange, User.name, Page.name)
         .join(User, User.id == CapChange.actor_id)
+        .join(BudgetPeriod, BudgetPeriod.id == CapChange.period_id)
+        .join(Page, Page.id == BudgetPeriod.page_id)
+        .where(BudgetPeriod.page_id.in_([p.id for p in pages]))
         .order_by(CapChange.id.desc())
         .limit(HISTORY)
     ).all()
+    totals = session.execute(
+        select(
+            func.coalesce(func.sum(BudgetPeriod.settled_micro), 0),
+            func.coalesce(func.sum(BudgetPeriod.cap_micro).filter(Page.status == "active"), 0),
+        )
+        .join(Page, Page.id == BudgetPeriod.page_id)
+        .where(BudgetPeriod.period_start == start)
+    ).one()
+    period_end = session.scalar(
+        select(func.max(BudgetPeriod.period_end)).where(BudgetPeriod.period_start == start)
+    )
     return {
-        "period": period,
-        "confirmed": by_source.get("confirmed", 0),
-        "estimated": by_source.get("estimated", 0),
-        "pending": period.reserved_micro,
-        "available": max(0, period.cap_micro - used),
-        "used_percent": (100 * used / period.cap_micro) if period.cap_micro else None,
-        "near": near,
-        "state": automation_state(kinds, full(period)),
-        "blockers": blockers,
+        "month_start": start,
+        "month_end": period_end,
+        "pages": [page_view(session, p) for p in pages],
+        "everywhere": [b for b in active_blockers(session) if b.page_id is None],
+        "gateway": reconcile.latest_total(session),
+        "local_total": totals[0],
+        "caps_total": totals[1],
+        "near": get_int_setting(session, "near_cap_warning_percent", DEFAULT_NEAR_CAP),
         "help": BLOCKER_HELP,
         "by_day": by_day,
         "uncertain": uncertain,
@@ -127,7 +168,7 @@ def spend_view(session) -> dict:
 
 def _spend_page(request: Request, staff: Staff, error: str | None = None, status: int = 200):
     with transaction() as session:
-        view = spend_view(session)
+        view = spend_view(session, page_scope(session, request))
     return page(request, "spend.html", staff, status, error=error, **view)
 
 
@@ -153,9 +194,15 @@ def spend_page(request: Request, staff: Rep):
 
 
 @router.post("/spend/cap")
-def set_cap(request: Request, staff: Admin, cap_usd: Annotated[str, Form()] = ""):
+def set_cap(
+    request: Request, staff: Admin,
+    page_id: Annotated[str, Form()] = "", cap_usd: Annotated[str, Form()] = "",
+):  # fmt: skip
     def action(session):
-        ledger.set_cap(session, parse_usd(cap_usd), staff.id)
+        page = session.get(Page, page_id)
+        if page is None or page.status != "active":
+            raise ValueError("Choose a connected Page.")
+        ledger.set_cap(session, page.id, parse_usd(cap_usd), staff.id)
 
     return _result(request, staff, _done(action))
 
@@ -176,19 +223,22 @@ async def record_gateway_total(request: Request, staff: Admin):
 
 
 @router.post("/automation/pause")
-def pause(request: Request, staff: Admin):
+def pause(request: Request, staff: Admin, page_id: Annotated[str, Form()] = ""):
+    """Pause one Page, or every Page when no page_id is given."""
+
     def action(session):
-        open_blocker(session, "MANUAL_PAUSE", "Paused from the dashboard.", staff.id)
+        target = _page_or_all(session, page_id)
+        open_blocker(session, "MANUAL_PAUSE", "Paused from the dashboard.", staff.id, target)
 
     return _result(request, staff, _done(action))
 
 
 @router.post("/automation/resume")
-def resume(request: Request, staff: Admin):
+def resume(request: Request, staff: Admin, page_id: Annotated[str, Form()] = ""):
     """Resume after a manual pause. New turns only: handoffs stay with staff (BUD-06)."""
 
     def action(session):
-        resolve_blocker(session, "MANUAL_PAUSE", staff.id)
+        resolve_blocker(session, "MANUAL_PAUSE", staff.id, _page_or_all(session, page_id))
 
     return _result(request, staff, _done(action))
 
@@ -196,12 +246,21 @@ def resume(request: Request, staff: Admin):
 @router.post("/blockers/{blocker_id}/resolve")
 def resolve(request: Request, blocker_id: int, staff: Admin):
     def action(session):
-        kind = session.scalar(
-            select(AutomationBlocker.kind).where(
+        row = session.execute(
+            select(AutomationBlocker.kind, AutomationBlocker.page_id).where(
                 AutomationBlocker.id == blocker_id, AutomationBlocker.resolved_at.is_(None)
             )
-        )
-        if kind is not None:
-            resolve_blocker(session, kind, staff.id)
+        ).one_or_none()
+        if row is not None:
+            resolve_blocker(session, row.kind, staff.id, row.page_id)
 
     return _result(request, staff, _done(action))
+
+
+def _page_or_all(session, page_id: str) -> str | None:
+    if not page_id:
+        return None
+    page = session.get(Page, page_id)
+    if page is None or page.status != "active":
+        raise ValueError("Choose a connected Page.")
+    return page.id

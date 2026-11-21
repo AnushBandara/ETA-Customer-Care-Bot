@@ -28,6 +28,7 @@ class Dispatch:
     """What the Send API call needs. The text may hold the customer's name: never log it."""
 
     outbound_id: int
+    page_id: str
     psid: str
     text: str
     quick_replies: list[dict]
@@ -62,13 +63,14 @@ def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
     outbound.quick_replies = rendered.quick_replies
     outbound.authorized_at = outbound.dispatched_at = session.scalar(select(func.now()))
     return Dispatch(
-        outbound.id, conv.psid, rendered.text, rendered.quick_replies, metadata(outbound.id)
-    )
+        outbound.id, conv.page_id, conv.psid, rendered.text, rendered.quick_replies,
+        metadata(outbound.id),
+    )  # fmt: skip
 
 
 def _gate(session: Session, conv: Conversation, event: Event, message: Message) -> str | None:
     """The handoff reason of the first gate that fails, or None."""
-    if (reason := paused(session)) is not None:
+    if (reason := paused(session, conv.page_id)) is not None:
         return reason
     if message.status != "enabled":
         return "MESSAGE_DISABLED"

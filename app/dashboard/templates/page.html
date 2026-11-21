@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_ui.html" import page_head, alert, chip, csrf with context %}
+{% block title %}{{ p.name }} · ETA Support{% endblock %}
+{% block content %}
+{% set admin = staff.role == "admin" and p.status == "active" %}
+{% call page_head(p.name, "Page " ~ p.id ~ (". Removed: its history stays." if p.status == "removed" else "")) %}
+  <a class="btn secondary small" href="/pages">All Pages</a>
+  {% if admin %}
+  {% if paused %}
+  <form method="post" action="/pages/{{ p.id }}/resume" class="inline">{{ csrf() }}<button type="submit" class="small">Resume</button></form>
+  {% else %}
+  <form method="post" action="/pages/{{ p.id }}/pause" class="inline">{{ csrf() }}<button type="submit" class="small danger">Pause this Page</button></form>
+  {% endif %}
+  <form method="post" action="/pages/{{ p.id }}/setup" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Set up labels and menu</button></form>
+  {% endif %}
+{% endcall %}
+{% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
+{% if notice %}{% call alert("ok", "status") %}{{ notice }}{% endcall %}{% endif %}
+
+<section class="card">
+  <dl class="facts">
+    <dt>Status</dt><dd>{% if p.status == "removed" %}Removed{% elif paused %}Paused{% else %}Connected{% endif %}</dd>
+    <dt>Token</dt><dd>{% if p.token_encrypted %}Saved{% if p.token_checked_at %}, checked {{ p.token_checked_at|local }}{% endif %}{% else %}None{% endif %}</dd>
+    <dt>Labels set up</dt><dd>{{ mapped }}</dd>
+  </dl>
+</section>
+
+{% if admin %}
+<section class="card">
+  <h2>Name, languages, and menu</h2>
+  <form method="post" action="/pages/{{ p.id }}">{{ csrf() }}
+    <label>Name for staff <input name="name" value="{{ p.name }}" maxlength="100" required></label>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Language</th><th>This Page uses it</th><th>The AI may choose a message</th></tr></thead>
+        <tbody>
+          {% for lang in languages %}
+          <tr>
+            <td>{{ lang.name }} ({{ lang.code }})</td>
+            <td><input type="checkbox" name="languages" value="{{ lang.code }}" aria-label="{{ lang.name }} on this Page"{% if lang.code in own %} checked{% endif %}></td>
+            <td><input type="checkbox" name="model_languages" value="{{ lang.code }}" aria-label="AI for {{ lang.name }}"{% if lang.code in p.model_languages %} checked{% endif %}></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Switch the AI on for a language only after an evaluation of that language passed (Pages list: Last AI test). Without it, that language works with buttons and fixed rules, and staff answer the rest.</p>
+    <label>"Talk to a person" menu label <input name="human_label" value="{{ p.menu_human_label }}" maxlength="30" required></label>
+    <label>Start message (sent when a customer taps Get Started)
+      <select name="start_message_key"><option value="">None (staff answer)</option>
+        {% for k in keys %}<option value="{{ k }}"{% if k == p.start_message_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Ice breakers</h2>
+  <form method="post" action="/pages/{{ p.id }}/ice-breakers">{{ csrf() }}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Question</th><th>Payload (BTN:&lt;id&gt; or GET_STARTED)</th></tr></thead>
+        <tbody>
+          {% for i in range(max_ice_breakers) %}{% set b = p.ice_breakers[i] if i < p.ice_breakers|length else {} %}
+          <tr>
+            <td><input name="ib{{ i }}.question" value="{{ b.question or "" }}" maxlength="80" aria-label="Question {{ i + 1 }}"></td>
+            <td><input name="ib{{ i }}.payload" value="{{ b.payload or "" }}" aria-label="Payload {{ i + 1 }}"></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<div class="cols">
+  <section class="card">
+    <h2>Replace the token</h2>
+    <form method="post" action="/pages/{{ p.id }}/token">{{ csrf() }}
+      <label>New Page access token <input type="password" name="token" autocomplete="off" required></label>
+      <button type="submit">Save token</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Remove this Page</h2>
+    <p class="muted">The bot stops answering this Page and forgets its token. Its chats, messages, reviews, and spend stay for reports.</p>
+    <form method="post" action="/pages/{{ p.id }}/remove">{{ csrf() }}
+      <label>Type the Page ID ({{ p.id }}) to confirm <input name="confirm" autocomplete="off" required></label>
+      <button type="submit" class="danger">Remove</button>
+    </form>
+  </section>
+</div>
+{% else %}
+<section class="card">
+  <dl class="facts">
+    <dt>Languages</dt><dd>{{ own|join(", ") }}</dd>
+    <dt>AI chooses in</dt><dd>{{ p.model_languages|join(", ") or "None" }}</dd>
+    <dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>
+  </dl>
+</section>
+{% endif %}
+{% endblock %}

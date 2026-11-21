@@ -7,7 +7,7 @@
     {{ avatar(conv.first_name, "big") }}
     <div>
       <h1>C{{ conv.id }} · {{ conv.first_name or "Unknown name" }}</h1>
-      <p class="lede">{{ owner(conv.ownership) }}{% if conv.language %} {{ chip(conv.language) }}{% endif %}</p>
+      <p class="lede">{{ owner(conv.ownership) }}{% if conv.language %} {{ chip(conv.language) }}{% endif %}{% if page_name %} · {{ page_name }}{% endif %}</p>
     </div>
   </div>
   <div class="page-actions"><a class="btn secondary small" href="/conversations">All conversations</a></div>

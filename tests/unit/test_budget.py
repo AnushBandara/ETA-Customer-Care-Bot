@@ -16,10 +16,8 @@ PRICE = ModelPrice(
 )
 
 
-def period(cap=0, settled=0, reserved=0, gateway=None):
-    return SimpleNamespace(
-        cap_micro=cap, settled_micro=settled, reserved_micro=reserved, gateway_micro=gateway
-    )
+def period(cap=0, settled=0, reserved=0):
+    return SimpleNamespace(cap_micro=cap, settled_micro=settled, reserved_micro=reserved)
 
 
 @pytest.mark.parametrize(
@@ -53,21 +51,14 @@ def test_usage_cost_rounds_up():
     assert ledger.usage_cost(1, 0, price) == 1
 
 
-@pytest.mark.parametrize(
-    ("p", "spent"),
-    [
-        (period(settled=300), 300),
-        (period(settled=300, gateway=200), 300),
-        (period(settled=300, gateway=320), 320),  # the higher, never 620
-        (period(gateway=0), 0),
-    ],
-)
-def test_spent_uses_the_higher_total(p, spent):
+@pytest.mark.parametrize(("p", "spent"), [(period(settled=300), 300), (period(), 0)])
+def test_spent_is_the_pages_settled_total(p, spent):
+    # The shared key's Gateway total is checked against every Page added up (BUD-08).
     assert periods.spent(p) == spent
 
 
 def test_headroom_counts_reservations():
-    assert periods.headroom(period(cap=1000, settled=300, reserved=200, gateway=400)) == 400
+    assert periods.headroom(period(cap=1000, settled=300, reserved=200)) == 500
 
 
 @pytest.mark.parametrize(
@@ -76,7 +67,6 @@ def test_headroom_counts_reservations():
         (period(cap=1000, settled=999), False),
         (period(cap=1000, settled=1000), True),
         (period(cap=1000, settled=1001), True),
-        (period(cap=1000, gateway=1000), True),
         (period(cap=1000, settled=900, reserved=500), False),  # reservations never latch
         (period(cap=0), False),  # NO_CAP covers a cap of 0
     ],
@@ -120,7 +110,7 @@ def test_drift_allows_for_unknown_costs(gateway, local, unknown, drift):
     [
         (period(cap=1000, settled=500, reserved=499), False),
         (period(cap=1000, settled=500, reserved=500), True),
-        (period(cap=1000, gateway=600, settled=100, reserved=400), True),
+        (period(cap=1000, settled=600, reserved=400), True),
         (period(cap=0), True),
     ],
 )

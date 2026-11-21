@@ -10,16 +10,17 @@ from typing import Any, Literal
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models.messages import MessageTrigger
+from app.db.models.messages import Message, MessageTrigger
 
 AMBIGUOUS: Literal["ambiguous"] = "ambiguous"
 
 
 def find_trigger(
-    session: Session, normalized: str, language: str | None, conv: Any, at: datetime
-) -> int | Literal["ambiguous"] | None:
-    """The message a normalized text triggers, AMBIGUOUS if it triggers several (the caller
-    hands off with NO_MATCH), or None.
+    session: Session, page_id: str, normalized: str, language: str | None, conv: Any,
+    at: datetime,
+) -> int | Literal["ambiguous"] | None:  # fmt: skip
+    """The Page's message a normalized text triggers, AMBIGUOUS if it triggers several (the
+    caller hands off with NO_MATCH), or None.
 
     A language-specific trigger matches only that language; with no language, only triggers
     for any language match. A context trigger matches only when the bot's last message was
@@ -40,7 +41,9 @@ def find_trigger(
         )
     ids = session.scalars(
         select(MessageTrigger.message_id)
+        .join(Message, Message.id == MessageTrigger.message_id)
         .where(
+            Message.page_id == page_id,
             MessageTrigger.normalized_phrase == normalized,
             or_(MessageTrigger.language.is_(None), MessageTrigger.language == language),
             or_(*context),

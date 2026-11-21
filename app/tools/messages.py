@@ -1,8 +1,10 @@
 """Import and export predefined messages as YAML (plan S6.5, B2).
 
 Usage:
-  python -m app.tools.messages import seed/messages.yaml --user admin@example.com
-  python -m app.tools.messages export [--out FILE]
+  python -m app.tools.messages import seed/messages.yaml --user admin@example.com [--page ID]
+  python -m app.tools.messages export [--out FILE] [--page ID]
+
+Messages belong to one Page (design §26). --page defaults to the oldest connected Page.
 
 Format:
 
@@ -14,7 +16,7 @@ Format:
       model_available: false
       description: ""        # 20-500 characters when model_available is true
       link_message: true     # sending it sets the LINK_SENT label and milestone
-      variants:              # si, si-Latn, en; at least one
+      variants:              # the Page's languages (si, si-Latn, en by default); at least one
         si:
           text: "..."        # {first_name} is the only placeholder
           text_no_name: "..."  # required when text uses {first_name}
@@ -47,6 +49,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models.messages import AllowedLinkDomain, Message, MessageVersion
+from app.db.models.pages import Page
 from app.db.models.users import User
 from app.db.session import transaction
 from app.messages.validate import validate_version
@@ -63,10 +66,21 @@ from app.messages.versions import (
 DOMAIN_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
+def default_page(session: Session) -> str:
+    """The oldest connected Page, for tools run without --page."""
+    page_id = session.scalar(
+        select(Page.id).where(Page.status == "active").order_by(Page.created_at, Page.id).limit(1)
+    )
+    if page_id is None:
+        raise InvalidMessage(["no connected Page: add one in the dashboard first"])
+    return page_id
+
+
 def import_messages(
-    session: Session, doc: Any, user_id: int, outcomes: dict[str, str] | None = None
+    session: Session, page_id: str, doc: Any, user_id: int, outcomes: dict[str, str] | None = None
 ) -> dict[str, int]:
-    """Load a parsed YAML document. Returns counts; raises InvalidMessage on any error.
+    """Load a parsed YAML document into a Page. Returns counts; raises InvalidMessage on any
+    error.
 
     `outcomes`, if given, is filled with what happened to each key: new, changed, or unchanged.
     """
@@ -87,10 +101,12 @@ def import_messages(
         if any(m.key == key for m, _ in found):
             errors.append(f"{key}: listed twice in the file")
             continue
-        message = session.scalar(select(Message).where(Message.key == key))
+        message = session.scalar(
+            select(Message).where(Message.page_id == page_id, Message.key == key)
+        )
         if message is None:
             try:
-                message = create_message(session, key, item.get("name"), user_id)
+                message = create_message(session, page_id, key, item.get("name"), user_id)
                 counts["created"] += 1
                 outcomes[key] = "new"
             except InvalidMessage as exc:
@@ -131,30 +147,35 @@ def import_messages(
     return counts
 
 
-def export_messages(session: Session) -> dict[str, Any]:
-    """Every message that is not archived, at its current version, in the import format."""
+def export_messages(session: Session, page_id: str) -> dict[str, Any]:
+    """The Page's messages that are not archived, at their current version, in the import
+    format."""
     domains = session.scalars(select(AllowedLinkDomain.domain).order_by(AllowedLinkDomain.domain))
+    languages = load_catalog(session, page_id).languages
     out = []
     for message in session.scalars(
-        select(Message).where(Message.status != "archived").order_by(Message.key)
+        select(Message)
+        .where(Message.page_id == page_id, Message.status != "archived")
+        .order_by(Message.key)
     ):
         item: dict[str, Any] = {"key": message.key, "name": message.name}
         version = session.get(MessageVersion, message.current_version_id or 0)
         if version is not None:
             data = as_data(message, version)
-            item |= {"model_available": data["model_available"]} | clean(data)
+            item |= {"model_available": data["model_available"]} | clean(data, languages)
         out.append(item)
     return {"link_domains": list(domains), "messages": out}
 
 
 def _unchanged(session: Session, message: Message, data: dict[str, Any]) -> bool:
     version = session.get(MessageVersion, message.current_version_id or 0)
-    if version is None or validate_version(data, message.key, load_catalog(session)):
+    catalog = load_catalog(session, message.page_id)
+    if version is None or validate_version(data, message.key, catalog):
         return False  # new, or invalid: save_version reports the errors
     current = as_data(message, version)
     name = data.get("name", message.name)
     return (
-        clean(data) == clean(current)
+        clean(data, catalog.languages) == clean(current, catalog.languages)
         and data.get("model_available", False) == current["model_available"]
         and isinstance(name, str)
         and name.strip() == message.name
@@ -182,11 +203,18 @@ def main(argv: list[str] | None = None) -> int:
     load.add_argument("--user", required=True, help="email of the admin doing the import")
     dump = commands.add_parser("export", help="write messages as YAML")
     dump.add_argument("--out", type=Path, help="file to write (default: stdout)")
+    for command in (load, dump):
+        command.add_argument("--page", help="Page ID (default: the oldest connected Page)")
     args = parser.parse_args(argv)
 
     if args.command == "export":
-        with transaction() as session:
-            text = yaml.safe_dump(export_messages(session), allow_unicode=True, sort_keys=False)
+        try:
+            with transaction() as session:
+                data = export_messages(session, args.page or default_page(session))
+        except InvalidMessage as exc:
+            print(*exc.errors, sep="\n", file=sys.stderr)
+            return 1
+        text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
         if args.out:
             args.out.write_text(text, encoding="utf-8")
         else:
@@ -203,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             user_id = session.scalar(select(User.id).where(User.email == args.user, User.active))
             if user_id is None:
                 raise InvalidMessage([f"no active user {args.user}"])
-            counts = import_messages(session, doc, user_id)
+            counts = import_messages(session, args.page or default_page(session), doc, user_id)
     except InvalidMessage as exc:
         print("nothing imported:", *exc.errors, sep="\n  ", file=sys.stderr)
         return 1

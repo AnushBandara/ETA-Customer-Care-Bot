@@ -11,9 +11,48 @@ from sqlalchemy.orm import Session
 
 from app.dashboard.auth import Staff
 from app.dashboard.templating import templates
+from app.db.models.pages import Page
 from app.db.models.system import AuditLog, Setting
+from app.db.session import transaction
+from app.pages import active_pages
 
 MAX_USD = Decimal(100_000)  # far above any cap this bot needs
+PAGE_COOKIE = "eta_page"  # the Page the lists show; none or unknown means every Page (§26.7)
+
+
+def chosen_page_id(request: Request) -> str | None:
+    return request.cookies.get(PAGE_COOKIE) or None
+
+
+def page_scope(session: Session, request: Request) -> list[Page]:
+    """The Pages the lists show: the chosen one, or every connected Page."""
+    pages = active_pages(session)
+    chosen = chosen_page_id(request)
+    return [p for p in pages if p.id == chosen] or pages
+
+
+def scope_ids(session: Session, request: Request) -> list[str] | None:
+    """IDs to filter lists by, or None for every Page (removed ones included)."""
+    chosen = chosen_page_id(request)
+    pages = [p.id for p in active_pages(session)]
+    return [chosen] if chosen in pages else None
+
+
+def page_names(session: Session) -> dict[str, str]:
+    """Page names by ID, to show in lists, or {} with one Page, where they add nothing."""
+    names = dict(session.execute(select(Page.id, Page.name)).all())
+    return names if len(active_pages(session)) > 1 else {}
+
+
+def page_choice(request: Request) -> dict:
+    """For the header's Page switcher (base.html)."""
+    with transaction() as session:
+        pages = [(p.id, p.name) for p in active_pages(session)]
+    chosen = chosen_page_id(request)
+    return {"pages": pages, "chosen": chosen if chosen in dict(pages) else ""}
+
+
+templates.env.globals["page_choice"] = page_choice
 
 
 def page(request: Request, template: str, staff: Staff, status: int = 200, **context) -> Response:

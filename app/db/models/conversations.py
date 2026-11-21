@@ -13,16 +13,15 @@ class Conversation(Base):
     __tablename__ = "conversations"
     __table_args__ = (
         UniqueConstraint("page_id", "psid"),
-        CheckConstraint("language IN ('si','si-Latn','en')", name="language"),
         CheckConstraint("ownership IN ('bot','human')", name="ownership"),
     )
 
     id: Mapped[IdPk]
-    page_id: Mapped[str]
+    page_id: Mapped[str] = mapped_column(ForeignKey("pages.id"))
     psid: Mapped[str]
     first_name: Mapped[str | None]  # local only, never sent to the model
     first_name_at: Mapped[datetime | None]
-    language: Mapped[str | None]
+    language: Mapped[str | None] = mapped_column(ForeignKey("languages.code"))
     language_reason: Mapped[str | None]
     ownership: Mapped[str] = mapped_column(server_default="bot")
     bot_resume_after: Mapped[datetime | None]  # only turns after this can get replies

@@ -3,6 +3,7 @@
 Read only, so the live decide handler and shadow evaluation judge answers the same way.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -10,8 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.messages import Message, MessageVersion
 from app.db.settings import get_setting
-from app.messages.validate import LANGUAGES
-from app.routing.model_client import HANDOFF, ModelOutcome
+from app.routing.model_client import HANDOFF, UNKNOWN, ModelOutcome
 
 SUITABILITY_RANK = {"low": 0, "medium": 1, "high": 2}
 # Decision reasons for a model turn that goes to staff, and the HND-01 reason (§10.4).
@@ -50,8 +50,11 @@ class Judgement:
 
 
 def judge(session: Session, result: ModelOutcome, rule_language: str | None,
-          rule_reason: str | None) -> Judgement:  # fmt: skip
-    """Design §10.4 acceptance. Read only, so shadow evaluation uses it too."""
+          rule_reason: str | None, page_id: str,
+          allowed: Collection[str]) -> Judgement:  # fmt: skip
+    """Design §10.4 acceptance. Read only, so shadow evaluation uses it too. The choice must
+    be a message of the Page. `allowed` are the languages the model may answer in: the
+    Page's model languages live, all its languages in evaluation (§26.4)."""
     if result.status != "ok":
         return Judgement(STATUS_REASONS[result.status])
     if result.choice == HANDOFF:
@@ -60,15 +63,19 @@ def judge(session: Session, result: ModelOutcome, rule_language: str | None,
     if SUITABILITY_RANK[result.suitability] < SUITABILITY_RANK.get(minimum, 2):
         return Judgement("MODEL_WEAK")
     message = session.execute(
-        select(Message.id, Message.model_available).where(Message.key == result.choice)
+        select(Message.id, Message.model_available).where(
+            Message.page_id == page_id, Message.key == result.choice
+        )
     ).one_or_none()
     if message is None or not message.model_available:
         return Judgement("MODEL_INVALID")  # no longer a candidate
     # Any rule language wins: a clear detection, the menu, or the conversation's language
     # (LANG-02, LANG-03). The model's language fills in only where the rules had nothing
     # (design §9.4). S21: the model called short Sinhala turns English.
-    if rule_language is not None or result.language not in LANGUAGES:
+    if rule_language is not None or result.language in (None, UNKNOWN):
         language, reason = rule_language, rule_reason
+    elif result.language not in allowed:
+        return Judgement("LANGUAGE_UNCLEAR", message.id)  # the AI is off for that language
     else:
         language, reason = result.language, "model"
     if (problem := unsendable(session, message.id, language)) is not None:

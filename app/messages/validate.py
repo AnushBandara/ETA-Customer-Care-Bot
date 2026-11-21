@@ -44,17 +44,18 @@ class Trigger:
 class Catalog:
     """What a version is checked against. Built from the database by versions.load_catalog."""
 
-    keys: frozenset[str] = frozenset()  # every message that is not archived
+    keys: frozenset[str] = frozenset()  # every message of the Page that is not archived
     triggers: tuple[Trigger, ...] = ()  # triggers of enabled messages
     button_ids: Mapping[str, str] = field(default_factory=dict)  # enabled: button id -> owner
     link_domains: frozenset[str] = frozenset()
+    languages: tuple[str, ...] = LANGUAGES  # the Page's languages (LANG-04)
 
 
 def validate_version(data: Any, key: str, catalog: Catalog) -> list[str]:
     if not isinstance(data, Mapping):
         return ["the message must be a mapping of fields"]
     errors: list[str] = []
-    languages = _variants(data.get("variants"), errors)
+    languages = _variants(data.get("variants"), catalog.languages, errors)
     _links(texts(data), catalog.link_domains, errors)
     _buttons(data.get("buttons", []), languages, key, catalog, errors)
     _triggers(data.get("triggers", []), key, catalog, errors)
@@ -96,16 +97,17 @@ def _allowed(host: str, domains: frozenset[str]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
-def _variants(variants: Any, errors: list[str]) -> list[str]:
+def _variants(variants: Any, allowed: tuple[str, ...], errors: list[str]) -> list[str]:
     """Check the variants and return the languages that have text."""
+    names = ", ".join(allowed)
     if not isinstance(variants, Mapping):
-        errors.append("variants: add text for at least one of si, si-Latn, en")
+        errors.append(f"variants: add text for at least one of {names}")
         return []
     languages = []
     for lang, variant in variants.items():
         where = f"variants.{lang}"
-        if lang not in LANGUAGES:
-            errors.append(f"{where}: unknown language (use si, si-Latn, or en)")
+        if lang not in allowed:
+            errors.append(f"{where}: not a language of this Page (use {names})")
             continue
         if not isinstance(variant, Mapping) or not isinstance(variant.get("text"), str):
             errors.append(f"{where}: needs a text")
@@ -130,7 +132,7 @@ def _variants(variants: Any, errors: list[str]) -> list[str]:
         else:
             _text(no_name, f"{where}.text_no_name", errors, allow_name=False)
     if not languages and not errors:
-        errors.append("variants: add text for at least one of si, si-Latn, en")
+        errors.append(f"variants: add text for at least one of {names}")
     return languages
 
 
@@ -208,8 +210,9 @@ def _triggers(triggers: Any, key: str, catalog: Catalog, errors: list[str]) -> N
         if not normalized:
             errors.append(f"{where}.phrase: empty after normalization")
         language = trigger.get("language")
-        if language is not None and language not in LANGUAGES:
-            errors.append(f"{where}.language: use si, si-Latn, en, or leave empty for any")
+        if language is not None and language not in catalog.languages:
+            names = ", ".join(catalog.languages)
+            errors.append(f"{where}.language: use {names}, or leave empty for any")
         after = trigger.get("after_key")
         if after is not None and (not isinstance(after, str) or after not in catalog.keys):
             errors.append(f"{where}.after_key: no message {after}")
