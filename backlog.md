@@ -729,6 +729,16 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 44. Guide for Meta business verification and App Review (docs/meta-verification-guide)
+
+- **Asked (2026-11-21):** a document to follow for Meta business verification and app approval, with every small step, checked against current guidance online, simple to follow, without saying how long it takes.
+- **User's answers:** ETA may not have a Meta business portfolio yet (guide covers checking and creating one); ETA has a website (privacy pages go there); not sure which business owns the test app (guide creates a new production app inside ETA's portfolio, which also keeps test and live apps separate, MSG-01); ETA is registered in Sri Lanka.
+- **Found online (Meta's developer pages):** Advanced Access needs business verification and App Review; Meta says App Review is not needed to message only your own Page, but the customer's first name needs the Business Asset User Profile Access feature, so the guide applies for all of it. Each permission needs its own description and a screen recording, and at least one successful API call within 30 days. App settings for Live: display name, contact email, terms URL, icon 1024×1024, category, app purpose ("Yourself or your own business"), plus privacy policy and data deletion instructions URLs. Meta's Business Help Center pages could not be read automatically; those steps were checked against partner guides.
+- **Changed:** new `Docs/meta-verification-guide.md` (Parts 0–9, a checklist, ready-to-paste permission descriptions and reviewer instructions, data handling answers, common problems, sources). Linked from `CLAUDE.md` and plan B1.4.
+- **Files:** `Docs/meta-verification-guide.md`, `CLAUDE.md`, `Docs/implementation-plan.md`, `backlog.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -746,6 +756,7 @@ Follow `Docs/implementation-plan.md`:
 
 1. **Finish S21:** tune Jev on the tune split (descriptions, the 0.75 cut-off), measure held-out once, a fluent check of about 100 labels, then the user approves the thresholds.
 2. **S24: multiple Pages and languages** (design §26), before the real Pages.
-3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. **Remind the user** about the translation option (`futurework.md`) after S24.
-5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+3. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+4. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+5. **Remind the user** about the translation option (`futurework.md`) after S24.
+6. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
