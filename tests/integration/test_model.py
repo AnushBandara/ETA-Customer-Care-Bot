@@ -551,7 +551,7 @@ def test_candidates_need_text_and_model_availability(catalog):
         "WHERE id = (SELECT current_version_id FROM messages WHERE key = 'T_STEPS')"
     )
     with transaction() as session:
-        assert [c.key for c in context.candidates(session)] == ["T_LINK"]
+        assert [c.key for c in context.candidates(session, PAGE)] == ["T_LINK"]
 
 
 # --- Shadow mode ---------------------------------------------------------------------------

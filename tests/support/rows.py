@@ -6,6 +6,7 @@ from datetime import datetime
 
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
+from app.db.models.pages import Page
 from app.db.models.users import User
 from app.messages import versions
 
@@ -19,7 +20,9 @@ class Rows:
         session.add(user)
         session.flush()
         key = f"T_ROWS_{uuid.uuid4().hex[:8].upper()}"
-        self.message_id = versions.create_message(session, key, "Rows", user.id).id
+        session.merge(Page(id=PAGE, name="Rows", status="active"))
+        session.flush()
+        self.message_id = versions.create_message(session, PAGE, key, "Rows", user.id).id
         self.conv = Conversation(page_id=PAGE, psid=psid, **conversation)
         session.add(self.conv)
         session.flush()

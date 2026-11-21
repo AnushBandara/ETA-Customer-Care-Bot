@@ -18,6 +18,7 @@ from tests.support import webhook as wh
 from tests.support.flow import conv, decisions, open_handoff_reasons, outbound, post, sql
 
 BOUND = 4050
+P = flow.PAGE
 SPECS = {
     "T_PLAIN": {
         "variants": {"si-Latn": {"text": "Menna"}, "en": {"text": "Here"}},
@@ -42,9 +43,11 @@ def user() -> int:
     return flow.make_catalog(SPECS)["user"]
 
 
-def period():
+def period(page_id=P):
     return sql(
-        "SELECT * FROM budget_periods WHERE period_start <= now() AND period_end > now()"
+        "SELECT * FROM budget_periods WHERE period_start <= now() AND period_end > now() "
+        "AND page_id = :p",
+        p=page_id,
     ).one()
 
 
@@ -59,9 +62,9 @@ def active() -> list[str]:
     ).scalars().all()  # fmt: skip
 
 
-def admit(purpose="live"):
+def admit(purpose="live", page_id=P):
     with transaction() as session:
-        attempt = ledger.admit(session, purpose=purpose)
+        attempt = ledger.admit(session, page_id, purpose=purpose)
         return attempt and attempt.id
 
 
@@ -223,7 +226,7 @@ def test_the_call_that_reaches_the_cap_latches_the_pause():
 def test_cap_lowered_under_spend_latches(user):
     set_period(cap_micro=10_000, settled_micro=3_000)
     with transaction() as session:
-        ledger.set_cap(session, 3_000, user)
+        ledger.set_cap(session, P, 3_000, user)
     assert active() == ["BUDGET"]
     change = sql("SELECT * FROM cap_changes ORDER BY id DESC LIMIT 1").one()
     assert (change.old_micro, change.new_micro, change.actor_id) == (10_000, 3_000, user)
@@ -233,8 +236,8 @@ def test_cap_lowered_under_spend_latches(user):
 def test_cap_raised_with_headroom_opens_nothing(user):
     set_period(cap_micro=10_000, settled_micro=3_000)
     with transaction() as session:
-        ledger.set_cap(session, 20_000, user)
-        ledger.set_cap(session, 20_000, user)  # no change, no record
+        ledger.set_cap(session, P, 20_000, user)
+        ledger.set_cap(session, P, 20_000, user)  # no change, no record
     assert active() == []
     assert period().cap_micro == 20_000
     assert sql("SELECT count(*) FROM cap_changes WHERE actor_id = :u", u=user).scalar() == 1
@@ -243,10 +246,10 @@ def test_cap_raised_with_headroom_opens_nothing(user):
 def test_cap_zero_then_above_zero(user):
     set_period(cap_micro=10_000)
     with transaction() as session:
-        ledger.set_cap(session, 0, user)
+        ledger.set_cap(session, P, 0, user)
     assert active() == ["NO_CAP"]
     with transaction() as session:
-        ledger.set_cap(session, 5_000, user)
+        ledger.set_cap(session, P, 5_000, user)
     assert active() == []
     row = sql("SELECT * FROM automation_blockers WHERE kind = 'NO_CAP' ORDER BY id DESC").first()
     assert row.resolved_by == user
@@ -254,7 +257,7 @@ def test_cap_zero_then_above_zero(user):
 
 def test_negative_cap_is_refused(user):
     with transaction() as session, pytest.raises(ValueError, match="negative"):
-        ledger.set_cap(session, -1, user)
+        ledger.set_cap(session, P, -1, user)
 
 
 def test_at_the_cap_rule_replies_stop_and_intake_continues(user):
@@ -273,7 +276,6 @@ def test_at_the_cap_rule_replies_stop_and_intake_continues(user):
     [
         {"cap_micro": 0},  # a cap of 0 stops replies even without the NO_CAP row (BUD-01)
         {"cap_micro": 10_000, "settled_micro": 6_000, "reserved_micro": 4_000},
-        {"cap_micro": 10_000, "gateway_micro": 7_000, "reserved_micro": 3_000},
     ],
 )
 def test_full_budget_stops_rule_replies_without_a_blocker(user, values):
@@ -313,13 +315,34 @@ def test_timeout_keeps_the_reservation(outcome):
     assert active() == []
 
 
-def test_gateway_budget_rejection_pauses_everything():
+def test_gateway_budget_rejection_pauses_every_page():
     set_period(cap_micro=10 * BOUND)
     attempt_id = admit()
     assert settle(attempt_id, "budget_rejected")
     assert attempt(attempt_id).state == "uncertain"
     assert period().reserved_micro == BOUND
     assert active() == ["BUDGET"]
+    # The live key is shared, so the blocker is for every Page (BUD-08).
+    assert sql("SELECT page_id FROM automation_blockers WHERE kind = 'BUDGET' "
+               "AND resolved_at IS NULL").scalar() is None  # fmt: skip
+    flow.add_page("p-other")
+    assert admit(page_id="p-other") is None
+
+
+def test_one_pages_cap_stops_only_that_page():
+    """T18: each Page has its own budget (BUD-08)."""
+    flow.add_page("p-other")
+    set_period(cap_micro=BOUND)
+    settle(admit(), cost_micro=BOUND)
+    assert active() == ["BUDGET"]
+    blocker = sql("SELECT page_id FROM automation_blockers WHERE kind = 'BUDGET' "
+                  "AND resolved_at IS NULL").scalar()  # fmt: skip
+    assert blocker == P
+    assert admit() is None
+    assert admit(page_id="p-other") is not None  # the other Page goes on
+    with transaction() as session:
+        assert blockers.paused(session, P) == "BUDGET_PAUSED"
+        assert blockers.paused(session, "p-other") is None
 
 
 def test_state_survives_a_restart():
@@ -336,7 +359,7 @@ def test_rollover_keeps_the_blocker_and_late_settlement_keeps_its_period(user):
     late = admit()
     old = period()
     with transaction() as session:
-        blockers.open_blocker(session, "BUDGET", "test")
+        blockers.open_blocker(session, "BUDGET", "test", page_id=P)
     # The month ends: move this period into the past.
     sql(
         "UPDATE budget_periods SET period_start = period_start - interval '100 years', "
@@ -357,7 +380,7 @@ def test_rollover_keeps_the_blocker_and_late_settlement_keeps_its_period(user):
     assert active() == ["BUDGET"]
 
     with transaction() as session:
-        assert blockers.resolve_blocker(session, "BUDGET", user)
+        assert blockers.resolve_blocker(session, "BUDGET", user, P)
     assert admit() is not None
 
 
@@ -379,21 +402,21 @@ def test_late_settlement_over_an_old_cap_does_not_pause():
     assert active() == []
 
 
-def test_reconciliation_uses_the_higher_total_never_the_sum(user):
+def test_reconciliation_checks_the_key_total_against_every_page(user):
     set_period(cap_micro=10_000, settled_micro=3_000)
+    flow.add_page("p-other")
+    sql("UPDATE budget_periods SET settled_micro = 500 WHERE id = :i", i=period("p-other").id)
     with transaction() as session:
-        assert not reconcile.record_gateway_total(session, 3_200, user, note="weekly")
-    p = period()
-    assert (p.gateway_micro, p.settled_micro, p.gateway_checked_at is not None) == (
-        3_200, 3_000, True,
-    )  # fmt: skip
-    # 3,200 + 4,050 fits the cap only because the two totals are not added.
-    set_period(cap_micro=3_200 + BOUND)
-    assert admit() is not None
+        assert not reconcile.record_gateway_total(session, 3_600, user, note="weekly")
+        latest = reconcile.latest_total(session)
     row = sql("SELECT * FROM reconciliations ORDER BY id DESC LIMIT 1").one()
     assert (row.gateway_micro, row.local_micro, row.source, row.actor_id, row.note) == (
-        3_200, 3_000, "manual", user, "weekly",
+        3_600, 3_500, "manual", user, "weekly",
     )  # fmt: skip
+    assert latest.id == row.id and row.period_start == period().period_start
+    # Each Page's admission uses its own ledger: the key total is never split (BUD-08).
+    set_period(cap_micro=3_000 + BOUND)
+    assert admit() is not None
 
 
 def test_reconciliation_releases_included_uncertain_attempts(user):
@@ -432,11 +455,12 @@ def test_reconciliation_drift_pauses_for_review(user):
     assert "1600000" in details and "1000000" in details
 
 
-def test_reconciled_spend_at_the_cap_latches(user):
+def test_reconciliation_never_latches_a_pages_budget(user):
+    # The key total cannot be split by Page, so only drift pauses (BUD-08).
     set_period(cap_micro=1_000_000, settled_micro=900_000)
     with transaction() as session:
         assert not reconcile.record_gateway_total(session, 1_000_000, user)
-    assert active() == ["BUDGET"]
+    assert active() == []
 
 
 def test_negative_gateway_total_is_refused(user):
@@ -475,8 +499,8 @@ def run_blocker_jobs() -> int:
 def test_opening_a_blocker_hands_off_queued_replies(user, kind, reason):
     outbound_id = queued_reply()
     with transaction() as session:
-        assert blockers.open_blocker(session, kind, "test", user)
-        assert not blockers.open_blocker(session, kind, "test again")  # one per kind
+        assert blockers.open_blocker(session, kind, "test", user, P)
+        assert not blockers.open_blocker(session, kind, "test again", page_id=P)  # one per kind
     job = sql(f"SELECT * FROM jobs WHERE {MINE}").one()  # noqa: S608
     assert (job.queue, job.status, job.conversation_id) == ("maintenance", "pending", None)
     assert run_blocker_jobs() == 1
@@ -491,7 +515,7 @@ def test_opening_a_blocker_hands_off_queued_replies(user, kind, reason):
     audit = sql(
         "SELECT * FROM audit_log WHERE action = 'blocker_open' AND actor_id = :u", u=user
     ).one()
-    assert (audit.actor_id, audit.details) == (user, {"kind": kind})
+    assert (audit.actor_id, audit.details) == (user, {"kind": kind, "page": P})
 
 
 def test_replies_prepared_before_the_pause_go_to_staff_even_after_resume(user):
@@ -500,7 +524,7 @@ def test_replies_prepared_before_the_pause_go_to_staff_even_after_resume(user):
     with transaction() as session:
         blockers.open_blocker(session, "MANUAL_PAUSE", "test", user)
     with transaction() as session:
-        blockers.resolve_blocker(session, "MANUAL_PAUSE", user)
+        blockers.resolve_blocker(session, "MANUAL_PAUSE", user)  # every Page
     # A new turn after the resume, in another conversation, may still be answered.
     post(wh.text("u2", "plain please"))
     flow.run_jobs("decide")
@@ -530,48 +554,77 @@ def test_resume_never_touches_handoffs(user):
     row = sql(
         "SELECT * FROM audit_log WHERE action = 'blocker_resolve' AND actor_id = :u", u=user
     ).one()
-    assert (row.actor_id, row.details) == (user, {"kind": "MANUAL_PAUSE"})
+    assert (row.actor_id, row.details) == (user, {"kind": "MANUAL_PAUSE", "page": None})
 
 
 @pytest.mark.parametrize("kind", ["BUDGET", "MANUAL_PAUSE"])
 def test_budget_and_pause_resume_only_with_headroom(user, kind):
     set_period(cap_micro=BOUND, settled_micro=BOUND)
-    sql("INSERT INTO automation_blockers (kind, details) VALUES (:k, 'test')", k=kind)
+    sql(
+        "INSERT INTO automation_blockers (kind, details, page_id) VALUES (:k, 'test', :p)",
+        k=kind, p=P,
+    )  # fmt: skip
     with transaction() as session, pytest.raises(blockers.CannotResolve, match="No budget"):
-        blockers.resolve_blocker(session, kind, user)
+        blockers.resolve_blocker(session, kind, user, P)
     assert active() == [kind]
     set_period(cap_micro=BOUND + 1)
     with transaction() as session:
-        assert blockers.resolve_blocker(session, kind, user)
+        assert blockers.resolve_blocker(session, kind, user, P)
     assert active() == []
+
+
+def test_a_pause_for_every_page_resumes_without_headroom(user):
+    # Each Page's own budget still gates it (design §26.6).
+    set_period(cap_micro=BOUND, settled_micro=BOUND)
+    sql("INSERT INTO automation_blockers (kind, details) VALUES ('MANUAL_PAUSE', 'test')")
+    with transaction() as session:
+        assert blockers.resolve_blocker(session, "MANUAL_PAUSE", user)
+        assert blockers.paused(session, P) == "BUDGET_PAUSED"
+
+
+def test_page_blockers_need_a_page():
+    with transaction() as session, pytest.raises(ValueError, match="one Page"):
+        blockers.open_blocker(session, "NO_CAP", "test")
 
 
 def test_no_cap_resolves_only_with_a_cap(user):
     set_period(cap_micro=0)
-    sql("INSERT INTO automation_blockers (kind, details) VALUES ('NO_CAP', 'test')")
+    sql("INSERT INTO automation_blockers (kind, details, page_id) VALUES ('NO_CAP', 'test', :p)",
+        p=P)  # fmt: skip
     with transaction() as session, pytest.raises(blockers.CannotResolve, match="cap above 0"):
-        blockers.resolve_blocker(session, "NO_CAP", user)
+        blockers.resolve_blocker(session, "NO_CAP", user, P)
 
 
 @pytest.mark.parametrize("kind", ["LEDGER_DRIFT", "META_AUTH", "META_PERMISSION", "RESTORED"])
 def test_other_blockers_resolve_without_headroom(user, kind):
     set_period(cap_micro=0)
-    sql("INSERT INTO automation_blockers (kind, details) VALUES (:k, 'test')", k=kind)
+    page = P if kind in blockers.PAGE_ONLY else None
+    sql(
+        "INSERT INTO automation_blockers (kind, details, page_id) VALUES (:k, 'test', :p)",
+        k=kind, p=page,
+    )  # fmt: skip
     with transaction() as session:
-        assert blockers.resolve_blocker(session, kind, user)
-        assert not blockers.resolve_blocker(session, kind, user)
+        assert blockers.resolve_blocker(session, kind, user, page)
+        assert not blockers.resolve_blocker(session, kind, user, page)
     row = sql("SELECT * FROM automation_blockers WHERE kind = :k ORDER BY id DESC", k=kind).first()
     assert (row.resolved_by, row.resolved_at is not None) == (user, True)
 
 
 def test_active_blockers_oldest_first():
+    flow.add_page("p-other")
     sql(
-        "INSERT INTO automation_blockers (kind, details, started_at) VALUES "
-        "('META_AUTH', 'test', now() - interval '1 minute'), ('BUDGET', 'test', now())"
+        "INSERT INTO automation_blockers (kind, details, started_at, page_id) VALUES "
+        "('META_AUTH', 'test', now() - interval '2 minutes', :p), ('BUDGET', 'test', now(), NULL),"
+        "('META_PERMISSION', 'test', now() - interval '1 minute', 'p-other')",
+        p=P,
     )
     with transaction() as session:
-        assert [b.kind for b in blockers.active_blockers(session)] == ["META_AUTH", "BUDGET"]
-        assert blockers.active_blocker(session) == "META_AUTH"
+        everything = [b.kind for b in blockers.active_blockers(session)]
+        assert everything == ["META_AUTH", "META_PERMISSION", "BUDGET"]
+        # A Page sees its own and those for every Page, never another Page's.
+        assert [b.kind for b in blockers.active_blockers(session, P)] == ["META_AUTH", "BUDGET"]
+        assert blockers.active_blocker(session, P) == "META_AUTH"
+        assert blockers.active_blocker(session, "p-other") == "META_PERMISSION"
 
 
 def test_reply_that_left_the_queue_meanwhile_is_skipped(user, monkeypatch):

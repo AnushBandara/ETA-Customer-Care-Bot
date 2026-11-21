@@ -106,11 +106,11 @@ def blocker_active(session: Session, now: datetime) -> str | None:
     if not blockers:
         return None
     names = dict(session.execute(select(Page.id, Page.name)).all())
-    reasons = sorted({
+    reasons = dict.fromkeys(  # by kind, as before Pages, without repeats
         BLOCKER_WORDS.get(b.kind, b.kind)
         + (f" ({names.get(b.page_id, b.page_id)})" if b.page_id else "")
-        for b in blockers
-    })  # fmt: skip
+        for b in sorted(blockers, key=lambda b: (b.kind, b.page_id or ""))
+    )
     return f"Reason: {', '.join(reasons)}."
 
 

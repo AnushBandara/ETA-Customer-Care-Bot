@@ -40,6 +40,7 @@ PAGE = "demo-page"  # a Page of its own, so `clear` can remove everything (desig
 DOMAIN = "example.com"
 MODEL = "demo/model"
 BOUND = 2175  # a typical reservation, micro-USD
+DEMO_CAP = 10_000_000  # $10
 
 MESSAGES = {
     "DEMO_WELCOME": {
@@ -96,6 +97,7 @@ def seed(session: Session, user_id: int) -> dict[str, int]:
         raise DemoError("Demo data already exists. Run `clear` first.")
     session.add(Page(id=PAGE, name="Demo Page", status="active", created_by=user_id))
     session.flush()
+    current_period(session, PAGE).cap_micro = DEMO_CAP  # so its screens show it running
     session.merge(AllowedLinkDomain(domain=DOMAIN))
     # All keys first: a button may point at a message that comes later.
     ids = {

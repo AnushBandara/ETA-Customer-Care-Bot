@@ -28,12 +28,12 @@ SPECS = {
 @pytest.fixture(autouse=True)
 def flow_db(monkeypatch):
     monkeypatch.setattr(tasks, "publish", lambda *args: True)
-    saved = sql("SELECT key, graph_label_id FROM label_definitions").all()
+    saved = sql("SELECT * FROM page_labels WHERE page_id = :p", p=flow.PAGE).mappings().all()
     with flow.cleaned():
         yield
-    for key, graph_id in saved:
-        sql("UPDATE label_definitions SET graph_label_id = :g WHERE key = :k", g=graph_id, k=key)
-    sql("DELETE FROM settings WHERE key IN ('menu_labels', 'ice_breakers')")
+    sql("DELETE FROM page_labels WHERE page_id = :p", p=flow.PAGE)
+    for row in saved:
+        sql("INSERT INTO page_labels VALUES (:page_id, :label_key, :graph_label_id)", **row)
     sql("UPDATE settings SET value = '\"all\"' WHERE key = 'review_mode'")
     sql("UPDATE settings SET value = '20' WHERE key = 'review_sample_percent'")
 
@@ -53,8 +53,17 @@ def catalog():
 @pytest.fixture
 def mapped(meta):
     """Run the setup tool against the fake Page."""
-    assert labels_tool.sync()["mapped"] == 4
-    return dict(sql("SELECT key, graph_label_id FROM label_definitions").all())
+    assert labels_tool.sync(flow.PAGE)["mapped"] == 4
+    return label_ids()
+
+
+def label_ids() -> dict:
+    """The test Page's label Graph IDs (LBL-01: each Page has its own)."""
+    return dict(
+        sql(
+            "SELECT label_key, graph_label_id FROM page_labels WHERE page_id = :p", p=flow.PAGE
+        ).all()
+    )
 
 
 def say(body, psid="u1", **kwargs):
@@ -108,38 +117,40 @@ def review_items():
 def test_label_sync_tool_creates_missing_and_maps_existing(meta):
     meta.configure(labels=["Human Needed", "VIP"])  # one approved label already exists
     existing = {name: i for i, name in meta.state()["labels"].items()}
-    assert labels_tool.sync() == {"mapped": 4, "created": 3, "backfilled": 0, "requeued": 0}
-    ids = dict(sql("SELECT key, graph_label_id FROM label_definitions").all())
+    expected = {"mapped": 4, "created": 3, "backfilled": 0, "requeued": 0}
+    assert labels_tool.sync(flow.PAGE) == expected
+    ids = label_ids()
     assert ids["HUMAN_NEEDED"] == existing["Human Needed"]
-    assert ids["CONVERTED"] is None  # disabled: never created
+    assert "CONVERTED" not in ids  # disabled: never created
     names = set(meta.state()["labels"].values())
     assert {"Link Sent", "Download Reported", "App Downloaded"} <= names
     assert "Converted" not in names
-    assert labels_tool.sync()["created"] == 0  # running it again creates nothing
+    assert labels_tool.sync(flow.PAGE)["created"] == 0  # running it again creates nothing
 
 
 def test_label_sync_tool_backfills_open_handoffs(meta, catalog):
     say("nothing matches this")  # handed off before the labels were mapped
     assert label() is None
-    assert labels_tool.sync()["backfilled"] == 1
+    assert labels_tool.sync(flow.PAGE)["backfilled"] == 1
     assert (label().desired, label().sync_status) == (True, "pending")
 
 
 def test_label_sync_tool_reports_failure(meta, capsys):
     meta.script({"path": "/custom_labels", "code": 200})
-    assert labels_tool.main(["sync"]) == 1
+    assert labels_tool.main(["sync", "--page", flow.PAGE]) == 1
     assert "label sync failed" in capsys.readouterr().err
-    assert labels_tool.main(["sync"]) == 0
+    assert labels_tool.main(["sync", "--page", flow.PAGE]) == 0
     assert "4 mapped" in capsys.readouterr().out
 
 
 def test_messenger_profile_push(meta, capsys):
     sql(
-        "INSERT INTO settings (key, value) VALUES ('menu_labels', :m), ('ice_breakers', :i)",
-        m='{"human": "Staff"}',
+        "UPDATE pages SET menu_human_label = 'Staff', ice_breakers = CAST(:i AS jsonb) "
+        "WHERE id = :p",
         i='[{"question": "How do I start?", "payload": "GET_STARTED"}]',
+        p=flow.PAGE,
     )
-    assert messenger_profile.main(["push"]) == 0
+    assert messenger_profile.main(["push", "--page", flow.PAGE]) == 0
     assert "1 ice breakers" in capsys.readouterr().out
     profile = meta.state()["messenger_profile"]
     assert profile["get_started"] == {"payload": "GET_STARTED"}
@@ -155,9 +166,9 @@ def test_messenger_profile_push(meta, capsys):
 
 def test_messenger_profile_push_failure(meta, capsys):
     meta.script({"path": "/messenger_profile", "code": 100})
-    assert messenger_profile.main(["push"]) == 1
-    sql("INSERT INTO settings (key, value) VALUES ('ice_breakers', '\"bad\"')")
-    assert messenger_profile.main(["push"]) == 1
+    assert messenger_profile.main(["push", "--page", flow.PAGE]) == 1
+    sql("UPDATE pages SET ice_breakers = '\"bad\"' WHERE id = :p", p=flow.PAGE)
+    assert messenger_profile.main(["push", "--page", flow.PAGE]) == 1
     assert capsys.readouterr().err.count("push failed") == 2
 
 
@@ -246,7 +257,7 @@ def test_an_old_job_applies_the_latest_value(meta, mapped, catalog):
 def test_staff_labels_are_never_touched(meta, mapped, catalog):
     meta.configure(labels=["VIP"])
     vip = next(i for i, n in meta.state()["labels"].items() if n == "VIP")
-    meta_graph.graph().add_label(vip, "u1")  # staff tagged the contact
+    meta_graph.graph(flow.PAGE).add_label(vip, "u1")  # staff tagged the contact
     say("nothing matches this")
     resolve(catalog)
     run_jobs("label_sync")
@@ -256,7 +267,7 @@ def test_staff_labels_are_never_touched(meta, mapped, catalog):
 
 def test_unmapped_label_job_does_nothing(meta, mapped, catalog):
     say("nothing matches this")
-    sql("UPDATE label_definitions SET graph_label_id = NULL WHERE key = 'HUMAN_NEEDED'")
+    sql("DELETE FROM page_labels WHERE label_key = 'HUMAN_NEEDED'")
     run_jobs("label_sync")
     assert meta.calls("/label") == []
     assert label().sync_status == "pending"
@@ -385,12 +396,12 @@ def test_a_stale_success_forces_a_fresh_sync(meta, mapped, catalog, monkeypatch)
     say("nothing matches this")  # job 1: add
     real, inner = labels_module._apply, []
 
-    def slow_add(graph_id, psid, desired):
+    def slow_add(page_id, graph_id, psid, desired):
         if not inner:  # while job 1's add is in flight, staff resolve and job 2 removes
             inner.append(True)
             resolve(catalog)
             run_label_job(label_jobs()[1])
-        return real(graph_id, psid, desired)  # job 1's add lands after the remove
+        return real(page_id, graph_id, psid, desired)  # job 1's add lands after the remove
 
     monkeypatch.setattr(labels_module, "_apply", slow_add)
     run_label_job(label_jobs()[0])
@@ -409,13 +420,13 @@ def test_a_stale_failure_never_marks_a_synced_label(meta, mapped, catalog, monke
     say("nothing matches this")
     real, inner = labels_module._apply, []
 
-    def failing_add(graph_id, psid, desired):
+    def failing_add(page_id, graph_id, psid, desired):
         if not inner:
             inner.append(True)
             resolve(catalog)
             run_label_job(label_jobs()[1])
             return httpx.Response(400, json={"error": {"code": 200}})
-        return real(graph_id, psid, desired)
+        return real(page_id, graph_id, psid, desired)
 
     monkeypatch.setattr(labels_module, "_apply", failing_add)
     run_label_job(label_jobs()[0])
@@ -445,7 +456,7 @@ def test_sync_tool_requeues_permission_failures(meta, mapped, catalog):
     run_jobs("label_sync")
     assert label().sync_status == "failed_permission"
     assert reconcile_labels() == 0  # not retried on its own
-    assert labels_tool.sync()["requeued"] == 1  # the admin fixed the permission
+    assert labels_tool.sync(flow.PAGE)["requeued"] == 1  # the admin fixed the permission
     assert reconcile_labels() == 1
     run_jobs("label_sync")
     assert label().sync_status == "synced"
@@ -456,8 +467,8 @@ def test_unmapped_and_disabled_labels_are_not_reconciled(meta, mapped, catalog):
     sql("UPDATE jobs SET status = 'failed' WHERE kind = 'label_sync'")
     sql("UPDATE label_definitions SET enabled = false WHERE key = 'HUMAN_NEEDED'")
     assert reconcile_labels() == 0
-    sql("UPDATE label_definitions SET enabled = true, graph_label_id = NULL "
-        "WHERE key = 'HUMAN_NEEDED'")  # fmt: skip
+    sql("UPDATE label_definitions SET enabled = true WHERE key = 'HUMAN_NEEDED'")
+    sql("DELETE FROM page_labels WHERE label_key = 'HUMAN_NEEDED'")  # unmapped on the Page
     assert reconcile_labels() == 0
     sql("UPDATE label_definitions SET enabled = true WHERE key = 'HUMAN_NEEDED'")
 
@@ -473,11 +484,9 @@ def test_disabled_label_job_does_nothing(meta, mapped, catalog):
 
 
 def test_sync_tool_unmaps_a_label_gone_from_the_page(meta):
-    sql("UPDATE label_definitions SET graph_label_id = 'deleted_label' WHERE key = 'CONVERTED'")
-    labels_tool.sync()
-    assert (
-        sql("SELECT graph_label_id FROM label_definitions WHERE key = 'CONVERTED'").scalar() is None
-    )
+    sql("INSERT INTO page_labels VALUES (:p, 'CONVERTED', 'deleted_label')", p=flow.PAGE)
+    labels_tool.sync(flow.PAGE)
+    assert "CONVERTED" not in label_ids()
 
 
 def test_a_stale_retryable_error_is_not_retried(meta, mapped, catalog, monkeypatch):
@@ -486,13 +495,13 @@ def test_a_stale_retryable_error_is_not_retried(meta, mapped, catalog, monkeypat
     say("nothing matches this")
     real, inner = labels_module._apply, []
 
-    def timing_out_add(graph_id, psid, desired):
+    def timing_out_add(page_id, graph_id, psid, desired):
         if not inner:
             inner.append(True)
             resolve(catalog)
             run_label_job(label_jobs()[1])
             return httpx.Response(500)
-        return real(graph_id, psid, desired)
+        return real(page_id, graph_id, psid, desired)
 
     monkeypatch.setattr(labels_module, "_apply", timing_out_add)
     run_label_job(label_jobs()[0])

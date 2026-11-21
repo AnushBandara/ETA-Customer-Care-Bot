@@ -57,6 +57,9 @@ class MetaFake(Fake):
         self.labels: dict[str, str] = {}  # label id -> name
         self.assigned: set[tuple[str, str]] = set()  # (label id, psid)
         self.messenger_profile: dict = {}
+        # Page tokens an admin may paste: token -> {"id", "name"} (design §26.3).
+        self.tokens: dict[str, dict] = {}
+        self.subscribed: set[str] = set()  # Page ids the app is subscribed to
 
     def add_label(self, name: str) -> str:
         label_id = f"label_{next(self.ids)}"
@@ -85,6 +88,7 @@ def create_app(
         fake.profiles.update(cfg.get("profiles", {}))
         for name in cfg.get("labels", []):
             fake.add_label(name)
+        fake.tokens.update(cfg.get("tokens", {}))
         return {"ok": True}
 
     @app.get("/_state")
@@ -93,6 +97,7 @@ def create_app(
             "labels": fake.labels,
             "assigned": sorted([label, psid] for label, psid in fake.assigned),
             "messenger_profile": fake.messenger_profile,
+            "subscribed": sorted(fake.subscribed),
         }
 
     async def scripted(request: Request, needs_body: bool = False):
@@ -162,6 +167,34 @@ def create_app(
         if error := error or unknown_label(label_id):
             return error
         fake.assigned.discard((label_id, call["query"].get("user")))
+        return {"success": True}
+
+    @app.get("/{v}/me")
+    async def me(request: Request):
+        """Which Page a token belongs to. An unknown token is refused, as Meta does."""
+        _, error = await scripted(request)
+        if error:
+            return error
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        page = fake.tokens.get(token)
+        if page is None:
+            return graph_error({"code": 190, "message": "Invalid OAuth access token"})
+        return page
+
+    @app.post("/{v}/{node}/subscribed_apps")
+    async def subscribe(node: str, request: Request):
+        _, error = await scripted(request, needs_body=True)
+        if error:
+            return error
+        fake.subscribed.add(node)
+        return {"success": True}
+
+    @app.delete("/{v}/{node}/subscribed_apps")
+    async def unsubscribe(node: str, request: Request):
+        _, error = await scripted(request)
+        if error:
+            return error
+        fake.subscribed.discard(node)
         return {"success": True}
 
     @app.get("/{v}/{psid}")

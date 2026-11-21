@@ -283,7 +283,7 @@ def test_get_started_without_a_start_message(catalog):
 
 
 def test_get_started_with_a_start_message(catalog):
-    sql("INSERT INTO settings (key, value) VALUES ('start_message_key', '\"T_OFFER\"')")
+    sql("UPDATE pages SET start_message_key = 'T_OFFER' WHERE id = :p", p=flow.PAGE)
     tap(wh.postback("u1", "GET_STARTED", "Get Started", mid=False))
     d = selected("T_OFFER", "en", path="payload")
     assert d.language_reason == "button"
@@ -291,7 +291,7 @@ def test_get_started_with_a_start_message(catalog):
 
 
 def test_get_started_with_a_disabled_start_message(catalog):
-    sql("INSERT INTO settings (key, value) VALUES ('start_message_key', '\"T_OFFER\"')")
+    sql("UPDATE pages SET start_message_key = 'T_OFFER' WHERE id = :p", p=flow.PAGE)
     with transaction() as session:
         versions.disable(session, catalog["T_OFFER"], None)
     tap(wh.postback("u1", "GET_STARTED", "Get Started"))
@@ -498,7 +498,7 @@ def lookup(catalog, phrase, language=None, last_bot=None, sent_minutes_before=No
     sent = None if sent_minutes_before is None else at - timedelta(minutes=sent_minutes_before)
     conv_ = SimpleNamespace(last_bot_message_id=last_bot, last_bot_sent_at=sent)
     with transaction() as session:
-        return find_trigger(session, phrase, language, conv_, at)
+        return find_trigger(session, flow.PAGE, phrase, language, conv_, at)
 
 
 def test_find_trigger_language(catalog):

@@ -31,9 +31,11 @@ def sql(statement: str, **params):
 
 @pytest.fixture(autouse=True)
 def clean():
+    sql("INSERT INTO pages (id, name) VALUES ('p-claims', 'Claims') ON CONFLICT DO NOTHING")
     yield
     sql("DELETE FROM jobs")
     sql("DELETE FROM conversations WHERE page_id = 'p-claims'")
+    sql("DELETE FROM pages WHERE id = 'p-claims'")
     sql("DELETE FROM heartbeats WHERE component = 'test'")
 
 

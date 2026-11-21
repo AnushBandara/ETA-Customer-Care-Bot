@@ -12,6 +12,7 @@ from app.db.models.users import User
 from app.db.session import SessionLocal, get_engine, transaction
 from app.tools import sensitive
 from app.tools.messages import import_messages
+from tests.support.webhook import TEST_PAGE_ID
 
 SEED = Path(__file__).parents[2] / "seed"
 
@@ -35,7 +36,7 @@ def test_the_draft_messages_import_disabled(db):
     doc = load("messages.yaml")
     keys = [m["key"] for m in doc["messages"]]
     session.execute(delete(Message).where(Message.key.in_(keys)))
-    counts = import_messages(session, doc, user)
+    counts = import_messages(session, TEST_PAGE_ID, doc, user)
     assert counts["created"] == len(keys) == 16
     statuses = dict(session.execute(
         select(Message.key, Message.status).where(Message.key.in_(keys))

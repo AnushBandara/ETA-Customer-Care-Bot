@@ -61,9 +61,11 @@ def sql(statement: str, **params):
 def clean():
     sql("CREATE TABLE IF NOT EXISTS test_job_runs (id serial PRIMARY KEY, job_id bigint, "
         "attempt int, started_at timestamptz, finished_at timestamptz)")  # fmt: skip
+    sql("INSERT INTO pages (id, name) VALUES ('p-jobs', 'Jobs') ON CONFLICT DO NOTHING")
     yield
     sql("DELETE FROM jobs")
     sql("DELETE FROM conversations WHERE page_id = 'p-jobs'")
+    sql("DELETE FROM pages WHERE id = 'p-jobs'")
     sql("DELETE FROM heartbeats WHERE component IN ('beat', 'worker')")
     sql("DROP TABLE test_job_runs")
 

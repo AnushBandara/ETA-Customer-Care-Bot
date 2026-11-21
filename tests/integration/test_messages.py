@@ -29,6 +29,7 @@ def sql(statement: str, **params):
 
 @pytest.fixture(autouse=True)
 def clean():
+    sql("INSERT INTO pages (id, name) VALUES (:p, 'Messages') ON CONFLICT DO NOTHING", p=PAGE)
     yield
     sql(
         "DELETE FROM audit_log a USING messages m WHERE a.target_type = 'message' "
@@ -50,6 +51,8 @@ def clean():
     sql("DELETE FROM messages WHERE key LIKE 'T\\_%'")
     sql("DELETE FROM allowed_link_domains WHERE domain LIKE '%.test'")
     sql("DELETE FROM users WHERE email = :e", e=EMAIL)
+    sql("DELETE FROM languages WHERE NOT builtin")
+    sql("DELETE FROM pages WHERE id LIKE 'p-messages%'")
 
 
 @pytest.fixture(autouse=True)
@@ -89,7 +92,7 @@ def run(fn, *args):
 
 def make(user, key="T_SEND", enable=False, **changes) -> int:
     with transaction() as session:
-        message = versions.create_message(session, key, f"name {key}", user)
+        message = versions.create_message(session, PAGE, key, f"name {key}", user)
         versions.save_version(session, message.id, data(**changes), user)
         if enable:
             versions.enable(session, message.id, user)
@@ -129,7 +132,7 @@ def version_count(message_id) -> int:
 
 
 def test_create_message_is_disabled_without_a_version(user):
-    message_id = run(lambda s: versions.create_message(s, "T_NEW", " New ", user).id)
+    message_id = run(lambda s: versions.create_message(s, PAGE, "T_NEW", " New ", user).id)
     m = message(message_id)
     assert (m.key, m.name, m.status, m.current_version_id, m.created_by) == (
         "T_NEW",
@@ -152,9 +155,9 @@ def test_create_message_is_disabled_without_a_version(user):
     ],
 )
 def test_create_message_rejects(user, key, name, error):
-    run(lambda s: versions.create_message(s, "T_DUP", "dup", user))
+    run(lambda s: versions.create_message(s, PAGE, "T_DUP", "dup", user))
     with pytest.raises(InvalidMessage) as caught:
-        run(lambda s: versions.create_message(s, key, name, user))
+        run(lambda s: versions.create_message(s, PAGE, key, name, user))
     assert any(error in e for e in caught.value.errors)
 
 
@@ -162,7 +165,7 @@ def test_keys_are_never_reused_even_after_archive(user):
     message_id = make(user, "T_OLD")
     run(versions.archive, message_id, user)
     with pytest.raises(InvalidMessage, match="already exists"):
-        run(lambda s: versions.create_message(s, "T_OLD", "again", user))
+        run(lambda s: versions.create_message(s, PAGE, "T_OLD", "again", user))
 
 
 def test_versions_count_up_and_become_current(user):
@@ -278,7 +281,7 @@ def test_enable_checks_again_against_other_enabled_messages(user):
 
 
 def test_enable_needs_a_version(user):
-    message_id = run(lambda s: versions.create_message(s, "T_EMPTY", "empty", user).id)
+    message_id = run(lambda s: versions.create_message(s, PAGE, "T_EMPTY", "empty", user).id)
     with pytest.raises(InvalidMessage, match="save a version"):
         run(versions.enable, message_id, user)
 
@@ -302,7 +305,7 @@ def test_load_catalog(user):
     button = {"button_id": "T_ON_BTN", "labels": {"si": "a", "en": "b"}, "target_key": "T_ON"}
     make(user, "T_ON", enable=True, buttons=[button])
     make(user, "T_OFF", triggers=[{"phrase": "other"}])
-    catalog = run(versions.load_catalog)
+    catalog = run(versions.load_catalog, PAGE)
     assert {"T_ON", "T_OFF"} <= catalog.keys
     mine = [t for t in catalog.triggers if t.owner.startswith("T_")]
     assert [(t.phrase, t.language, t.after_key, t.owner) for t in mine] == [
@@ -465,14 +468,14 @@ def mine(exported):
 
 
 def test_import_creates_disabled_messages_and_round_trips(user):
-    assert run(tool.import_messages, DOC, user) == {"created": 3, "saved": 2, "unchanged": 0}
+    assert run(tool.import_messages, PAGE, DOC, user) == {"created": 3, "saved": 2, "unchanged": 0}
     statuses = sql("SELECT key, status FROM messages WHERE key LIKE 'T\\_%' ORDER BY key").all()
     assert [tuple(r) for r in statuses] == [
         ("T_DRAFT", "disabled"),
         ("T_OFFER", "disabled"),
         ("T_SEND", "disabled"),
     ]
-    exported = run(tool.export_messages)
+    exported = run(tool.export_messages, PAGE)
     assert "links.test" in exported["link_domains"]
     source = {m["key"]: m for m in DOC["messages"]}
     for item in mine(exported):
@@ -480,23 +483,31 @@ def test_import_creates_disabled_messages_and_round_trips(user):
 
     # Importing the export again changes nothing. T_DRAFT has no variants, so it is skipped.
     again = {"link_domains": exported["link_domains"], "messages": mine(exported)}
-    assert run(tool.import_messages, again, user) == {"created": 0, "saved": 0, "unchanged": 2}
+    assert run(tool.import_messages, PAGE, again, user) == {
+        "created": 0,
+        "saved": 0,
+        "unchanged": 2,
+    }
 
 
 def test_import_saves_a_new_version_when_content_changes(user):
-    run(tool.import_messages, DOC, user)
+    run(tool.import_messages, PAGE, DOC, user)
     changed = copy(DOC)
     changed["messages"][1]["variants"]["en"]["text"] = "New: https://get.links.test/app"
-    assert run(tool.import_messages, changed, user) == {"created": 0, "saved": 1, "unchanged": 1}
+    assert run(tool.import_messages, PAGE, changed, user) == {
+        "created": 0,
+        "saved": 1,
+        "unchanged": 1,
+    }
 
 
 def test_import_keeps_the_status_of_existing_messages(user):
-    run(tool.import_messages, DOC, user)
+    run(tool.import_messages, PAGE, DOC, user)
     send = sql("SELECT id FROM messages WHERE key = 'T_SEND'").scalar()
     run(versions.enable, send, user)
     changed = copy(DOC)
     changed["messages"][1]["name"] = "Renamed"
-    run(tool.import_messages, changed, user)
+    run(tool.import_messages, PAGE, changed, user)
     assert (message(send).status, message(send).name) == ("enabled", "Renamed")
 
 
@@ -505,7 +516,7 @@ def test_import_errors_roll_back_the_whole_file(user):
     bad["messages"][1]["variants"]["en"]["text"] = "http://get.links.test/app {name}"
     bad["messages"] += [{"key": "lower"}, "not a mapping"]
     with pytest.raises(InvalidMessage) as caught:
-        run(tool.import_messages, bad, user)
+        run(tool.import_messages, PAGE, bad, user)
     found = "\n".join(caught.value.errors)
     assert "T_SEND: link http://get.links.test/app: must start with https://" in found
     assert "T_SEND: variants.en.text: placeholder {name}" in found
@@ -525,46 +536,48 @@ def test_import_errors_roll_back_the_whole_file(user):
 )
 def test_import_rejects_bad_files(user, doc, error):
     with pytest.raises(InvalidMessage, match=error):
-        run(tool.import_messages, doc, user)
+        run(tool.import_messages, PAGE, doc, user)
 
 
 def test_import_rejects_a_key_listed_twice(user):
     doubled = copy(DOC)
     doubled["messages"].append(copy(DOC["messages"][1]))
     with pytest.raises(InvalidMessage, match="T_SEND: listed twice in the file"):
-        run(tool.import_messages, doubled, user)
+        run(tool.import_messages, PAGE, doubled, user)
 
 
 def test_cli_import_and_export(user, tmp_path, capsys):
     source = tmp_path / "messages.yaml"
     source.write_text(yaml.safe_dump(DOC, allow_unicode=True), encoding="utf-8")
-    assert tool.main(["import", str(source), "--user", EMAIL]) == 0
+    assert tool.main(["import", str(source), "--user", EMAIL, "--page", PAGE]) == 0
     assert "3 created, 2 saved, 0 unchanged" in capsys.readouterr().out
 
     out = tmp_path / "export.yaml"
-    assert tool.main(["export", "--out", str(out)]) == 0
+    assert tool.main(["export", "--out", str(out), "--page", PAGE]) == 0
     written = out.read_text(encoding="utf-8")
     assert {m["key"] for m in mine(yaml.safe_load(written))} == {"T_OFFER", "T_SEND", "T_DRAFT"}
     assert "හරි {first_name}" in written  # Sinhala stays readable
 
-    assert tool.main(["export"]) == 0
+    assert tool.main(["export", "--page", PAGE]) == 0
     assert "T_SEND" in capsys.readouterr().out
 
 
 def test_cli_import_failures(user, tmp_path, capsys):
     source = tmp_path / "messages.yaml"
     source.write_text(yaml.safe_dump(DOC), encoding="utf-8")
-    assert tool.main(["import", str(source), "--user", "nobody@x.test"]) == 1
+    assert tool.main(["import", str(source), "--user", "nobody@x.test", "--page", PAGE]) == 1
     assert "no active user" in capsys.readouterr().err
 
-    assert tool.main(["import", str(tmp_path / "missing.yaml"), "--user", EMAIL]) == 1
+    assert (
+        tool.main(["import", str(tmp_path / "missing.yaml"), "--user", EMAIL, "--page", PAGE]) == 1
+    )
     assert "cannot read" in capsys.readouterr().err
 
     source.write_text("messages: [", encoding="utf-8")
-    assert tool.main(["import", str(source), "--user", EMAIL]) == 1
+    assert tool.main(["import", str(source), "--user", EMAIL, "--page", PAGE]) == 1
     assert "cannot read" in capsys.readouterr().err
 
     source.write_text(yaml.safe_dump({"messages": [{"key": "bad"}]}), encoding="utf-8")
-    assert tool.main(["import", str(source), "--user", EMAIL]) == 1
+    assert tool.main(["import", str(source), "--user", EMAIL, "--page", PAGE]) == 1
     assert "nothing imported" in capsys.readouterr().err
     assert sql("SELECT count(*) FROM messages WHERE key LIKE 'T\\_%'").scalar() == 0

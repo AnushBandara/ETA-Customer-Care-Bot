@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
+from app.dashboard import pages_ui
 from app.dashboard.main import app
 from app.dashboard.users import create_user
 from app.db.session import transaction
 from app.jobs import tasks
-from app.tools import demo, messenger_profile
-from app.tools import labels as label_tool
+from app.tools import demo
 from tests.support import flow
 from tests.support.flow import sql
 
@@ -142,7 +142,14 @@ def test_the_header_shows_live_counts_and_the_automation_light():
     try:
         stopped = c.get("/live").text
         assert "Automation stopped" in stopped and "pill-bad" in stopped
-        assert 'title="Paused by staff"' in stopped
+        assert "(paused by staff)" in stopped  # every Page, each by name
+    finally:
+        sql("DELETE FROM automation_blockers WHERE details = 'header test'")
+    sql("INSERT INTO automation_blockers (kind, details, page_id) VALUES "
+        "('MANUAL_PAUSE', 'header test', :p)", p=demo.PAGE)  # fmt: skip
+    try:
+        stopped = c.get("/live").text
+        assert 'title="Stopped on Demo Page (paused by staff)"' in stopped  # only that Page
     finally:
         sql("DELETE FROM automation_blockers WHERE details = 'header test'")
 
@@ -374,9 +381,11 @@ def message_id(response) -> int:
 def test_message_editor_round_trip():
     c = signed_in("admin")
     assert c.get("/messages/new").status_code == 200
-    bad = post(c, "/messages", key="lower case", name="X")
+    bad = post(c, "/messages", page_id=demo.PAGE, key="lower case", name="X")
     assert bad.status_code == 400 and "Please fix" in bad.text
-    message = message_id(post(c, "/messages", key="T_SCREEN", name="Screen test"))
+    message = message_id(
+        post(c, "/messages", page_id=demo.PAGE, key="T_SCREEN", name="Screen test")
+    )
     assert c.get(f"/messages/{message}/edit").status_code == 200
 
     # A placeholder without a no-name version is refused, and what was typed stays.
@@ -416,7 +425,7 @@ def test_message_editor_round_trip():
 
 def test_a_message_needs_a_saved_version_before_enabling():
     c = signed_in("admin")
-    message = message_id(post(c, "/messages", key="T_EMPTY", name="Empty"))
+    message = message_id(post(c, "/messages", page_id=demo.PAGE, key="T_EMPTY", name="Empty"))
     edit = c.get(f"/messages/{message}/edit")
     assert edit.status_code == 200 and 'name="v.si.text"' in edit.text
     response = post(c, f"/messages/{message}/enable")
@@ -425,7 +434,7 @@ def test_a_message_needs_a_saved_version_before_enabling():
 
 def test_a_huge_number_of_minutes_in_the_editor_is_a_message_not_a_crash():
     c = signed_in("admin")
-    message = message_id(post(c, "/messages", key="T_WIN", name="Window"))
+    message = message_id(post(c, "/messages", page_id=demo.PAGE, key="T_WIN", name="Window"))
     form = editor_form(**{"t0.after_key": "DEMO_LINK", "t0.window_min": "9" * 5000})
     live = post(c, f"/messages/{message}/validate", **form)
     assert live.status_code == 200 and "a whole number of minutes, 1 to 100000" in live.text
@@ -433,7 +442,7 @@ def test_a_huge_number_of_minutes_in_the_editor_is_a_message_not_a_crash():
 
 def test_odd_row_counts_are_ignored():
     c = signed_in("admin")
-    message = message_id(post(c, "/messages", key="T_ROWS", name="Rows"))
+    message = message_id(post(c, "/messages", page_id=demo.PAGE, key="T_ROWS", name="Rows"))
     form = editor_form(button_rows="many", trigger_rows="-3")
     assert post(c, f"/messages/{message}/validate", **form).status_code == 200
 
@@ -451,19 +460,19 @@ def welcome_version() -> int:
 
 
 def upload(c: TestClient, path: str, raw: bytes, **extra):
-    return c.post(
-        path, data={"csrf_token": token(c), **extra}, files={"file": ("messages.csv", raw)}
-    )
+    data = {"csrf_token": token(c), "page_id": demo.PAGE, **extra}  # a file is for one Page
+    return c.post(path, data=data, files={"file": ("messages.csv", raw)})
 
 
 def test_reps_and_admins_can_download_the_messages_as_a_csv_file():
     for role in ("rep", "admin"):
         c = signed_in(role)
-        response = c.get("/messages/export.csv")
+        assert c.get("/messages/export.csv").status_code == 400  # two Pages: which one?
+        response = c.get(f"/messages/export.csv?page_id={demo.PAGE}")
         assert response.status_code == 200
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
         assert re.fullmatch(
-            r'attachment; filename="messages-\d{4}-\d\d-\d\d\.csv"',
+            r'attachment; filename="messages-demo-page-\d{4}-\d\d-\d\d\.csv"',
             response.headers["content-disposition"],
         )
         assert response.headers["cache-control"] == "no-store"
@@ -471,7 +480,10 @@ def test_reps_and_admins_can_download_the_messages_as_a_csv_file():
         assert WELCOME in response.content.decode("utf-8-sig")
     audit = "SELECT count(*) FROM audit_log WHERE action = 'messages_export'"
     assert sql(audit).scalar() >= 2
-    assert "Export CSV" in signed_in("rep").get("/messages").text
+    rep = signed_in("rep")
+    assert "Export CSV" not in rep.get("/messages").text  # which Page? choose one first
+    post(rep, "/page-filter", page_id=demo.PAGE)
+    assert "Export CSV" in rep.get("/messages").text
     assert "Import CSV" not in signed_in("rep").get("/messages").text
     assert "/messages/import" in signed_in("admin").get("/messages").text
 
@@ -486,7 +498,7 @@ def test_only_admins_import():
 
 def test_import_checks_first_and_saves_only_when_asked():
     c = signed_in("admin")
-    file_text = c.get("/messages/export.csv").content.decode("utf-8-sig")
+    file_text = c.get(f"/messages/export.csv?page_id={demo.PAGE}").content.decode("utf-8-sig")
     assert WELCOME in file_text
     edited = file_text.replace(WELCOME, WELCOME + " (edited)")
     before = welcome_version()
@@ -503,7 +515,7 @@ def test_import_checks_first_and_saves_only_when_asked():
     # The check page carries the file in a hidden field; a browser sends its line breaks as CRLF.
     hidden = re.search(r'<textarea name="csv" hidden>(.*?)</textarea>', checked.text, re.S)
     carried = html.unescape(hidden.group(1)).replace("\n", "\r\n")
-    saved = post(c, "/messages/import/apply", csv=carried)
+    saved = post(c, "/messages/import/apply", csv=carried, page_id=demo.PAGE)
     assert saved.status_code == 200 and "Done." in saved.text and "1 changed" in saved.text
     assert welcome_version() == before + 1
     assert sql("SELECT count(*) FROM message_versions").scalar() == versions_before + 1
@@ -513,7 +525,7 @@ def test_import_checks_first_and_saves_only_when_asked():
 
     again = upload(c, "/messages/import", edited.encode())
     assert "changes nothing" in again.text and "Save these changes" not in again.text
-    nothing = post(c, "/messages/import/apply", csv=edited)  # saving a file with no change
+    nothing = post(c, "/messages/import/apply", csv=edited, page_id=demo.PAGE)  # no change
     assert "0 new and 0 changed" in nothing.text and sql(audit).scalar() == 1
 
 
@@ -525,12 +537,17 @@ def test_import_shows_every_problem_and_saves_nothing():
     assert "unknown columns: descripton" in bad_header.text
     not_text = upload(c, "/messages/import", b"key\n\xff\xfe\xfa")
     assert not_text.status_code == 400 and "CSV UTF-8" in not_text.text
-    no_file = post(c, "/messages/import")
+    no_file = post(c, "/messages/import", page_id=demo.PAGE)
     assert no_file.status_code == 400 and "column names" in no_file.text
     bad_cell = upload(c, "/messages/import", b"key,en_text\nDEMO_WELCOME,\nNEW_ONE,x\n")
     assert "row 3 (NEW_ONE): name: 1-100 characters" in bad_cell.text
     assert "Save these changes" not in bad_cell.text
-    broken_apply = post(c, "/messages/import/apply", csv="key,model_may_choose\nDEMO_LINK,maybe\n")
+    broken_apply = post(
+        c, "/messages/import/apply", csv="key,model_may_choose\nDEMO_LINK,maybe\n",
+        page_id=demo.PAGE,
+    )  # fmt: skip
+    no_page = post(c, "/messages/import/apply", csv="key\nDEMO_LINK\n", page_id="nowhere")
+    assert no_page.status_code == 400 and "Choose a connected Page" in no_page.text
     assert broken_apply.status_code == 400 and "write yes or no" in broken_apply.text
     assert welcome_version() == before
     forged = c.post(
@@ -542,9 +559,11 @@ def test_import_shows_every_problem_and_saves_nothing():
 # --- Spend ---------------------------------------------------------------------------------
 
 
-def period_cap() -> int:
+def period_cap(page_id: str = demo.PAGE) -> int:
     return sql(
-        "SELECT cap_micro FROM budget_periods WHERE period_start <= now() AND period_end > now()"
+        "SELECT cap_micro FROM budget_periods WHERE period_start <= now() AND period_end > now() "
+        "AND page_id = :p",
+        p=page_id,
     ).scalar()
 
 
@@ -554,20 +573,31 @@ def test_spend_page_for_reps_shows_values_but_no_controls():
     for words in ("Recorded, confirmed", "$0.000420", "$0.000310", "Pending", "$0.002175",
                   "demo/model", "includes estimates", "Running"):  # fmt: skip
         assert words in page, words
-    assert "Set cap" not in page and "Pause all automation" not in page
-    assert post(c, "/spend/cap", cap_usd="1").status_code == 403
+    assert "Set cap" not in page and "Pause every Page" not in page
+    assert "Demo Page" in page and "Every Page and the shared AI key" in page
+    assert post(c, "/spend/cap", cap_usd="1", page_id=demo.PAGE).status_code == 403
 
 
 def test_cap_pause_resume_and_blockers():
     c = signed_in("admin")
-    assert post(c, "/spend/cap", cap_usd="$12.50").status_code == 303
+    other = period_cap(flow.PAGE)
+    assert post(c, "/spend/cap", cap_usd="$12.50", page_id=demo.PAGE).status_code == 303
     assert period_cap() == 12_500_000
-    bad = post(c, "/spend/cap", cap_usd="lots")
+    assert period_cap(flow.PAGE) == other  # each Page has its own cap (BUD-08)
+    bad = post(c, "/spend/cap", cap_usd="lots", page_id=demo.PAGE)
     assert bad.status_code == 400 and "US dollars" in bad.text
-    assert post(c, "/automation/pause").status_code == 303
+    no_page = post(c, "/spend/cap", cap_usd="1")
+    assert no_page.status_code == 400 and "connected Page" in no_page.text
+    assert post(c, "/automation/pause", page_id=demo.PAGE).status_code == 303
     assert "Paused by staff" in c.get("/spend").text
+    assert post(c, "/automation/resume", page_id=demo.PAGE).status_code == 303
+    assert post(c, "/automation/pause").status_code == 303  # every Page
+    paused = "SELECT page_id FROM automation_blockers WHERE kind = 'MANUAL_PAUSE' AND " \
+             "resolved_at IS NULL"  # fmt: skip
+    assert sql(paused).scalars().all() == [None]
     assert post(c, "/automation/resume").status_code == 303
-    sql("INSERT INTO automation_blockers (kind, details) VALUES ('META_AUTH', 'test')")
+    sql("INSERT INTO automation_blockers (kind, details, page_id) VALUES ('META_AUTH', 'test', :p)",
+        p=demo.PAGE)  # fmt: skip
     blocker = sql(
         "SELECT id FROM automation_blockers WHERE kind = 'META_AUTH' AND resolved_at IS NULL"
     ).scalar()
@@ -575,10 +605,10 @@ def test_cap_pause_resume_and_blockers():
     assert post(c, f"/blockers/{blocker}/resolve").status_code == 303
     assert sql("SELECT resolved_at FROM automation_blockers WHERE id = :i", i=blocker).scalar()
     # Above recorded spend, but not above spend plus the open reservation: full, not latched.
-    assert post(c, "/spend/cap", cap_usd="0.002").status_code == 303
-    assert "Paused for budget" in c.get("/spend").text and "% of the cap" in c.get("/spend").text
-    post(c, "/automation/pause")
-    refused = post(c, "/automation/resume")
+    assert post(c, "/spend/cap", cap_usd="0.002", page_id=demo.PAGE).status_code == 303
+    assert "Paused for budget" in c.get("/spend").text and "% of this Page" in c.get("/spend").text
+    post(c, "/automation/pause", page_id=demo.PAGE)
+    refused = post(c, "/automation/resume", page_id=demo.PAGE)
     assert refused.status_code == 400 and "No budget left" in refused.text
 
 
@@ -633,7 +663,7 @@ def test_settings_are_for_admins_only():
 def test_settings_page_terms_and_domains():
     c = signed_in("admin")
     page = c.get("/settings").text
-    for words in ("Sensitive terms", "example.com", "HUMAN_NEEDED", "Push to Meta", "Thresholds"):
+    for words in ("Sensitive terms", "example.com", "HUMAN_NEEDED", "Page labels", "Thresholds"):
         assert words in page, words
     added = post(c, "/settings/terms", term="ZZ Screen  Term", topic="payment", language="en")
     assert added.status_code == 303
@@ -673,9 +703,6 @@ def test_review_mode_thresholds_start_and_hours():
     assert (
         post(c, "/settings/thresholds", model_suitability_min="best", **numbers).status_code == 400
     )
-    assert post(c, "/settings/start", key="DEMO_WELCOME").status_code == 303
-    assert setting("start_message_key") == "DEMO_WELCOME"
-    assert post(c, "/settings/start", key="NOPE").status_code == 400
     assert post(c, "/settings/hours", start="09:00", end="22:30").status_code == 303
     assert setting("active_hours") == {"start": "09:00", "end": "22:30", "tz": "Asia/Colombo"}
     assert post(c, "/settings/hours", start="9am", end="22:30").status_code == 400
@@ -683,39 +710,144 @@ def test_review_mode_thresholds_start_and_hours():
     assert changes >= 10
 
 
-def test_messenger_profile_save_and_push(monkeypatch):
+# --- Pages and languages (design §26.7) ----------------------------------------------------
+
+
+def page_row(page_id: str = demo.PAGE):
+    return sql("SELECT * FROM pages WHERE id = :p", p=page_id).one()
+
+
+def test_pages_screen_for_reps_and_admins():
+    rep = signed_in("rep")
+    page = rep.get("/pages").text
+    for words in ("Demo Page", "demo-page", "Sinhala", "Singlish", "English", "Languages"):
+        assert words in page, words
+    assert "Connect a Page" not in page and "Add a language" not in page
+    assert "Name for staff" not in rep.get(f"/pages/{demo.PAGE}").text
+    assert post(rep, "/pages", token="x").status_code == 403
+    assert post(rep, "/languages", code="ta", name="Tamil", menu_label="T").status_code == 403
+    assert post(rep, f"/pages/{demo.PAGE}/pause").status_code == 403
+    admin = signed_in("admin").get("/pages").text
+    assert "Connect a Page" in admin and "Add a language" in admin
+    assert signed_in("admin").get("/pages/nowhere").status_code == 404
+
+
+def test_a_page_s_languages_ai_switch_and_start_message():
     c = signed_in("admin")
-    form = {"menu.human": "Talk to us", "menu.si": "සිංහල", "menu.si-Latn": "Singlish",
-            "menu.en": "English", "ib0.question": "How do I get the app?",
-            "ib0.payload": "BTN:DEMO_YES"}  # fmt: skip
-    assert post(c, "/settings/profile", **form).status_code == 303
-    assert setting("menu_labels")["human"] == "Talk to us"
-    breakers = [{"question": "How do I get the app?", "payload": "BTN:DEMO_YES"}]
-    assert setting("ice_breakers") == breakers
-    assert post(c, "/settings/profile", **{**form, "ib0.payload": "anything"}).status_code == 400
-    pushed = {"ice_breakers": [{"call_to_actions": [{}]}]}
-    monkeypatch.setattr(messenger_profile, "push", lambda: pushed)
-    assert "Pushed the menu and 1 ice breakers" in post(c, "/settings/profile/push").text
+    url = f"/pages/{demo.PAGE}"
+    form = {"csrf_token": token(c), "name": "Demo LK", "languages": ["si", "en"],
+            "model_languages": ["en"], "human_label": "Talk to us",
+            "start_message_key": "DEMO_WELCOME"}  # fmt: skip
+    saved = c.post(url, data=form)
+    assert saved.status_code == 200 and "Saved" in saved.text
+    row = page_row()
+    assert (row.name, row.languages, row.model_languages) == ("Demo LK", ["si", "en"], ["en"])
+    assert (row.menu_human_label, row.start_message_key) == ("Talk to us", "DEMO_WELCOME")
+    for bad, words in (
+        ({"model_languages": ["si-Latn"]}, "only be on for the Page"),
+        ({"start_message_key": "NOPE"}, "not a message of this Page"),
+        ({"languages": []}, "at least one language"),
+        ({"languages": ["xx"]}, "Unknown languages"),
+        ({"human_label": ""}, "Talk to a person"),
+    ):
+        refused = c.post(url, data={**form, **bad})
+        assert refused.status_code == 400 and words in refused.text, words
+    assert page_row().name == "Demo LK"  # nothing changed
 
-    def refuse():
-        raise messenger_profile.ProfileError("Graph call failed: auth code=190")
 
-    monkeypatch.setattr(messenger_profile, "push", refuse)
-    failed = post(c, "/settings/profile/push")
-    assert failed.status_code == 400 and "code=190" in failed.text
-
-
-def test_label_sync_button(monkeypatch):
+def test_ice_breakers_pause_resume_and_setup(monkeypatch):
     c = signed_in("admin")
-    monkeypatch.setattr(label_tool, "sync", lambda: {"mapped": 4, "created": 1})
-    assert "Labels synced: mapped 4, created 1." in post(c, "/settings/labels/sync").text
+    url = f"/pages/{demo.PAGE}"
+    form = {"ib0.question": "How do I get the app?", "ib0.payload": "BTN:DEMO_YES"}
+    assert post(c, f"{url}/ice-breakers", **form).status_code == 200
+    assert page_row().ice_breakers == [{"question": "How do I get the app?",
+                                        "payload": "BTN:DEMO_YES"}]  # fmt: skip
+    bad = post(c, f"{url}/ice-breakers", **{**form, "ib0.payload": "anything"})
+    assert bad.status_code == 400 and "payload" in bad.text
+    assert "Paused" in post(c, f"{url}/pause").text
+    blocker = "SELECT count(*) FROM automation_blockers WHERE kind = 'MANUAL_PAUSE' " \
+              "AND page_id = :p AND resolved_at IS NULL"  # fmt: skip
+    assert sql(blocker, p=demo.PAGE).scalar() == 1
+    assert "Resumed" in post(c, f"{url}/resume").text
+    assert sql(blocker, p=demo.PAGE).scalar() == 0
+    monkeypatch.setattr(pages_ui, "setup_page", lambda page_id: [])
+    assert "Labels and the menu are set up" in post(c, f"{url}/setup").text
+    monkeypatch.setattr(pages_ui, "setup_page", lambda page_id: ["Labels were not set up: x"])
+    failed = post(c, f"{url}/setup")
+    assert failed.status_code == 400 and "Labels were not set up" in failed.text
 
-    def refuse():
-        raise label_tool.SyncError("Graph call failed: permission code=200")
 
-    monkeypatch.setattr(label_tool, "sync", refuse)
-    failed = post(c, "/settings/labels/sync")
-    assert failed.status_code == 400 and "permission" in failed.text
+def test_connect_replace_token_and_remove_a_page(fake_meta, monkeypatch):
+    monkeypatch.setattr(get_settings(), "graph_base_url", fake_meta.url)
+    fake_meta.configure(tokens={"tok-new": {"id": "777000", "name": "Shop IN"},
+                                "tok-two": {"id": "777000", "name": "Shop IN"},
+                                "tok-demo": {"id": demo.PAGE, "name": "Demo"}})  # fmt: skip
+    c = signed_in("admin")
+    wrong = post(c, "/pages", token="tok-unknown")
+    assert wrong.status_code == 400 and "did not accept" in wrong.text
+    again = post(c, "/pages", token="tok-demo")
+    assert again.status_code == 400 and "already connected" in again.text
+    added = post(c, "/pages", token="tok-new")
+    assert added.status_code == 200 and "The Page is connected" in added.text
+    row = page_row("777000")
+    assert (row.name, row.status, row.languages) == ("Shop IN", "active", ["si", "si-Latn", "en"])
+    assert b"tok-new" not in bytes(row.token_encrypted)  # stored locked
+    assert "tok-new" not in c.get("/pages/777000").text  # never shown again
+    assert "777000" in fake_meta.state()["subscribed"]
+    no_cap = sql("SELECT count(*) FROM automation_blockers WHERE kind = 'NO_CAP' "
+                 "AND page_id = '777000' AND resolved_at IS NULL").scalar()  # fmt: skip
+    assert no_cap == 1  # quiet until an admin sets a cap
+    other = post(c, "/pages/777000/token", token="tok-demo")
+    assert other.status_code == 400 and "another Page" in other.text
+    assert "The new token is saved" in post(c, "/pages/777000/token", token="tok-two").text
+    not_confirmed = post(c, "/pages/777000/remove", confirm="nope")
+    assert not_confirmed.status_code == 400 and "Type the Page ID" in not_confirmed.text
+    assert post(c, "/pages/777000/remove", confirm="777000").status_code == 303
+    row = page_row("777000")
+    assert (row.status, row.token_encrypted) == ("removed", None)
+    assert "777000" not in fake_meta.state()["subscribed"]
+
+
+def test_add_and_change_a_language():
+    c = signed_in("admin")
+    added = post(c, "/languages", code="ta", name="Tamil", menu_label="தமிழ்", script="Taml")
+    assert added.status_code == 200 and "Language added" in added.text
+    row = sql("SELECT * FROM languages WHERE code = 'ta'").one()
+    assert (row.name, row.menu_label, row.script, row.builtin) == ("Tamil", "தமிழ்", "Taml", False)
+    for bad, words in (
+        ({"code": "ta"}, "already in the list"),
+        ({"code": "Tamil"}, "short language code"),
+        ({"code": "hi", "script": "Klingon"}, "Alphabet"),
+        ({"code": "hi", "menu_label": ""}, "Menu label"),
+    ):
+        refused = post(c, "/languages", **{"name": "X", "menu_label": "X", **bad})
+        assert refused.status_code == 400 and words in refused.text, words
+    assert post(c, "/languages/ta", name="Tamil", menu_label="Tamil", script="").status_code == 200
+    assert sql("SELECT script FROM languages WHERE code = 'ta'").scalar() is None
+    fixed = post(c, "/languages/si", name="Sinhala", menu_label="සිංහල", script="")
+    assert fixed.status_code == 400 and "built-in" in fixed.text
+    # Two languages with the same alphabet cannot share a Page.
+    post(c, "/languages", code="ta", name="Tamil", menu_label="T")  # already there: refused
+    post(c, "/languages/ta", name="Tamil", menu_label="T", script="Sinh")
+    form = {"csrf_token": token(c), "name": "Demo", "languages": ["si", "ta"],
+            "human_label": "Talk"}  # fmt: skip
+    same = c.post(f"/pages/{demo.PAGE}", data=form)
+    assert same.status_code == 400 and "same alphabet" in same.text
+
+
+def test_the_page_switcher_filters_the_lists():
+    c = signed_in("admin")
+    page = c.get("/queue").text
+    assert 'action="/page-filter"' in page and "All Pages" in page
+    chosen = post(c, "/page-filter", page_id=flow.PAGE, next="/conversations")
+    assert chosen.status_code == 303 and chosen.headers["location"] == "/conversations"
+    assert "Kamal" not in c.get("/conversations").text  # the demo chats are on the other Page
+    post(c, "/page-filter", page_id=demo.PAGE, next="/")
+    assert "Kamal" in c.get("/conversations").text
+    post(c, "/page-filter", page_id="", next="/")
+    assert "Kamal" in c.get("/conversations").text
+    outside = post(c, "/page-filter", page_id="", next="https://evil.example/")
+    assert outside.headers["location"] == "/"
 
 
 # --- Demo tool -----------------------------------------------------------------------------
@@ -828,7 +960,7 @@ def test_review_fixes(monkeypatch):
                "model_max_input_tokens": "1200", "model_max_output_tokens": "50"}  # fmt: skip
     assert post(admin, "/settings/thresholds", model_suitability_min="high",
                 **numbers).status_code == 400  # fmt: skip
-    message = message_id(post(admin, "/messages", key="T_DIGITS", name="Digits"))
+    message = message_id(post(admin, "/messages", page_id=demo.PAGE, key="T_DIGITS", name="Digits"))
     odd = post(admin, f"/messages/{message}", **editor_form(**{"t0.window_min": "²"}))
     assert odd.status_code == 400
 

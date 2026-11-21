@@ -293,10 +293,10 @@ def test_page_wording_counts_as_the_earlier_message(tmp_path):
 def test_a_broken_case_is_recorded_and_the_run_goes_on(cases, monkeypatch):
     real = run_eval.evaluate
 
-    def flaky(case, route, keys):
+    def flaky(case, route, page_id, keys):
         if case.thread_id == "t2":
             raise ValueError("broken")
-        return real(case, route, keys)
+        return real(case, route, page_id, keys)
 
     monkeypatch.setattr(run_eval, "evaluate", flaky)
     found = results(run_eval.run("rules"))

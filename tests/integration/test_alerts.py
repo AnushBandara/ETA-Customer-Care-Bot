@@ -17,6 +17,7 @@ from app.db.models.budget import AutomationBlocker
 from app.db.models.decisions import ReviewItem
 from app.db.models.handoffs import ContactLabel
 from app.db.models.jobs import Job
+from app.db.models.pages import Page
 from app.db.models.system import Alert, Heartbeat, Setting
 from app.db.session import SessionLocal, get_engine, transaction
 from app.display import local
@@ -131,10 +132,14 @@ def test_queue_stuck(db):
 
 def test_blocker_active(db):
     assert health.blocker_active(db, NOW) is None
-    db.add_all([AutomationBlocker(kind="META_AUTH"), AutomationBlocker(kind="BUDGET")])
+    db.add(Page(id="p-alerts", name="Shop LK", status="active"))
     db.flush()
+    db.add_all([AutomationBlocker(kind="META_AUTH", page_id="p-alerts"),
+                AutomationBlocker(kind="BUDGET")])  # fmt: skip
+    db.flush()
+    # A blocker for one Page names it; one for every Page does not (§26.7).
     assert health.blocker_active(db, NOW) == (
-        "Reason: the AI budget is used up, Facebook refused the Page token."
+        "Reason: the AI budget is used up, Facebook refused the Page token (Shop LK)."
     )
     db.execute(update(AutomationBlocker).values(resolved_at=func.now()))
     assert health.blocker_active(db, NOW) is None
@@ -168,18 +173,27 @@ def test_label_permission(db):
 
 
 def test_budget_near_cap(db):
-    period = current_period(db)
+    # Only the Pages of this test, so other connected Pages cannot add to the message.
+    db.execute(update(Page).where(Page.status == "active").values(status="removed"))
+    db.add_all([Page(id="p-near", name="Shop LK", status="active"),
+                Page(id="p-far", name="Shop IN", status="active")])  # fmt: skip
+    db.flush()
+    current_period(db, "p-far").cap_micro = 10_000  # nothing spent
+    period = current_period(db, "p-near")
     period.cap_micro, period.settled_micro, period.reserved_micro = 0, 5_000, 0
-    period.gateway_micro = None
     assert health.budget_near_cap(db, NOW) is None  # no cap: the NO_CAP blocker alerts
     period.cap_micro, period.settled_micro, period.reserved_micro = 10_000, 7_000, 900
     assert health.budget_near_cap(db, NOW) is None
     period.reserved_micro = 1_000  # spent plus reserved counts
-    assert health.budget_near_cap(db, NOW) == "The AI budget is 80% used (warning at 80%)."
+    assert health.budget_near_cap(db, NOW) == (
+        "The AI budget is nearly used: Shop LK 80% (warning at 80%)."
+    )
     db.merge(Setting(key="near_cap_warning_percent", value=90))
     assert health.budget_near_cap(db, NOW) is None
-    period.gateway_micro = 9_500  # the higher of the local and Gateway totals
-    assert health.budget_near_cap(db, NOW) == "The AI budget is 105% used (warning at 90%)."
+    period.settled_micro = 9_500  # each Page against its own cap (BUD-08)
+    assert health.budget_near_cap(db, NOW) == (
+        "The AI budget is nearly used: Shop LK 105% (warning at 90%)."
+    )
 
 
 def test_backup_failed(db):
