@@ -362,3 +362,10 @@ main.auth { display: grid; place-items: center; min-height: 100vh; min-height: 1
 .page-switch { display: flex; gap: 0.35rem; align-items: center; margin: 0; }
 .page-switch select { padding: 0.25rem 0.5rem; font-size: 0.85rem; max-width: 12rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Files in messages (design §27.5) */
+.files { margin-top: 0.5rem; }
+.file-row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center; margin-bottom: 0.6rem; }
+.media-thumb { max-width: 12rem; max-height: 8rem; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface-3); }
+.file-name { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.media-list { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.5rem; }

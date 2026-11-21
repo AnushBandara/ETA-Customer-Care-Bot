@@ -12,7 +12,9 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('decide','send','label_sync','profile_fetch','blocker_handoff')", name="kind"
+            "kind IN ('decide','send','label_sync','profile_fetch','blocker_handoff',"
+            "'media_upload')",
+            name="kind",
         ),
         CheckConstraint(
             "status IN ('pending','claimed','done','cancelled','failed')", name="status"

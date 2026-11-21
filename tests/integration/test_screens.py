@@ -41,6 +41,7 @@ def screens(monkeypatch):
                 demo.clear(session)
             sql(f"DELETE FROM sessions WHERE user_id IN {MINE}")  # noqa: S608
             sql(f"DELETE FROM review_items WHERE reviewer_id IN {MINE}")  # noqa: S608
+            sql(f"DELETE FROM media_files WHERE uploaded_by IN {MINE}")  # noqa: S608
             sql("DELETE FROM sensitive_terms WHERE normalized_term LIKE 'zz screen%'")
             sql("DELETE FROM allowed_link_domains WHERE domain = 'screens.example'")
             if not had_domain:
@@ -376,6 +377,74 @@ def editor_form(**changes) -> dict:
 
 def message_id(response) -> int:
     return int(response.headers["location"].split("/")[2])
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"j" * 40
+MP3 = b"ID3\x04" + b"a" * 40
+
+
+def post_files(c: TestClient, path: str, files: list, **data):
+    return c.post(path, data={"csrf_token": token(c), **data}, files=files)
+
+
+def stored_files(message: int) -> dict:
+    return sql(
+        "SELECT v.variants, v.files_first FROM message_versions v JOIN messages m "
+        "ON m.current_version_id = v.id WHERE m.id = :m", m=message,
+    ).one()  # fmt: skip
+
+
+def test_message_editor_files():
+    c = signed_in("admin")
+    message = message_id(post(c, "/messages", page_id=demo.PAGE, key="T_FILES", name="Files"))
+    upload = [("v.en.upload", ("steps.jpg", JPEG, "image/jpeg")),
+              ("v.en.upload", ("voice.mp3", MP3, "audio/mpeg"))]  # fmt: skip
+    form = editor_form(files_first="files")
+    assert post_files(c, f"/messages/{message}", upload, **form).status_code == 303
+    saved = stored_files(message)
+    jpg, mp3 = saved.variants["en"]["files"]
+    assert saved.files_first is True
+    assert sql("SELECT kind FROM media_files WHERE id = :i", i=mp3).scalar() == "audio"
+
+    # Shown to staff, with the right type and nosniff; nobody else gets it.
+    got = c.get(f"/media/{jpg}")
+    assert got.status_code == 200 and got.content == JPEG
+    assert got.headers["content-type"] == "image/jpeg"
+    assert got.headers["x-content-type-options"] == "nosniff"
+    stranger = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    assert stranger.get(f"/media/{jpg}").status_code in (303, 401)
+    assert c.get("/media/999999999").status_code == 404
+    page = c.get(f"/messages/{message}").text
+    assert f"/media/{jpg}" in page and "steps.jpg" in page and "Files before the text" in page
+    assert f'name="v.en.files" value="{jpg}"' in c.get(f"/messages/{message}/edit").text
+    assert f"/media/{mp3}" in c.get(f"/messages/{message}/preview").text
+
+    # Reorder and remove, keep the text; the same files for every language.
+    reorder = editor_form(**{
+        "v.en.files": [str(jpg), str(mp3)], f"v.en.order.{jpg}": "2", f"v.en.order.{mp3}": "1",
+        "v.si.text": "ආයුබෝවන්", "files_same": "on",
+    })  # fmt: skip
+    assert post(c, f"/messages/{message}", **reorder).status_code == 303
+    saved = stored_files(message)
+    assert saved.variants["en"]["files"] == [mp3, jpg] == saved.variants["si"]["files"]
+    assert saved.files_first is False
+    removed = editor_form(**{"v.en.files": [str(jpg), str(mp3)], f"v.en.remove.{jpg}": "on"})
+    assert post(c, f"/messages/{message}", **removed).status_code == 303
+    assert stored_files(message).variants["en"]["files"] == [mp3]
+
+    # A file that is not a picture, video, or voice file is refused and nothing is saved.
+    page_file = [("v.en.upload", ("evil.jpg", b"<html><script>", "image/jpeg"))]
+    bad = post_files(c, f"/messages/{message}", page_file, **editor_form())
+    assert bad.status_code == 400 and "not a JPEG" in bad.text
+    assert stored_files(message).variants["en"]["files"] == [mp3]
+
+    # Files only: no text needed.
+    only = {**editor_form(**{"v.en.files": [str(mp3)]}), "v.en.text": "", "v.en.text_no_name": ""}
+    only["t0.phrase"] = "files only please"
+    assert post(c, f"/messages/{message}", **only).status_code == 303
+    assert stored_files(message).variants["en"] == {"files": [mp3]}
+    listing = c.get("/messages").text
+    assert "T_FILES" in listing
 
 
 def test_message_editor_round_trip():

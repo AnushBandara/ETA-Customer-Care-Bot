@@ -33,8 +33,20 @@ ECHO_GRACE = timedelta(seconds=120)  # uncertain longer than this: staff take ov
 ORPHAN_MARGIN = timedelta(seconds=60)  # past the reply deadline with no live send job
 
 
-def metadata(outbound_id: int) -> str:
-    return f"{METADATA_PREFIX}{outbound_id}"
+def metadata(outbound_id: int, part: int | None = None) -> str:
+    """`ob:<id>`, or `ob:<id>:<part>` for one bubble of a reply with files (§27.4)."""
+    return f"{METADATA_PREFIX}{outbound_id}" + ("" if part is None else f":{part}")
+
+
+def parse_metadata(value: str) -> tuple[int, int] | None:
+    """(outbound id, part) from echo metadata, or None if it is not ours."""
+    if not value.startswith(METADATA_PREFIX):
+        return None
+    head, _, part = value.removeprefix(METADATA_PREFIX).partition(":")
+    try:
+        return int(head), int(part or 0)
+    except ValueError:
+        return None
 
 
 def mark_sent(session: Session, outbound: OutboundMessage, mid: str | None) -> bool:
@@ -75,16 +87,18 @@ def hand_off(session: Session, outbound: OutboundMessage, reason: str) -> None:
 
 
 def reconcile_echo(session: Session, conv: Conversation, echo_metadata: str, mid: str | None):
-    """A bot echo carrying `ob:<id>` confirms that send (called by ingest under the lock)."""
-    if not echo_metadata.startswith(METADATA_PREFIX):
+    """A bot echo carrying `ob:<id>` (or its first bubble, `ob:<id>:0`) confirms that send
+    (called by ingest under the lock). A later bubble's echo changes nothing."""
+    parsed = parse_metadata(echo_metadata)
+    if parsed is None or parsed[1] != 0:
         return
-    try:
-        outbound_id = int(echo_metadata.removeprefix(METADATA_PREFIX))
-    except ValueError:
+    outbound = session.get(OutboundMessage, parsed[0])
+    if outbound is None or outbound.conversation_id != conv.id:
         return
-    outbound = session.get(OutboundMessage, outbound_id)
-    if outbound is not None and outbound.conversation_id == conv.id:
-        mark_sent(session, outbound, mid)
+    gave_up = outbound.status == "uncertain"
+    if mark_sent(session, outbound, mid) and gave_up and len(outbound.parts or []) > 1:
+        # The first bubble went, but the rest were never sent (§27.4).
+        open_handoff(session, conv, "SEND_UNCERTAIN")
 
 
 @app.task(ignore_result=True)

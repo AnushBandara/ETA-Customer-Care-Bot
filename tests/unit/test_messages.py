@@ -513,6 +513,7 @@ def test_clean_keeps_known_fields_in_a_fixed_shape():
     assert stored == {
         "description": "why",
         "link_message": False,
+        "files_first": False,
         "variants": {
             "si-Latn": {"text": "Hi {first_name}", "text_no_name": "Hi"},
             "en": {"text": "Hi"},
@@ -529,13 +530,19 @@ def test_as_data_matches_the_save_shape():
 
     message = SimpleNamespace(name="N", model_available=True)
     version = SimpleNamespace(
-        description="d", link_message=True, variants={"en": {}}, buttons=[1], triggers=[2]
+        description="d",
+        link_message=True,
+        variants={"en": {}},
+        buttons=[1],
+        triggers=[2],
+        files_first=True,
     )
     assert as_data(message, version) == {
         "name": "N",
         "model_available": True,
         "description": "d",
         "link_message": True,
+        "files_first": True,
         "variants": {"en": {}},
         "buttons": [1],
         "triggers": [2],

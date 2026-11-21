@@ -21,6 +21,7 @@ PUBLIC_TABLES = {
     "budget_periods", "model_attempts", "model_prices", "cap_changes", "reconciliations",
     "automation_blockers",
     "languages", "pages", "page_labels",
+    "media_files", "page_media",  # §27
     "users", "sessions", "login_attempts", "audit_log", "settings", "heartbeats", "alerts",
 }  # fmt: skip
 EVAL_TABLES = {"eval.cases", "eval.runs", "eval.results"}

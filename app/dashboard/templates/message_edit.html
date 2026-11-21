@@ -5,8 +5,8 @@
 {{ page_head("Edit " ~ message.key, ("Page " ~ page_name ~ ". " if page_name else "") ~ "Saving makes a new version and takes effect at once.") }}
 <section class="card">
   <p class="muted">Use <code>{first_name}</code> for the customer's first name; each variant that uses it needs a no-name version. Links must be on an allowed domain: {{ domains|join(", ") or "none yet (add them in Settings)" }}.</p>
-  <form method="post" action="/messages/{{ message.id }}"
-        hx-post="/messages/{{ message.id }}/validate" hx-trigger="change delay:400ms" hx-target="#errors" hx-swap="innerHTML">
+  <form method="post" action="/messages/{{ message.id }}" enctype="multipart/form-data"
+        hx-post="/messages/{{ message.id }}/validate" hx-encoding="application/x-www-form-urlencoded" hx-trigger="change delay:400ms" hx-target="#errors" hx-swap="innerHTML">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <div id="errors">{% include "message_errors.html" %}</div>
 
@@ -26,9 +26,27 @@
         <legend>{{ lang }}</legend>
         <label>Text <textarea name="v.{{ lang }}.text" maxlength="2000" rows="5">{{ v.text or "" }}</textarea></label>
         <label>Without a name <textarea name="v.{{ lang }}.text_no_name" maxlength="2000" rows="4">{{ v.text_no_name or "" }}</textarea></label>
+        <div class="files">
+          <p class="muted">Files (up to {{ max_files }}: pictures, MP4 videos, MP3 or M4A voice, 25 MB each)</p>
+          {% for media_id in v.files or [] %}{% set f = files.get(media_id) %}
+          <div class="file-row">
+            <input type="hidden" name="v.{{ lang }}.files" value="{{ media_id }}">
+            {% include "_media.html" %}
+            <label>Order <input name="v.{{ lang }}.order.{{ media_id }}" value="{{ loop.index }}" inputmode="numeric" size="2"></label>
+            <label class="check"><input type="checkbox" name="v.{{ lang }}.remove.{{ media_id }}"> Remove</label>
+          </div>
+          {% endfor %}
+          <label>Add files <input type="file" name="v.{{ lang }}.upload" accept="{{ accept }}" multiple></label>
+        </div>
       </fieldset>
       {% endfor %}
     </div>
+    <fieldset>
+      <legend>Files</legend>
+      <label class="check"><input type="radio" name="files_first" value="text"{% if not data.files_first %} checked{% endif %}> Text before files</label>
+      <label class="check"><input type="radio" name="files_first" value="files"{% if data.files_first %} checked{% endif %}> Files before text</label>
+      <label class="check"><input type="checkbox" name="files_same"> Use the same files for all languages (the first language's files)</label>
+    </fieldset>
 
     <fieldset>
       <legend>Buttons (quick replies)</legend>

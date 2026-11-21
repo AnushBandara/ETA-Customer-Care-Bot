@@ -103,6 +103,12 @@ def cleaned() -> Iterator[None]:
             "token_encrypted = :token_encrypted WHERE id = :id",
             **{**page_row, "ice_breakers": json.dumps(page_row["ice_breakers"])},
         )
+        sql("DELETE FROM page_media WHERE page_id = ANY(:p)", p=mine)
+        sql("DELETE FROM jobs WHERE kind = 'media_upload'")
+        sql(
+            "DELETE FROM media_files WHERE uploaded_by IN (SELECT id FROM users WHERE email = :e)",
+            e=EMAIL,
+        )
         sql("DELETE FROM users WHERE email = :e", e=EMAIL)
         sql("DELETE FROM sensitive_terms WHERE normalized_term LIKE 'zz %'")
         sql("UPDATE automation_blockers SET resolved_at = NULL WHERE id = ANY(:ids)", ids=blockers)

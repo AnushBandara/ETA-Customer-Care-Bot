@@ -5,6 +5,7 @@ belongs to one Page, and its editor offers that Page's languages."""
 
 import difflib
 import json
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Any
 
@@ -12,30 +13,36 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, undefer
 
 from app.dashboard.auth import Admin, Rep
 from app.dashboard.common import audit, chosen_page_id, page, page_names, scope_ids
 from app.db.models.decisions import OutboundMessage, ReviewItem
+from app.db.models.media import MediaFile
 from app.db.models.messages import AllowedLinkDomain, Message, MessageVersion
 from app.db.models.pages import Page
 from app.db.models.users import User
 from app.db.session import transaction
-from app.messages import versions
+from app.messages import media, versions
 from app.messages.render import NoVariant, render
 from app.messages.validate import validate_version
 from app.pages import active_pages
 from app.tools import messages_csv
 
+ACCEPT = "image/jpeg,image/png,image/gif,video/mp4,audio/mpeg,audio/mp4,.m4a,.mp3"
 BLANK_ROWS = 3  # empty button and trigger rows the editor offers
 SAMPLE_NAME = "Nimal"  # preview only
 
 router = APIRouter()
 
 
-def form_data(form, languages: tuple[str, ...]) -> dict[str, Any]:
+def form_data(
+    form, languages: tuple[str, ...], store: Callable[[str, bytes], int] | None = None,
+    file_errors: list[str] | None = None,
+) -> dict[str, Any]:  # fmt: skip
     """The editor form in the shape save_version takes, for a Page with these languages. Odd
-    values are passed on as they are, so the validator names the problem."""
+    values are passed on as they are, so the validator names the problem. `store` keeps a
+    new file and returns its id; without it, new files are left out (the live check)."""
 
     def text(name: str) -> str:
         return str(form.get(name, "")).replace("\r\n", "\n")
@@ -45,16 +52,23 @@ def form_data(form, languages: tuple[str, ...]) -> dict[str, Any]:
         "description": text("description"),
         "model_available": form.get("model_available") == "on",
         "link_message": form.get("link_message") == "on",
+        "files_first": form.get("files_first") == "files",
         "variants": {},
         "buttons": [],
         "triggers": [],
     }
+    files = {lang: _form_files(form, lang, store, file_errors) for lang in languages}
+    if form.get("files_same") == "on":  # one set for every language: the first that has any
+        shared = next((f for f in files.values() if f), [])
+        files = dict.fromkeys(languages, shared)
     for lang in languages:
         body, no_name = text(f"v.{lang}.text").strip(), text(f"v.{lang}.text_no_name").strip()
         if body or no_name:
             data["variants"][lang] = {"text": body}
             if no_name:
                 data["variants"][lang]["text_no_name"] = no_name
+        if files[lang]:
+            data["variants"].setdefault(lang, {})["files"] = list(files[lang])
     for i in range(_rows(form, "button_rows")):
         button = {
             "button_id": text(f"b{i}.button_id").strip(),
@@ -81,6 +95,42 @@ def form_data(form, languages: tuple[str, ...]) -> dict[str, Any]:
     return data
 
 
+def _form_files(form, lang: str, store, file_errors) -> list[int]:
+    """One language's files: the kept ones in the order typed, then the new uploads."""
+    kept = []
+    for position, raw in enumerate(_values(form, f"v.{lang}.files")):
+        try:
+            media_id = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if form.get(f"v.{lang}.remove.{media_id}") == "on":
+            continue
+        try:
+            order = float(form.get(f"v.{lang}.order.{media_id}") or position + 1)
+        except ValueError:
+            order = position + 1
+        kept.append((order, position, media_id))
+    ids = [media_id for _, _, media_id in sorted(kept)]
+    for upload in _values(form, f"v.{lang}.upload"):
+        name = getattr(upload, "filename", None)
+        if not name or store is None:
+            continue
+        try:
+            ids.append(store(name, upload.file.read()))
+        except media.BadFile as exc:
+            if file_errors is not None:
+                file_errors.append(f"{lang}: {exc}")
+    return list(dict.fromkeys(ids))
+
+
+def _values(form, name: str) -> list:
+    """Every value of a repeated field (a form), or the one value (a plain mapping)."""
+    if hasattr(form, "getlist"):
+        return form.getlist(name)
+    value = form.get(name)
+    return value if isinstance(value, list) else ([] if value is None else [value])
+
+
 def _rows(form, name: str) -> int:
     try:
         return min(max(int(form.get(name, 0)), 0), 100)
@@ -91,7 +141,8 @@ def _rows(form, name: str) -> int:
 def version_data(version: MessageVersion) -> dict[str, Any]:
     return {
         "description": version.description, "link_message": version.link_message,
-        "variants": version.variants, "buttons": version.buttons, "triggers": version.triggers,
+        "files_first": version.files_first, "variants": version.variants,
+        "buttons": version.buttons, "triggers": version.triggers,
     }  # fmt: skip
 
 
@@ -135,9 +186,32 @@ def _editor(request, staff, message, data, errors=(), status=200):
         ).all()
         languages = _languages(session, message.page_id)
         page_name = session.get(Page, message.page_id).name
+        files = file_info(session, data.get("variants"))
     return page(request, "message_edit.html", staff, status, message=message, data=data,
                 errors=list(errors), languages=languages, keys=keys, domains=domains,
-                blank=BLANK_ROWS, page_name=page_name)  # fmt: skip
+                blank=BLANK_ROWS, page_name=page_name, files=files,
+                accept=ACCEPT, max_files=media.MAX_FILES)  # fmt: skip
+
+
+def file_info(session, variants) -> dict[int, Any]:
+    """id -> the stored file's kind and name, for the files these variants use."""
+    return media.known(session, media.all_files(variants))
+
+
+@router.get("/media/{media_id}")
+def media_file(media_id: int, staff: Rep):
+    """A message file, for signed-in staff only (§27.2). Never reached through the tunnel."""
+    with transaction() as session:
+        row = session.scalar(
+            select(MediaFile).options(undefer(MediaFile.content)).where(MediaFile.id == media_id)
+        )
+        if row is None:
+            raise HTTPException(404, "No such file.")
+        content, content_type = bytes(row.content), row.content_type
+    return Response(content, media_type=content_type, headers={
+        "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=86400",
+    })  # fmt: skip
 
 
 @router.get("/messages", response_class=HTMLResponse)
@@ -165,14 +239,20 @@ def messages_page(request: Request, staff: Rep):
             )
         }
         query = (
-            select(Message, MessageVersion.version, MessageVersion.created_at, author.name)
+            select(
+                Message,
+                MessageVersion.version,
+                MessageVersion.created_at,
+                author.name,
+                MessageVersion.variants,
+            )  # fmt: skip
             .outerjoin(MessageVersion, MessageVersion.id == Message.current_version_id)
             .outerjoin(author, author.id == MessageVersion.created_by)
             .order_by(Message.page_id, Message.status == "archived", Message.key)
         )
         if (pages := scope_ids(session, request)) is not None:
             query = query.where(Message.page_id.in_(pages))
-        rows = session.execute(query).all()
+        rows = [(*row[:4], len(media.all_files(row[4]))) for row in session.execute(query)]
         working = working_page(session, request)
         names = page_names(session)
         working_name = session.get(Page, working).name if working else None
@@ -323,11 +403,12 @@ def _message_view(request, message_id, staff, errors=(), status=200):
         ).all()
         languages = _languages(session, message.page_id)
         pages = [(p.id, p.name) for p in active_pages(session)]
+        files = file_info(session, current.variants if current else None)
     others = [(pid, name) for pid, name in pages if pid != message.page_id]
     page_name = dict(pages).get(message.page_id)
     return page(request, "message.html", staff, status, message=message, current=current,
                 history=history, errors=list(errors), languages=languages, others=others,
-                page_name=page_name)  # fmt: skip
+                page_name=page_name, files=files)  # fmt: skip
 
 
 @router.get("/messages/{message_id}/edit", response_class=HTMLResponse)
@@ -337,7 +418,8 @@ def edit_page(request: Request, message_id: int, staff: Admin):
         current = session.get(MessageVersion, message.current_version_id or 0)
         data = versions.as_data(message, current) if current else {
             "name": message.name, "model_available": False, "description": "",
-            "link_message": False, "variants": {}, "buttons": [], "triggers": [],
+            "link_message": False, "files_first": False, "variants": {}, "buttons": [],
+            "triggers": [],
         }  # fmt: skip
     return _editor(request, staff, message, data)
 
@@ -349,8 +431,19 @@ async def save_message(request: Request, message_id: int, staff: Admin):
 
 def _save(request, message_id, staff, form):
     with transaction() as session:
-        data = form_data(form, _languages(session, _message(session, message_id).page_id))
+        languages = _languages(session, _message(session, message_id).page_id)
+
+    def store(name: str, content: bytes) -> int:
+        # Its own transaction, so a file stays stored even if the version is refused and the
+        # form comes back with it (ponytail: an unused file is not cleaned up, §27.1).
+        with transaction() as session:
+            return media.store(session, name, content, staff.id).id
+
+    file_errors: list[str] = []
+    data = form_data(form, languages, store, file_errors)
     try:
+        if file_errors:
+            raise versions.InvalidMessage(file_errors)
         with transaction() as session:
             versions.save_version(session, message_id, data, staff.id)
     except versions.InvalidMessage as exc:
@@ -418,8 +511,9 @@ def preview(request: Request, message_id: int, staff: Rep, version: int | None =
                 previews.append((lang, render(shown, lang, SAMPLE_NAME), render(shown, lang, None)))
             except NoVariant:
                 continue
+        files = file_info(session, shown.variants)
     return page(request, "message_preview.html", staff, message=message, shown=shown,
-                previews=previews, sample=SAMPLE_NAME)  # fmt: skip
+                previews=previews, sample=SAMPLE_NAME, files=files)  # fmt: skip
 
 
 @router.get("/messages/{message_id}/versions/{number}", response_class=HTMLResponse)

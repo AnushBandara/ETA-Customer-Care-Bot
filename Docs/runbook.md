@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.1 · **Date** 21 November 2026 (1.1: several Facebook Pages, added languages)
+**Version** 1.2 · **Date** 21 November 2026 (1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -55,6 +55,20 @@ Each Page has its own messages, so a file is for one Page. Its language columns 
 3. Save as **CSV UTF-8** (in Excel: Save As, then "CSV UTF-8"; in Google Sheets: File, Download, Comma-separated values).
 4. Open **Messages**, press **Import CSV**, choose the Page and the file, and press **Check the file**. The page lists what would change. Nothing is saved yet. If anything is wrong, it names the row, and nothing is imported.
 5. If the list is what you expect, press **Save these changes**. A changed message that is switched on goes live at once. New messages start switched off: open each one and press Enable when it is ready.
+
+### Add pictures, videos, or voice files to a message
+
+An administrator does this in the message editor.
+
+1. Open **Messages**, open the message, and press **Edit**.
+2. Under each language, press **Add files** and choose up to 3 files: pictures (JPG, PNG, GIF), videos (MP4), or voice files (MP3, M4A), each at most 25 MB. To send the same files in every language, tick **Use the same files for all languages**; the first language's files are used.
+3. Choose **Text before files** or **Files before text**. A language may have files and no text, for example a voice note.
+4. To change the order, type the numbers in **Order**. To take a file out, tick **Remove**.
+5. Press **Save new version**. Press **Preview** to see the bubbles as a customer will. Changes to a message that is switched on go live at once, and the bot sends the files to Facebook in the background.
+
+The spreadsheet shows which files a message has, but files are added only here: importing a spreadsheet keeps a message's files. Files are kept in the database, so the backups include them.
+
+If a file cannot be sent, the bot stops that reply and puts the chat in the **Queue**, so a person can finish it.
 
 ### Add a Facebook Page
 
@@ -144,7 +158,7 @@ The developer usually does this with you.
 
 ## 5. Backups
 
-**What happens by itself.** Every night at 02:00 (Sri Lanka time) the bot backs up the database into the `backups` folder. The files are named like `eta-20261110T2030Z.dump.age` (the time is in UTC). They are encrypted. The bot keeps the newest backup of each of the last 14 days and of each of the last 8 weeks, and deletes older ones.
+**What happens by itself.** Every night at 02:00 (Sri Lanka time) the bot backs up the database, including the pictures, videos, and voice files of the messages, into the `backups` folder. The files are named like `eta-20261110T2030Z.dump.age` (the time is in UTC). They are encrypted. The bot keeps the newest backup of each of the last 14 days and of each of the last 8 weeks, and deletes older ones.
 
 If a night's backup fails, the alert **backup_failed** appears after 26 hours.
 

@@ -61,7 +61,10 @@
     {% for lang in languages %}{% set v = current.variants.get(lang) %}
     <div class="variant">
       <h3>{{ lang }}</h3>
-      {% if v %}<div class="text">{{ v.text }}</div>{% if v.text_no_name %}<div class="text muted">No name: {{ v.text_no_name }}</div>{% endif %}{% else %}<span class="muted">No variant</span>{% endif %}
+      {% if v %}{% if v.text %}<div class="text">{{ v.text }}</div>{% endif %}{% if v.text_no_name %}<div class="text muted">No name: {{ v.text_no_name }}</div>{% endif %}
+      {% if v.files %}<div class="media-list">{% for media_id in v.files %}{% set f = files.get(media_id) %}<span>{% include "_media.html" %}</span>{% endfor %}</div>
+      <p class="muted">{{ "Files before the text" if current.files_first else "Text before the files" }}</p>{% endif %}
+      {% else %}<span class="muted">No variant</span>{% endif %}
     </div>
     {% endfor %}
   </div>

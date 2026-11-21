@@ -7,6 +7,7 @@ from app.db.models import (  # noqa: F401
     eval,
     handoffs,
     jobs,
+    media,
     messages,
     pages,
     system,

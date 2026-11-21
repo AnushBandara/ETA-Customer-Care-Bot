@@ -128,8 +128,10 @@ def import_messages(
             continue
         fields = ("name", "model_available", "description", "link_message")
         data = {k: item[k] for k in fields if k in item}
+        current = session.get(MessageVersion, message.current_version_id or 0)
+        data["files_first"] = current.files_first if current is not None else False
         data |= {k: item.get(k) or [] for k in ("buttons", "triggers")}
-        data["variants"] = item["variants"]
+        data["variants"] = keep_files(session, message, item["variants"])
         if _unchanged(session, message, data):
             counts["unchanged"] += 1
             outcomes.setdefault(message.key, "unchanged")
@@ -160,9 +162,31 @@ def export_messages(session: Session, page_id: str) -> dict[str, Any]:
         version = session.get(MessageVersion, message.current_version_id or 0)
         if version is not None:
             data = as_data(message, version)
-            item |= {"model_available": data["model_available"]} | clean(data, languages)
+            shape = clean(data, languages)
+            shape.pop("files_first")  # files stay in the dashboard (§27.2)
+            for variant in shape["variants"].values():
+                variant.pop("files", None)
+            shape["variants"] = {k: v for k, v in shape["variants"].items() if v}
+            item |= {"model_available": data["model_available"]} | shape
         out.append(item)
     return {"link_domains": list(domains), "messages": out}
+
+
+def keep_files(session: Session, message: Message, variants: Any) -> Any:
+    """The imported variants with the message's current files kept: a YAML or CSV file
+    never carries files, which are managed only in the dashboard (§27.2)."""
+    version = session.get(MessageVersion, message.current_version_id or 0)
+    if version is None or not isinstance(variants, dict):
+        return variants
+    merged = {k: (dict(v) if isinstance(v, dict) else v) for k, v in variants.items()}
+    for lang, current in (version.variants or {}).items():
+        files = (current or {}).get("files")
+        if not files:
+            continue
+        target = merged.setdefault(lang, {})
+        if isinstance(target, dict):
+            target.setdefault("files", files)
+    return merged
 
 
 def _unchanged(session: Session, message: Message, data: dict[str, Any]) -> bool:

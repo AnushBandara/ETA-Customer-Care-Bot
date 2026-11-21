@@ -42,7 +42,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B3 | Meta feasibility on a test Page | M | B1, S9 | done (`Docs/meta-feasibility.md`; ad referral and live error codes in S20) |
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S24 | Multiple Pages and languages | L | S19 | done |
-| S25 | Files in messages | M | S24 | todo |
+| S25 | Files in messages | M | S24 | done |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |

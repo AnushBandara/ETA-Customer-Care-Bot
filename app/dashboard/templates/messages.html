@@ -14,10 +14,10 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Key</th>{% if names %}<th>Page</th>{% endif %}<th>Name</th><th>Status</th><th>Model may choose</th><th>Version</th><th>Last edit</th><th class="num">Sent</th><th class="num">Reviewed (correct)</th></tr>
+        <tr><th>Key</th>{% if names %}<th>Page</th>{% endif %}<th>Name</th><th>Status</th><th>Model may choose</th><th>Version</th><th class="num">Files</th><th>Last edit</th><th class="num">Sent</th><th class="num">Reviewed (correct)</th></tr>
       </thead>
       <tbody>
-        {% for message, version, edited_at, author in rows %}{% set r = reviews.get(message.id) %}
+        {% for message, version, edited_at, author, file_count in rows %}{% set r = reviews.get(message.id) %}
         <tr>
           <td><a href="/messages/{{ message.id }}"><strong>{{ message.key }}</strong></a></td>
           {% if names %}<td>{{ names.get(message.page_id, message.page_id) }}</td>{% endif %}
@@ -25,12 +25,13 @@
           <td>{{ message_status(message.status) }}</td>
           <td>{{ chip("Yes", "info") if message.model_available else chip("No") }}</td>
           <td>{{ "v" ~ version if version else "None saved" }}</td>
+          <td class="num">{{ file_count or "" }}</td>
           <td>{% if edited_at %}{{ edited_at|local }} <span class="muted">by {{ author }}</span>{% else %}—{% endif %}</td>
           <td class="num">{{ sends.get(message.id, 0) }}</td>
           <td class="num">{% if r %}{{ r.reviewed }} ({{ r.correct }}){% else %}0{% endif %}</td>
         </tr>
         {% else %}
-        <tr><td colspan="9">{{ empty("No messages yet", "", "file-text") }}</td></tr>
+        <tr><td colspan="10">{{ empty("No messages yet", "", "file-text") }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

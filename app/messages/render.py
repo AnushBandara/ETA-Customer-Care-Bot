@@ -12,21 +12,24 @@ PLACEHOLDER = "{first_name}"
 
 
 class NoVariant(LookupError):
-    """The message has no text for this language (the caller hands off with NO_VARIANT)."""
+    """The message has neither text nor files for this language (the caller hands off with
+    NO_VARIANT)."""
 
 
 @dataclass(frozen=True)
 class Rendered:
-    text: str
+    text: str  # "" for a files-only variant (§27)
     used_name: bool
     quick_replies: list[dict[str, str]]
+    files: tuple[int, ...] = ()  # media ids, in order
+    files_first: bool = False
 
 
 def render(version: Any, language: str, first_name: str | None) -> Rendered:
     """`version` is a MessageVersion (or anything with `variants` and `buttons`)."""
     variant = version.variants.get(language) or {}
-    text = variant.get("text")
-    if not text:
+    text, files = variant.get("text") or "", tuple(variant.get("files") or ())
+    if not text and not files:
         raise NoVariant(language)
     name = usable_first_name(first_name)
     if PLACEHOLDER not in text:
@@ -40,4 +43,13 @@ def render(version: Any, language: str, first_name: str | None) -> Rendered:
         for b in version.buttons
         if b["labels"].get(language)
     ]
-    return Rendered(rendered, used, quick_replies)
+    return Rendered(
+        rendered, used, quick_replies, files, bool(getattr(version, "files_first", False))
+    )
+
+
+def parts(rendered: Rendered, kinds: dict[int, str]) -> list[dict]:
+    """The bubbles of a reply with files, in order (§27.4); `kinds` maps media id to kind."""
+    text = [{"type": "text", "text": rendered.text}] if rendered.text else []
+    files = [{"type": "file", "media_id": i, "kind": kinds[i]} for i in rendered.files]
+    return files + text if rendered.files_first else text + files

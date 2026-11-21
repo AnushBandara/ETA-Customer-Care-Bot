@@ -14,11 +14,13 @@ from sqlalchemy.orm import Session
 from app.budget.blockers import paused
 from app.db.models.conversations import Conversation, Event
 from app.db.models.decisions import Decision, OutboundMessage
+from app.db.models.media import MediaFile
 from app.db.models.messages import Message, MessageVersion
 from app.db.models.pages import Page
 from app.db.settings import reply_deadline
-from app.messages.render import NoVariant, render
+from app.messages.render import NoVariant, parts, render
 from app.routing.decide import attachment_reason
+from app.sending.media_upload import fresh
 from app.sending.reconcile import hand_off, metadata
 
 MESSAGING_WINDOW = timedelta(hours=24)
@@ -34,6 +36,8 @@ class Dispatch:
     text: str
     quick_replies: list[dict]
     metadata: str
+    # A reply with files (§27.4): the bubbles in order, each file with its attachment_id.
+    parts: list[dict] | None = None
 
 
 def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
@@ -55,18 +59,41 @@ def authorize(session: Session, outbound: OutboundMessage) -> Dispatch | None:
             rendered = render(version, outbound.language, conv.first_name)
         except NoVariant:
             reason = "NO_VARIANT"
+    bubbles = None
+    if reason is None and rendered.files:
+        bubbles = _bubbles(session, conv.page_id, rendered)
+        if bubbles is None:
+            reason = "SEND_FAILED"  # a file has no saved copy at Meta (the upload failed)
     if reason is not None:
         hand_off(session, outbound, reason)
         return None
     outbound.status = "dispatching"
+    if bubbles is not None:
+        outbound.parts = [{k: v for k, v in b.items() if k != "attachment_id"} for b in bubbles]
     outbound.message_version_id = version.id
     outbound.rendered_text, outbound.used_name = rendered.text, rendered.used_name
     outbound.quick_replies = rendered.quick_replies
     outbound.authorized_at = outbound.dispatched_at = session.scalar(select(func.now()))
     return Dispatch(
         outbound.id, conv.page_id, conv.psid, rendered.text, rendered.quick_replies,
-        metadata(outbound.id),
+        metadata(outbound.id), bubbles,
     )  # fmt: skip
+
+
+def _bubbles(session: Session, page_id: str, rendered) -> list[dict] | None:
+    """The reply's bubbles with Meta's attachment ids, or None if a file has no usable copy."""
+    kinds = dict(
+        session.execute(
+            select(MediaFile.id, MediaFile.kind).where(MediaFile.id.in_(rendered.files))
+        ).all()
+    )
+    saved = fresh(session, page_id, list(rendered.files))
+    if any(i not in kinds or i not in saved for i in rendered.files):
+        return None
+    return [
+        {**b, "attachment_id": saved[b["media_id"]]} if b["type"] == "file" else b
+        for b in parts(rendered, kinds)
+    ]
 
 
 def _gate(session: Session, conv: Conversation, event: Event, message: Message) -> str | None:

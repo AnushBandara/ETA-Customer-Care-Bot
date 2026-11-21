@@ -51,6 +51,8 @@ class MessageVersion(Base):
     links: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     # Sending it sets the LINK_SENT label and milestone (plan S10.5).
     link_message: Mapped[bool] = mapped_column(server_default=false())
+    # Files (§27): each variant may hold "files": [media_files.id, ...]; false = text first.
+    files_first: Mapped[bool] = mapped_column(server_default=false())
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[CreatedAt]
 

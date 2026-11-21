@@ -48,7 +48,7 @@ def estimate_request(content: dict, keys: list[str], languages: Languages = BUIL
 
 
 def candidates(session: Session, page_id: str) -> list[Candidate]:
-    """The Page's enabled, model-available messages with text for at least one language."""
+    """The Page's enabled, model-available messages with text or files in a language."""
     rows = session.execute(
         select(Message.id, Message.key, MessageVersion.description, MessageVersion.variants)
         .join(MessageVersion, MessageVersion.id == Message.current_version_id)
@@ -62,7 +62,10 @@ def candidates(session: Session, page_id: str) -> list[Candidate]:
     return [
         Candidate(r.id, r.key, r.description)
         for r in rows
-        if any((variant or {}).get("text") for variant in (r.variants or {}).values())
+        if any(
+            (variant or {}).get("text") or (variant or {}).get("files")
+            for variant in (r.variants or {}).values()
+        )
     ]
 
 

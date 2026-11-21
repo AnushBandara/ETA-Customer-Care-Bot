@@ -33,6 +33,7 @@ app = Celery(
         "app.routing.shadow",
         "app.handoff.labels",
         "app.sending.dispatch",
+        "app.sending.media_upload",
         "app.sending.profile",
         "app.sending.reconcile",
         "app.alerts.evaluate",

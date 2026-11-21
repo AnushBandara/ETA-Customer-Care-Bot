@@ -41,3 +41,13 @@ What the real Meta platform does, checked on the test Page before S19. IDs, toke
 - `app.meta.errors` names code 2 with subcode 2018344 as `label_terms_not_accepted`, an admin `permission` outcome. Label rows go to `failed_permission` and the `label_permission` alert fires.
 - Caddy sends `Referrer-Policy: same-origin`. With `no-referrer`, every browser login was refused (design v1.20).
 - No fake changed: what was checked matches the fakes, and the new label-terms error can be scripted like any other Meta error.
+
+## Files in messages (S25.1, 21 November 2026)
+
+Checked on the same test Page with the dev bot, plan S25.1, design §27.
+
+- **Upload:** `POST /{page-id}/message_attachments` with the Page token, `is_reusable: true`, and the file as `filedata`, answered `{"attachment_id": ...}` for a JPEG, a PNG, an MP4, an MP3, and an M4A. Small files took 1–2 s; the 60 KB MP4 took 6 s, which is why files are uploaded ahead of time.
+- **Sending:** a real reply (`file test`) went out as four bubbles in order: text, picture, video (plays, 4 s), and voice (M4A, shown as a voice player). Each bubble's echo carried its own `metadata` (`ob:<id>:0` to `:3`); file echoes have no text.
+- **Buttons:** a picture sent with `quick_replies` was accepted (200), so buttons on a last file bubble work.
+- **Stale or unknown attachment id:** HTTP 400 with code **-1, subcode 2018012** ("Unexpected internal error"), not code 100. The bot treats that subcode (and code 100) as a refused saved copy and uploads the file again.
+- The temporary test message was archived afterwards.
