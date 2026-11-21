@@ -7,7 +7,7 @@ enabled or saved while enabled, so the first reply does not wait.
 """
 
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 
 import httpx
 from sqlalchemy import delete, func, select
@@ -23,10 +23,13 @@ from app.jobs.tasks import HANDLERS, backoff, publish_after_commit
 from app.messages.media import all_files
 from app.meta import errors
 from app.meta import graph as meta_graph
+from app.meta.tokens import TokenKeyError
 
 log = logging.getLogger(__name__)
 
 REUPLOAD_AFTER = timedelta(days=80)
+EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
+              "video/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/mp4": ".m4a"}  # fmt: skip
 QUEUE = "profile"  # ponytail: shares worker-bg's Meta queue; give it its own if uploads pile up
 UPLOAD_ATTEMPTS = 5
 
@@ -68,9 +71,16 @@ def upload(page_id: str, media_id: int) -> str:
         )
         if row is None:
             raise UploadFailed(errors.Outcome(errors.PERMANENT, "media_missing"))
-        kind, content_type, name, data = row.kind, row.content_type, row.original_name, row.content
+        kind, content_type, data = row.kind, row.content_type, row.content
+    name = f"file{media_id}{EXTENSIONS.get(content_type, '')}"  # the admin's name stays here
     try:
         client = meta_graph.graph(page_id)
+    except TokenKeyError as exc:  # an admin must fix the key (§26.2)
+        raise UploadFailed(errors.Outcome(errors.AUTH, "token_key")) from exc
+    except Exception as exc:  # the token could not be loaded; nothing was sent
+        reason = f"graph_setup:{type(exc).__name__}"
+        raise UploadFailed(errors.Outcome(errors.RETRYABLE, reason)) from exc
+    try:
         response = client.upload_attachment(kind, name, content_type, bytes(data))
     except httpx.HTTPError as exc:
         raise UploadFailed(errors.classify(exc)) from exc
@@ -116,9 +126,9 @@ def warm(session: Session, message: Message) -> None:
     version = session.get(MessageVersion, message.current_version_id or 0)
     if message.status != "enabled" or version is None or not all_files(version.variants):
         return
-    job_id = create_job(
-        session, "media_upload", QUEUE, f"media:{message.id}:{version.id}", ref_id=message.id
-    )
+    # The day is in the key, so enabling the same version again on a later day warms again.
+    key = f"media:{message.id}:{version.id}:{date.today().isoformat()}"
+    job_id = create_job(session, "media_upload", QUEUE, key, ref_id=message.id)
     if job_id is not None:
         publish_after_commit(session, job_id, QUEUE)
 

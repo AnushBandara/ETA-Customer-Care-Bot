@@ -9,8 +9,10 @@ import pytest
 from app.db.session import transaction
 from app.jobs import tasks
 from app.messages import media, versions
+from app.meta import errors
 from app.meta import graph as meta_graph
-from app.sending import dispatch, reconcile
+from app.meta.tokens import TokenKeyError
+from app.sending import dispatch, media_upload, reconcile
 from app.tools import messages as yaml_tool
 from tests.support import flow
 from tests.support import webhook as wh
@@ -250,3 +252,55 @@ def test_yaml_import_keeps_the_files(files):
     ).one()  # fmt: skip
     assert version.variants["en"] == {"text": "Watch now", "files": [files["jpg"]]}
     assert version.files_first is True
+
+
+def test_meta_gets_a_generic_file_name_not_the_admins(meta, files):
+    catalog_with({"files": [files["jpg"]]}, buttons=False)
+    say()
+    assert uploads(meta)[0]["filename"] == f"file{files['jpg']}.jpg"
+
+
+def test_a_refused_copy_in_a_later_bubble_is_forgotten(meta, files):
+    catalog_with({"text": "Watch", "files": [files["jpg"]]})
+    meta.script({"path": "/me/messages"}, {"path": "/me/messages", "code": 100})
+    say()
+    assert "SEND_FAILED" in open_handoff_reasons()
+    assert sql("SELECT count(*) FROM page_media").scalar() == 0  # uploaded again next time
+    say(psid="u2")
+    assert len(uploads(meta)) == 2
+
+
+def test_an_echo_before_an_unknown_answer_lets_the_rest_follow(meta, files, monkeypatch):
+    catalog_with({"text": "Watch", "files": [files["jpg"]]})
+    real = dispatch.send
+
+    def echo_then_timeout(ready, part=None):
+        outcome, mid = real(ready, part)
+        if part == 0:  # the echo is recorded first, then the answer is lost
+            post(wh.bot_echo("u1", "Watch", metadata=f"ob:{ready.outbound_id}:0", mid=mid))
+            return errors.Outcome(errors.UNCERTAIN, "ReadTimeout"), None
+        return outcome, mid
+
+    monkeypatch.setattr(dispatch, "send", echo_then_timeout)
+    say()
+    assert [kind(m) for m in sends(meta)] == ["text", "image"]
+    assert outbound().parts_sent == 2 and conv().ownership == "bot"
+
+
+def test_nothing_is_uploaded_for_a_reply_that_cannot_go_out(meta, files):
+    catalog_with({"text": "Watch", "files": [files["jpg"]]})
+    sql("INSERT INTO automation_blockers (kind, page_id) VALUES "
+        "('MANUAL_PAUSE', :p)", p=flow.PAGE)  # fmt: skip
+    say()
+    assert uploads(meta) == [] and sends(meta) == []
+    assert decisions()[-1].status in ("handed_off", "cancelled")
+
+
+def test_an_unreadable_token_fails_the_upload_cleanly(files, monkeypatch):
+    def broken(page_id):
+        raise TokenKeyError("no key")
+
+    monkeypatch.setattr(meta_graph, "graph", broken)
+    with pytest.raises(media_upload.UploadFailed) as failed:
+        media_upload.ensure(flow.PAGE, [files["jpg"]])
+    assert (failed.value.outcome.kind, failed.value.outcome.reason) == ("auth", "token_key")

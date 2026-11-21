@@ -30,7 +30,8 @@ def test_sniff_known_types(data, found):
 @pytest.mark.parametrize(
     "data",
     [b"<svg xmlns='http://www.w3.org/2000/svg'>", b"<html><script>", b"%PDF-1.7", b"MZ\x90",
-     b"\xff\xfe", b"plain text", b""],
+     b"\xff\xfe", b"plain text", b"",
+     b"\x00\x00\x00\x18ftypheic", b"\x00\x00\x00\x1cftypavif", b"\x00\x00\x00\x14ftypqt  "],
 )  # fmt: skip
 def test_sniff_refuses_everything_else(data):
     assert media.sniff(data) is None

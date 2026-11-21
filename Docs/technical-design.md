@@ -1945,7 +1945,7 @@ Files are never deleted while any version uses them. Old versions keep their fil
 ### 27.2 Upload and checks
 
 - The message editor's save is a `multipart/form-data` POST. Each new file is stored in its own transaction first, reusing a row with the same `sha256`, so a refused version comes back with its files still attached; then the version is saved. Each language has its own list, and **Same files for all languages** copies the first language's list (in the Page's order) to every language.
-- The type comes from the file's first bytes, not its name: JPEG `FF D8 FF`, PNG `89 50 4E 47`, GIF `GIF8`, MP4 and M4A `ftyp` at byte 4 (M4A brands `M4A `, `M4B `), MP3 `ID3` or an MPEG frame sync. Anything else, including SVG and HTML, is refused. Each file is at most 25 MB.
+- The type comes from the file's first bytes, not its name: JPEG `FF D8 FF`, PNG `89 50 4E 47`, GIF `GIF8`, MP4 and M4A `ftyp` at byte 4 (M4A brands `M4A `, `M4B `; MP4 brands such as `isom`, `mp42`, `avc1`; HEIC, AVIF, and QuickTime are refused), MP3 `ID3` or an MPEG frame sync. Anything else, including SVG and HTML, is refused. Each file is at most 25 MB.
 - The dashboard accepts request bodies up to 80 MB (Caddy `request_body max_size` and the app's own check). The webhook keeps its small limit.
 - `GET /media/{id}` serves a file to signed-in staff only, with its stored type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400`. Only Caddy on the LAN reaches it; the tunnel never does (§3.3).
 - The YAML import and export (`app/tools/messages.py`) leave files alone. The CSV exports file names only (§11.4). Copying a message to another Page copies its file references; that Page uploads them when needed.
@@ -1955,9 +1955,9 @@ Files are never deleted while any version uses them. Old versions keep their fil
 `ensure_attachment(page, media)` returns an `attachment_id`:
 
 1. A `page_media` row uploaded less than 80 days ago is used as it is. Meta keeps a saved copy for 90 days.
-2. Otherwise it calls `POST /{page-id}/message_attachments` with the Page token, `message={"attachment":{"type":<kind>,"payload":{"is_reusable":true}}}`, and the file as `filedata` with its content type (timeout 60 s), then upserts the row.
+2. Otherwise it calls `POST /{page-id}/message_attachments` with the Page token, `message={"attachment":{"type":<kind>,"payload":{"is_reusable":true}}}`, and the file as `filedata` with its content type and a generic name (`file<id>.<ext>`; the admin's file name never leaves the install), timeout 60 s, then upserts the row. An unreadable token is an `auth` failure.
 
-When a message with files is enabled, or saved while enabled, a `media_upload` job (queue `profile`, on `worker-bg`) uploads its files to the Page, so the first reply does not wait. The send handler calls `ensure_attachment` for any file still missing, before authorization, outside the lock and transaction (like the name lookup, §11.3). A failed upload retries with the send's backoff, at most 3 attempts, then hands off with `SEND_FAILED`; nothing is sent without every file. If a warm-up and a reply upload the same file at once, both copies work and the last one is kept.
+When a message with files is enabled, or saved while enabled, a `media_upload` job (queue `profile`, on `worker-bg`) uploads its files to the Page, so the first reply does not wait. The send handler calls `ensure_attachment` for any file still missing, before authorization, outside the lock and transaction (like the name lookup, §11.3); it skips this when staff own the chat or the Page is paused. A failed upload retries with the send's backoff, at most 3 attempts; then authorization still runs every gate (a newer turn or a pause wins) and hands off with `SEND_FAILED`, because a file has no copy. Nothing is sent without every file. If a warm-up and a reply upload the same file at once, both copies work and the last one is kept.
 
 ### 27.4 Sending the bubbles
 
@@ -1972,10 +1972,10 @@ POST /me/messages (messaging_type RESPONSE); the result is recorded under the lo
 
 | Result | Action |
 | --- | --- |
-| Part accepted | Append the `message_id` to `part_mids`; `parts_sent + 1`. The **first** accepted part does everything §12.4 does for `sent` (status, review item, labels, milestones, `last_bot_message_id`). |
+| Part accepted | Append the `message_id` to `part_mids`; `parts_sent + 1`. The **first** accepted part does everything §12.4 does for `sent` (status, review item, labels, milestones, `last_bot_message_id`). If the first part's echo arrived before its answer, the part is sent even when the answer is lost, and the next part follows. |
 | Definite retryable rejection (rate limit, 1200) of the first part | Retry, as in §12.4. A later part is not retried (ponytail): staff finish the answer, as in the next row. |
 | A definite rejection naming the attachment, before anything was sent | Delete that `page_media` row and go back to `queued` once; the next try uploads again. |
-| Any other definite rejection | Stop. If nothing was sent yet: as in §12.4 (`failed`). If some parts were sent: hand off with `SEND_FAILED` (`error_detail = 'partial <n>/<total>'`). |
+| Any other definite rejection | Stop. A refused saved copy (code 100 on a file) is deleted in any part, so the next reply uploads it again. If nothing was sent yet: as in §12.4 (`failed`). If some parts were sent: hand off with `SEND_FAILED` (`error_detail = 'partial <n>/<total>'`). |
 | Unknown result (timeout, 5xx, crash) | Stop: later parts are never sent. Mark the part `uncertain` (§12.5, matching echoes by `ob:<id>:<part>`). Hand off with `SEND_UNCERTAIN`. |
 
 Gates are not checked again between bubbles, because a reply's bubbles go out within seconds (ponytail: a staff takeover in those seconds does not stop the rest; check ownership between parts if that matters). Each bubble's echo is an `echo_bot` event, as today. `ob:<id>` without a part still matches a text-only reply.

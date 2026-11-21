@@ -6,7 +6,7 @@
 <section class="card">
   <p class="muted">Use <code>{first_name}</code> for the customer's first name; each variant that uses it needs a no-name version. Links must be on an allowed domain: {{ domains|join(", ") or "none yet (add them in Settings)" }}.</p>
   <form method="post" action="/messages/{{ message.id }}" enctype="multipart/form-data"
-        hx-post="/messages/{{ message.id }}/validate" hx-trigger="change delay:400ms" hx-target="#errors" hx-swap="innerHTML">
+        hx-post="/messages/{{ message.id }}/validate" hx-encoding="application/x-www-form-urlencoded" hx-trigger="change delay:400ms" hx-target="#errors" hx-swap="innerHTML">
     <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
     <div id="errors">{% include "message_errors.html" %}</div>
 

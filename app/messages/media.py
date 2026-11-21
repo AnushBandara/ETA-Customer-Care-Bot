@@ -31,6 +31,9 @@ MP4 = FileType("video", "video/mp4")
 M4A = FileType("audio", "audio/mp4")
 MP3 = FileType("audio", "audio/mpeg")
 AUDIO_BRANDS = (b"M4A ", b"M4B ")
+# MP4 video brands. Other `ftyp` files (HEIC and AVIF photos, QuickTime) are refused.
+VIDEO_BRANDS = (b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1",
+                b"M4V ", b"mmp4", b"dash")  # fmt: skip
 
 
 class BadFile(ValueError):
@@ -46,7 +49,8 @@ def sniff(data: bytes) -> FileType | None:
     if data.startswith((b"GIF87a", b"GIF89a")):
         return GIF
     if data[4:8] == b"ftyp":
-        return M4A if data[8:12] in AUDIO_BRANDS else MP4
+        brand = data[8:12]
+        return M4A if brand in AUDIO_BRANDS else MP4 if brand in VIDEO_BRANDS else None
     if data.startswith(b"ID3"):
         return MP3
     # An MP3 without a tag starts with an MPEG audio frame: 11 sync bits, then layer III.

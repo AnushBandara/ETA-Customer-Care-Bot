@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy import func, select
 
-from app.budget.blockers import open_blocker
+from app.budget.blockers import open_blocker, paused
 from app.db.models.conversations import Conversation
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
@@ -61,8 +61,9 @@ ATTACHMENT_ERROR = 100  # Meta's invalid-parameter code, as for an unknown attac
 
 
 def handle_send(job: Job) -> None:
-    lookup_name_if_needed(job.ref_id)
-    upload_failure = upload_files_if_needed(job.ref_id)
+    reply = _reply(job.ref_id)
+    lookup_name_if_needed(reply)
+    upload_failure = upload_files_if_needed(reply)
     with transaction() as session:
         if not conversation_lock(session, job.conversation_id):
             retry_later(session, job, LOCK_WAIT, counts=False)
@@ -79,10 +80,9 @@ def handle_send(job: Job) -> None:
             if upload_failure.kind == errors.RETRYABLE and job.attempts < TEMPORARY_ATTEMPTS:
                 retry_later(session, job, backoff(job.attempts), upload_failure.reason)
                 return
+            # Out of tries: authorize still runs every gate first, so a newer turn or a
+            # pause wins; a reply that would go out hands off there (a file has no copy).
             outbound.error_code = upload_failure.reason
-            hand_off(session, outbound, "SEND_FAILED")
-            complete(session, job)
-            return
         ready = authorize(session, outbound) if outbound.status == "queued" else None
         if ready is None:
             complete(session, job)  # ended by a gate, or already handled: never resend
@@ -209,8 +209,10 @@ def apply_first_bubble(session, job: Job, ready: Dispatch, outcome: errors.Outco
         outbound.status, outbound.parts = "queued", None
         return Next("retry", backoff(job.attempts), "attachment_refused")
     next_step = apply_result(session, job, ready.outbound_id, outcome, mid)
-    if outcome.kind == errors.OK and outbound.status == "sent":
-        outbound.part_mids, outbound.parts_sent = [mid], 1
+    if outbound.status == "sent":
+        # Sent, by this answer or by its echo arriving first (then even a timeout here is
+        # known to have gone out): the next bubble may follow.
+        outbound.part_mids, outbound.parts_sent = [mid or outbound.meta_mid], 1
         return CONTINUE
     return next_step
 
@@ -220,6 +222,9 @@ def apply_later_bubble(session, ready: Dispatch, part: int, outcome: errors.Outc
     if outcome.kind == errors.OK:
         outbound.part_mids, outbound.parts_sent = [*outbound.part_mids, mid], part + 1
         return CONTINUE
+    bubble = ready.parts[part]
+    if outcome.code == ATTACHMENT_ERROR and bubble["type"] == "file":
+        forget(session, ready.page_id, bubble["media_id"])  # the next reply uploads it again
     # The reply is already sent in part. ponytail: no retry of a later bubble, even a
     # definite throttle; staff finish the answer. Retry the bubble if this shows up often.
     outbound.error_code = outcome.reason
@@ -237,27 +242,18 @@ def _cut_short(outbound: OutboundMessage) -> bool:
     )
 
 
-def upload_files_if_needed(outbound_id: int) -> errors.Outcome | None:
+def upload_files_if_needed(row) -> errors.Outcome | None:
     """Make sure the reply's files have a saved copy at Meta, outside any transaction
-    (§27.3). Returns the failure, or None."""
-    with transaction() as session:
-        row = session.execute(
-            select(
-                Conversation.page_id,
-                OutboundMessage.status,
-                OutboundMessage.language,
-                MessageVersion.variants,
-            )  # fmt: skip
-            .join(Conversation, Conversation.id == OutboundMessage.conversation_id)
-            .join(Message, Message.id == OutboundMessage.message_id)
-            .join(MessageVersion, MessageVersion.id == Message.current_version_id)
-            .where(OutboundMessage.id == outbound_id)
-        ).one_or_none()
-    if row is None or row.status != "queued":
+    (§27.3). Skipped when the reply cannot go out anyway (staff own the chat, or the Page
+    is paused), so nothing is uploaded for it. Returns the failure, or None."""
+    if row is None or row.status != "queued" or row.ownership != "bot":
         return None
     files = files_of((row.variants or {}).get(row.language))
     if not files:
         return None
+    with transaction() as session:
+        if paused(session, row.page_id) is not None:
+            return None
     try:
         ensure(row.page_id, files)
     except UploadFailed as failed:
@@ -291,24 +287,29 @@ def _detail(outcome: errors.Outcome) -> str:
     return f"{outcome.reason} code={outcome.code} subcode={outcome.subcode}"
 
 
-def lookup_name_if_needed(outbound_id: int) -> None:
-    """If the reply uses {first_name} and the name was never looked up, try once now."""
+def _reply(outbound_id: int):
+    """What the steps before authorization need, read once (no lock held)."""
     with transaction() as session:
-        row = session.execute(
+        return session.execute(
             select(
                 Conversation.id,
                 Conversation.page_id,
                 Conversation.psid,
                 Conversation.first_name_at,
+                Conversation.ownership,
                 OutboundMessage.status,
                 OutboundMessage.language,
                 MessageVersion.variants,
-            )
+            )  # fmt: skip
             .join(Conversation, Conversation.id == OutboundMessage.conversation_id)
             .join(Message, Message.id == OutboundMessage.message_id)
             .join(MessageVersion, MessageVersion.id == Message.current_version_id)
             .where(OutboundMessage.id == outbound_id)
         ).one_or_none()
+
+
+def lookup_name_if_needed(row) -> None:
+    """If the reply uses {first_name} and the name was never looked up, try once now."""
     if row is None or row.status != "queued" or row.first_name_at is not None:
         return
     text = ((row.variants or {}).get(row.language) or {}).get("text") or ""
