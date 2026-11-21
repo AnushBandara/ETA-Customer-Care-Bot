@@ -6,6 +6,7 @@ Authorization header, never in a URL, so it cannot reach a log line. Each Page h
 token, stored encrypted; `graph(page_id)` builds that Page's client.
 """
 
+import json
 import threading
 from typing import Any
 
@@ -23,6 +24,7 @@ SUBSCRIBED_FIELDS = "messages,messaging_postbacks,messaging_referrals,message_ec
 SEND_TIMEOUT = 10.0
 PROFILE_TIMEOUT = 2.0  # a slow lookup must not delay a reply beyond this (MSG-07)
 DEFAULT_TIMEOUT = 10.0
+UPLOAD_TIMEOUT = 60.0  # a 25 MB video takes a while (§27.3)
 
 
 class Graph:
@@ -42,6 +44,32 @@ class Graph:
             message["quick_replies"] = quick_replies
         body = {"recipient": {"id": psid}, "messaging_type": "RESPONSE", "message": message}
         return self.client.post("/me/messages", json=body, timeout=SEND_TIMEOUT)
+
+    def send_attachment(
+        self, psid: str, kind: str, attachment_id: str, quick_replies: list[dict] | None,
+        metadata: str,
+    ) -> httpx.Response:  # fmt: skip
+        """One file bubble, by Meta's saved copy (§27.4)."""
+        message: dict[str, Any] = {
+            "attachment": {"type": kind, "payload": {"attachment_id": attachment_id}},
+            "metadata": metadata,
+        }
+        if quick_replies:
+            message["quick_replies"] = quick_replies
+        body = {"recipient": {"id": psid}, "messaging_type": "RESPONSE", "message": message}
+        return self.client.post("/me/messages", json=body, timeout=SEND_TIMEOUT)
+
+    def upload_attachment(
+        self, kind: str, filename: str, content_type: str, data: bytes
+    ) -> httpx.Response:
+        """Save a file with Meta for reuse; the answer holds its attachment_id (§27.3)."""
+        message = {"attachment": {"type": kind, "payload": {"is_reusable": True}}}
+        return self.client.post(
+            f"/{self.page_id}/message_attachments",
+            data={"message": json.dumps(message)},
+            files={"filedata": (filename, data, content_type)},
+            timeout=UPLOAD_TIMEOUT,
+        )
 
     def get_first_name(self, psid: str) -> httpx.Response:
         return self.client.get(f"/{psid}", params={"fields": "first_name"}, timeout=PROFILE_TIMEOUT)

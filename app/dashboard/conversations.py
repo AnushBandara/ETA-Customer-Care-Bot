@@ -24,6 +24,7 @@ from app.handoff.labels import set_label
 from app.jobs.claims import create_job
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import publish_after_commit
+from app.messages import media
 from app.ops.purge import forget
 
 LIST_LIMIT = 50
@@ -132,7 +133,9 @@ def conversation_page(request: Request, conversation_id: int, staff: Rep):
         ).all()
         window = conv.last_inbound_at + MESSAGING_WINDOW - current if conv.last_inbound_at else None
         items = timeline(session, conv)
+        replies = [item["o"] for item in items if item.get("type") == "reply"]
         context = {
+            "files": media.known(session, media.sent_files(replies)),
             "conv": conv, "handoff": handoff, "labels": labels, "window": window,
             "items": items, "kinds": milestone_kinds(session),
             "page_name": page_names(session).get(conv.page_id),

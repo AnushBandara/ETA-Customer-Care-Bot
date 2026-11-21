@@ -34,8 +34,9 @@ def unsendable(session: Session, message_id: int, language: str | None) -> str |
     ).one_or_none()
     if row is None or row.status != "enabled":
         return "MESSAGE_DISABLED"
-    if not (row.variants.get(language) or {}).get("text"):
-        return "NO_VARIANT"  # design §9.5
+    variant = row.variants.get(language) or {}
+    if not variant.get("text") and not variant.get("files"):
+        return "NO_VARIANT"  # design §9.5; a files-only variant can be sent (§27)
     return None
 
 

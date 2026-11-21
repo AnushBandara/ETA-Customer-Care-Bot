@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% from "_ui.html" import page_head with context %}
 {% block title %}Preview {{ message.key }} · ETA Support{% endblock %}
+{% macro bubbles(r) %}
+  {% set text_bubble %}{% if r.text %}<div class="msg msg-bot"><span class="text">{{ r.text }}</span></div>{% endif %}{% endset %}
+  {% if not r.files_first %}{{ text_bubble }}{% endif %}
+  {% for media_id in r.files %}{% set f = files.get(media_id) %}<div class="msg msg-bot">{% include "_media.html" %}</div>{% endfor %}
+  {% if r.files_first %}{{ text_bubble }}{% endif %}
+{% endmacro %}
 {% block content %}
 {% call page_head("Preview " ~ message.key ~ " v" ~ shown.version, "How each language looks to a customer, with and without the name.") %}
   <a class="btn secondary small" href="/messages/{{ message.id }}">Back to the message</a>
@@ -11,14 +17,14 @@
   <div class="cols">
     <div class="preview-pane">
       <span class="hint">With the name {{ sample }}</span>
-      <div class="msg msg-bot"><span class="text">{{ named.text }}</span></div>
+      {{ bubbles(named) }}
       {% if named.quick_replies %}
       <div class="quick">{% for qr in named.quick_replies %}<span class="tag">{{ qr.title }}</span>{% endfor %}</div>
       {% endif %}
     </div>
     <div class="preview-pane">
       <span class="hint">With no name</span>
-      <div class="msg msg-bot"><span class="text">{{ unnamed.text }}</span></div>
+      {{ bubbles(unnamed) }}
     </div>
   </div>
 </section>

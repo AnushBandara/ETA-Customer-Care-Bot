@@ -1944,7 +1944,7 @@ Files are never deleted while any version uses them. Old versions keep their fil
 
 ### 27.2 Upload and checks
 
-- The message editor's save is a `multipart/form-data` POST. New files are stored in the same transaction as the version, reusing a row with the same `sha256`. Each language has its own list, and **Same files for all languages** copies one list to every language the message has.
+- The message editor's save is a `multipart/form-data` POST. Each new file is stored in its own transaction first, reusing a row with the same `sha256`, so a refused version comes back with its files still attached; then the version is saved. Each language has its own list, and **Same files for all languages** copies the first language's list (in the Page's order) to every language.
 - The type comes from the file's first bytes, not its name: JPEG `FF D8 FF`, PNG `89 50 4E 47`, GIF `GIF8`, MP4 and M4A `ftyp` at byte 4 (M4A brands `M4A `, `M4B `), MP3 `ID3` or an MPEG frame sync. Anything else, including SVG and HTML, is refused. Each file is at most 25 MB.
 - The dashboard accepts request bodies up to 80 MB (Caddy `request_body max_size` and the app's own check). The webhook keeps its small limit.
 - `GET /media/{id}` serves a file to signed-in staff only, with its stored type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400`. Only Caddy on the LAN reaches it; the tunnel never does (§3.3).
@@ -1957,7 +1957,7 @@ Files are never deleted while any version uses them. Old versions keep their fil
 1. A `page_media` row uploaded less than 80 days ago is used as it is. Meta keeps a saved copy for 90 days.
 2. Otherwise it calls `POST /{page-id}/message_attachments` with the Page token, `message={"attachment":{"type":<kind>,"payload":{"is_reusable":true}}}`, and the file as `filedata` with its content type (timeout 60 s), then upserts the row.
 
-When a message with files is enabled, or saved while enabled, a `media_upload` job on `worker-bg` uploads its files to the Page, so the first reply does not wait. The send handler calls `ensure_attachment` for any file still missing, before authorization, outside the lock and transaction (like the name lookup, §11.3). A failed upload retries with the send's backoff until the reply deadline, then hands off with `SEND_FAILED`.
+When a message with files is enabled, or saved while enabled, a `media_upload` job (queue `profile`, on `worker-bg`) uploads its files to the Page, so the first reply does not wait. The send handler calls `ensure_attachment` for any file still missing, before authorization, outside the lock and transaction (like the name lookup, §11.3). A failed upload retries with the send's backoff, at most 3 attempts, then hands off with `SEND_FAILED`; nothing is sent without every file. If a warm-up and a reply upload the same file at once, both copies work and the last one is kept.
 
 ### 27.4 Sending the bubbles
 
@@ -1973,7 +1973,7 @@ POST /me/messages (messaging_type RESPONSE); the result is recorded under the lo
 | Result | Action |
 | --- | --- |
 | Part accepted | Append the `message_id` to `part_mids`; `parts_sent + 1`. The **first** accepted part does everything §12.4 does for `sent` (status, review item, labels, milestones, `last_bot_message_id`). |
-| Definite retryable rejection (rate limit, 1200) | Retry the same part, as in §12.4, until the deadline. |
+| Definite retryable rejection (rate limit, 1200) of the first part | Retry, as in §12.4. A later part is not retried (ponytail): staff finish the answer, as in the next row. |
 | A definite rejection naming the attachment, before anything was sent | Delete that `page_media` row and go back to `queued` once; the next try uploads again. |
 | Any other definite rejection | Stop. If nothing was sent yet: as in §12.4 (`failed`). If some parts were sent: hand off with `SEND_FAILED` (`error_detail = 'partial <n>/<total>'`). |
 | Unknown result (timeout, 5xx, crash) | Stop: later parts are never sent. Mark the part `uncertain` (§12.5, matching echoes by `ob:<id>:<part>`). Hand off with `SEND_UNCERTAIN`. |
@@ -1982,8 +1982,8 @@ Gates are not checked again between bubbles, because a reply's bubbles go out wi
 
 ### 27.5 Dashboard
 
-- **Editor:** per language, a file list with a small preview (picture, video player, audio player), **Add file** (accepting only the allowed types), **Remove**, and **Move up** / **Move down**; **Same files for all languages**; and **Text before files** / **Text after files**. Preview shows the bubbles in order.
-- **Message list:** a file count per message.
+- **Editor:** per language, a file list with a small preview (picture, video player, audio player), an **Order** number and **Remove** for each file, and **Add files** (accepting only the allowed types); **Same files for all languages**; and **Text before files** / **Files before text**. Preview shows the bubbles in order.
+- **Message list:** a file count per message. The message page shows each language's files and the order.
 - **Review queue and conversation:** an automated reply shows its files in order, from `GET /media/{id}`.
 - Route added to §16.2: `GET /media/{id}` (all staff).
 

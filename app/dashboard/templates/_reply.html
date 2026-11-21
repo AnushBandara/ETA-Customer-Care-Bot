@@ -1,0 +1,5 @@
+{# A bot reply's text and files in the order sent (design §27.5). Needs `o` and `files`. #}
+{% if o.parts %}{% for p in o.parts %}
+{% if p.type == "text" %}<span class="text">{{ p.text }}</span>
+{% else %}<span class="media-list">{% set media_id = p.media_id %}{% set f = files.get(media_id) %}{% include "_media.html" %}</span>{% endif %}
+{% endfor %}{% elif o.rendered_text %}<span class="text">{{ o.rendered_text }}</span>{% endif %}

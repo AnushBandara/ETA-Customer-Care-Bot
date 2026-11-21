@@ -70,7 +70,7 @@
           {%- if d.language %} · language {{ d.language }} ({{ d.language_reason }}){% endif %}
           {%- if d.suitability %} · suitability {{ d.suitability }}{% endif %} · {{ stamp }}</div>
       {% elif item.type == "reply" %}{% set o = item.o %}
-        <div class="msg msg-bot"><span class="msg-meta">Bot reply {{ item.key }}{% if item.version %} v{{ item.version }}{% endif %} · {{ o.status }}{% if o.language %} · {{ o.language }}{% endif %}{% if o.used_name %} · with name{% endif %}</span>{% if o.rendered_text %}<span class="text">{{ o.rendered_text }}</span>{% endif %}<time class="msg-time">{{ stamp }}</time></div>
+        <div class="msg msg-bot"><span class="msg-meta">Bot reply {{ item.key }}{% if item.version %} v{{ item.version }}{% endif %} · {{ o.status }}{% if o.language %} · {{ o.language }}{% endif %}{% if o.used_name %} · with name{% endif %}</span>{% include "_reply.html" %}<time class="msg-time">{{ stamp }}</time></div>
       {% elif item.type == "handoff" %}
         <div class="note note-flag"><strong>Handed to staff:</strong> {{ item.h.reasons|join(", ") }} · {{ stamp }}</div>
       {% elif item.type == "resolved" %}

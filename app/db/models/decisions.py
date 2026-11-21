@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, text
+from sqlalchemy import ARRAY, CheckConstraint, ForeignKey, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, IdPk
@@ -58,6 +58,11 @@ class OutboundMessage(Base):
     accepted_at: Mapped[datetime | None]
     error_code: Mapped[str | None]
     error_detail: Mapped[str | None]
+    # The bubbles fixed at authorization (§27.4): [{"type": "text", "text": ...},
+    # {"type": "file", "media_id": 12, "kind": "image"}]; null for a text-only reply.
+    parts: Mapped[Any | None]
+    parts_sent: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    part_mids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
 
 
 class ReviewItem(Base):

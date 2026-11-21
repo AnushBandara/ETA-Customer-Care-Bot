@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.messages.media import MAX_FILES
 from app.messages.names import MAX_NAME
 from app.messages.render import PLACEHOLDER
 from app.routing.normalize import normalize
@@ -62,6 +63,8 @@ def validate_version(data: Any, key: str, catalog: Catalog) -> list[str]:
     _description(data.get("description", ""), data.get("model_available", False), errors)
     if not isinstance(data.get("link_message", False), bool):
         errors.append("link_message: true or false")
+    if not isinstance(data.get("files_first", False), bool):
+        errors.append("files_first: true or false")
     return errors
 
 
@@ -98,10 +101,10 @@ def _allowed(host: str, domains: frozenset[str]) -> bool:
 
 
 def _variants(variants: Any, allowed: tuple[str, ...], errors: list[str]) -> list[str]:
-    """Check the variants and return the languages that have text."""
+    """Check the variants and return the languages that have text or files (§27)."""
     names = ", ".join(allowed)
     if not isinstance(variants, Mapping):
-        errors.append(f"variants: add text for at least one of {names}")
+        errors.append(f"variants: add text or a file for at least one of {names}")
         return []
     languages = []
     for lang, variant in variants.items():
@@ -109,12 +112,24 @@ def _variants(variants: Any, allowed: tuple[str, ...], errors: list[str]) -> lis
         if lang not in allowed:
             errors.append(f"{where}: not a language of this Page (use {names})")
             continue
-        if not isinstance(variant, Mapping) or not isinstance(variant.get("text"), str):
-            errors.append(f"{where}: needs a text")
+        if not isinstance(variant, Mapping):
+            errors.append(f"{where}: needs a text or a file")
             continue
-        text = variant["text"]
+        has_files = _files(variant.get("files"), where, errors)
+        text = variant.get("text")
+        if text is None and has_files:
+            languages.append(lang)  # files only (MSG-CAT-04)
+            if variant.get("text_no_name") is not None:
+                errors.append(f"{where}.text_no_name: only with a text")
+            continue
+        if not isinstance(text, str):
+            errors.append(f"{where}: needs a text or a file")
+            continue
         if not text.strip():
-            errors.append(f"{where}.text: empty")
+            if has_files:
+                languages.append(lang)
+            else:
+                errors.append(f"{where}.text: empty")
             continue
         languages.append(lang)
         _text(text, f"{where}.text", errors, allow_name=True)
@@ -132,8 +147,24 @@ def _variants(variants: Any, allowed: tuple[str, ...], errors: list[str]) -> lis
         else:
             _text(no_name, f"{where}.text_no_name", errors, allow_name=False)
     if not languages and not errors:
-        errors.append(f"variants: add text for at least one of {names}")
+        errors.append(f"variants: add text or a file for at least one of {names}")
     return languages
+
+
+def _files(files: Any, where: str, errors: list[str]) -> bool:
+    """Check a variant's file list (stored media ids). True if it has any files."""
+    if files is None:
+        return False
+    if not isinstance(files, list) or not all(
+        isinstance(f, int) and not isinstance(f, bool) for f in files
+    ):
+        errors.append(f"{where}.files: must be a list of stored files")
+        return False
+    if len(files) > MAX_FILES:
+        errors.append(f"{where}.files: at most {MAX_FILES}")
+    if len(set(files)) != len(files):
+        errors.append(f"{where}.files: the same file twice")
+    return bool(files)
 
 
 def _text(text: str, where: str, errors: list[str], allow_name: bool) -> None:

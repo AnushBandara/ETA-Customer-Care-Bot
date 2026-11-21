@@ -25,8 +25,11 @@ from app.db.models.pages import Page
 from app.db.models.system import AuditLog
 from app.handoff.handoff import open_handoff
 from app.jobs.locks import conversation_lock
+from app.messages import media
+from app.messages.media import all_files, files_of
 from app.messages.validate import KEY_RE, Catalog, Trigger, links, validate_version
 from app.routing.normalize import normalize
+from app.sending import media_upload
 
 CATALOG_LOCK = {
     "a": 7302,
@@ -108,6 +111,7 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
         raise InvalidMessage(["archived messages cannot change"])
     catalog = load_catalog(session, message.page_id)
     errors = validate_version(data, message.key, catalog)
+    errors += _missing_files(session, data)
     if "name" in data:
         errors += _name_errors(data["name"])
     if errors:
@@ -127,6 +131,7 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     if "name" in data:
         message.name = data["name"].strip()
     _rebuild(session, message)
+    media_upload.warm(session, message)
     _audit(session, user_id, "message_save", message, {"version": number})
     return version
 
@@ -160,6 +165,7 @@ def enable(session: Session, message_id: int, user_id: int) -> None:
         raise InvalidMessage(errors)
     message.status = "enabled"
     _rebuild(session, message)
+    media_upload.warm(session, message)
     _audit(session, user_id, "message_enable", message, {"version": version.version})
 
 
@@ -227,14 +233,21 @@ def clean(data: Mapping, languages: tuple[str, ...]) -> dict[str, Any]:
     """The stored form of a valid version: known fields only, in a fixed shape."""
     variants = {}
     for lang in languages:
-        variant = data["variants"].get(lang)
-        if variant and variant.get("text", "").strip():
-            variants[lang] = {"text": variant["text"]}
+        variant = data["variants"].get(lang) or {}
+        text, files = (variant.get("text") or "").strip(), files_of(variant)
+        if not text and not files:
+            continue
+        variants[lang] = {}
+        if text:
+            variants[lang]["text"] = variant["text"]
             if variant.get("text_no_name"):
                 variants[lang]["text_no_name"] = variant["text_no_name"]
+        if files:
+            variants[lang]["files"] = files
     return {
         "description": data.get("description", "").strip(),
         "link_message": data.get("link_message", False),
+        "files_first": data.get("files_first", False),
         "variants": variants,
         "buttons": [
             {
@@ -263,10 +276,24 @@ def as_data(message: Message, version: MessageVersion) -> dict[str, Any]:
         "model_available": message.model_available,
         "description": version.description,
         "link_message": version.link_message,
+        "files_first": version.files_first,
         "variants": version.variants,
         "buttons": version.buttons,
         "triggers": version.triggers,
     }
+
+
+def _missing_files(session: Session, data: Mapping) -> list[str]:
+    """Files the variants name that are not stored (a stale form or a hand-made file)."""
+    variants = data.get("variants")
+    if not isinstance(variants, Mapping):
+        return []
+    try:
+        ids = all_files(variants)
+        stored = media.known(session, (i for i in ids if isinstance(i, int)))
+    except TypeError:
+        return []  # validate_version already reports a bad file list
+    return [f"files: file {i} is not stored" for i in ids if isinstance(i, int) and i not in stored]
 
 
 def _rebuild(session: Session, message: Message) -> None:

@@ -280,3 +280,43 @@ def decisions_on(page: str, psid: str):
     from tests.support import flow
 
     return flow.decisions(psid, page)
+
+
+# --- T20 files in replies -----------------------------------------------------------------------
+
+
+def test_t20_a_reply_sends_its_files_in_order_and_uploads_each_once():
+    from app.messages import media
+    from tests.support import flow
+
+    user = flow.flow_user()
+    with transaction() as session:
+        jpg = media.store(session, "steps.jpg", b"\xff\xd8\xff\xe0" + b"j" * 64, user).id
+        mp3 = media.store(session, "voice.mp3", b"ID3\x04" + b"a" * 64, user).id
+    flow.make_catalog({"T_PIC": {
+        "variants": {"en": {"text": "Watch this", "files": [jpg, mp3]}},
+        "triggers": [{"phrase": "show me how"}],
+        "buttons": [{"button_id": "T_PIC_MORE", "labels": {"en": "More"},
+                     "target_key": "T_PLAIN"}],
+    }})  # fmt: skip
+    # Enabling the message uploads its files on worker-bg before any reply needs them.
+    wait(lambda: len(META.state()["uploads"]) == 2, what="the warm-up uploads")
+    say("acc-t20", "show me how")
+    say("acc-t20b", "show me how")
+    settle()
+    for psid in ("acc-t20", "acc-t20b"):
+        sent = [c["body"]["message"] for c in sends(psid)]
+        assert [m.get("text") or m["attachment"]["type"] for m in sent] == [
+            "Watch this", "image", "audio",
+        ]  # fmt: skip
+        assert ["quick_replies" in m for m in sent] == [False, False, True]
+        assert outbound(psid).status == "sent" and outbound(psid).parts_sent == 3
+    assert len(META.state()["uploads"]) == 2  # each file once, then reused
+    # A page renamed as a picture can never be stored.
+    with transaction() as session:
+        try:
+            media.store(session, "evil.jpg", b"<html><script>", user)
+        except media.BadFile:
+            pass
+        else:
+            raise AssertionError("a non-media file was stored")

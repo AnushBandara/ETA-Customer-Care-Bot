@@ -1,0 +1,6 @@
+{# One stored file, shown to staff from /media/{id} (design §27.5). Needs `media_id` and `f`. #}
+{% if f is none %}<span class="muted">File {{ media_id }} (missing)</span>
+{% elif f.kind == "image" %}<img class="media-thumb" src="/media/{{ media_id }}" alt="{{ f.original_name }}" loading="lazy">
+{% elif f.kind == "video" %}<video class="media-thumb" src="/media/{{ media_id }}" controls preload="metadata" aria-label="{{ f.original_name }}"></video>
+{% else %}<audio src="/media/{{ media_id }}" controls preload="none" aria-label="{{ f.original_name }}"></audio>
+{% endif %}{% if f is not none %}<span class="file-name">{{ f.original_name }}</span>{% endif %}

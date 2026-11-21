@@ -83,6 +83,18 @@ def bot_echo(
     return _item(psid, page_id, ts, echo=True, message=message)
 
 
+def bot_file_echo(
+    psid: str, kind: str, metadata=None, *, app_id=TEST_APP_ID, mid=None, page_id=TEST_PAGE_ID
+) -> dict:
+    """The echo of a file bubble the bot sent (§27.4): attachments, no text."""
+    attachment = {"type": kind, "payload": {"url": "https://lookaside.example/x"}}
+    message = {"is_echo": True, "app_id": int(app_id), "mid": mid or new_mid(),
+               "attachments": [attachment]}  # fmt: skip
+    if metadata is not None:
+        message["metadata"] = metadata
+    return _item(psid, page_id, None, echo=True, message=message)
+
+
 def staff_echo(
     psid: str, body: str, *, app_id=INBOX_APP_ID, mid=None, ts=None, page_id=TEST_PAGE_ID
 ) -> dict:

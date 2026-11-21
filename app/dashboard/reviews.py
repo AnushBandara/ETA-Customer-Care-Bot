@@ -13,6 +13,7 @@ from app.db.models.conversations import Event
 from app.db.models.decisions import Decision, OutboundMessage, ReviewItem
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
+from app.messages import media
 from app.pages import language_codes
 from app.review.review import VERDICTS, ReviewError, handoff_from_review, record_verdict
 
@@ -109,11 +110,13 @@ def reviews_page(request: Request, staff: Rep, status: str = "open", message: st
         open_count, oldest = backlog(session)
         keys = session.scalars(select(Message.key).distinct().order_by(Message.key)).all()
         languages = language_codes(session)
+        files = media.known(session, media.sent_files(row["out"] for row in items))
     filters = {"status": status, "message": message, "language": language, "path": path,
                "verdict": verdict}  # fmt: skip
     return page(request, "reviews.html", staff, items=items, open_count=open_count,
                 oldest=oldest, keys=keys, languages=languages, paths=PATHS,
-                verdicts=VERDICTS, filters=filters, query=request.url.query)  # fmt: skip
+                verdicts=VERDICTS, filters=filters, query=request.url.query,
+                files=files)  # fmt: skip
 
 
 @router.post("/reviews/{review_id}/verdict")

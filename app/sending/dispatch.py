@@ -21,16 +21,19 @@ from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
+from app.handoff.handoff import open_handoff
 from app.jobs.claims import ClaimLost, complete, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, backoff
+from app.messages.media import files_of
 from app.messages.render import PLACEHOLDER
 from app.meta import errors
 from app.meta import graph as meta_graph
 from app.meta.tokens import TokenKeyError
 from app.sending.authorize import Dispatch, authorize
+from app.sending.media_upload import UploadFailed, ensure, forget
 from app.sending.profile import fetch_first_name
-from app.sending.reconcile import hand_off, mark_sent
+from app.sending.reconcile import hand_off, mark_sent, metadata
 
 log = logging.getLogger(__name__)
 
@@ -53,20 +56,41 @@ class Next:
 
 
 DONE = Next("done")
+CONTINUE = Next("continue")  # the bubble went: send the next one
+ATTACHMENT_ERROR = 100  # Meta's invalid-parameter code, as for an unknown attachment id
 
 
 def handle_send(job: Job) -> None:
     lookup_name_if_needed(job.ref_id)
+    upload_failure = upload_files_if_needed(job.ref_id)
     with transaction() as session:
         if not conversation_lock(session, job.conversation_id):
             retry_later(session, job, LOCK_WAIT, counts=False)
             return
         outbound = session.get(OutboundMessage, job.ref_id, populate_existing=True)
+        if _cut_short(outbound):
+            # A rerun after a crash between bubbles: the next one may have gone. Never resend.
+            outbound.error_detail = f"partial {outbound.parts_sent}/{len(outbound.parts)}"
+            open_handoff(session, session.get(Conversation, outbound.conversation_id),
+                         "SEND_UNCERTAIN")  # fmt: skip
+            complete(session, job)
+            return
+        if upload_failure is not None and outbound.status == "queued":
+            if upload_failure.kind == errors.RETRYABLE and job.attempts < TEMPORARY_ATTEMPTS:
+                retry_later(session, job, backoff(job.attempts), upload_failure.reason)
+                return
+            outbound.error_code = upload_failure.reason
+            hand_off(session, outbound, "SEND_FAILED")
+            complete(session, job)
+            return
         ready = authorize(session, outbound) if outbound.status == "queued" else None
         if ready is None:
             complete(session, job)  # ended by a gate, or already handled: never resend
             return
     # `dispatching` is committed: from here the send counts as possibly made (REL-01).
+    if ready.parts is not None:
+        send_bubbles(job, ready)
+        return
     outcome, mid = send(ready)
     log.info("send outbound %s: %s", ready.outbound_id, outcome.reason)
     with transaction() as session:
@@ -78,7 +102,8 @@ def handle_send(job: Job) -> None:
 HANDLERS["send"] = handle_send
 
 
-def send(ready: Dispatch) -> tuple[errors.Outcome, str | None]:
+def send(ready: Dispatch, part: int | None = None) -> tuple[errors.Outcome, str | None]:
+    """Send the reply, or one bubble of a reply with files."""
     try:
         client = meta_graph.graph(ready.page_id)
     except TokenKeyError:  # the token cannot be read: an admin must fix the key (§26.2)
@@ -86,7 +111,20 @@ def send(ready: Dispatch) -> tuple[errors.Outcome, str | None]:
     except Exception as exc:  # the token could not be loaded; nothing was sent, so retry
         return errors.Outcome(errors.RETRYABLE, f"graph_setup:{type(exc).__name__}"), None
     try:
-        response = client.send_message(ready.psid, ready.text, ready.quick_replies, ready.metadata)
+        if part is None:
+            response = client.send_message(
+                ready.psid, ready.text, ready.quick_replies, ready.metadata
+            )
+        else:
+            bubble, last = ready.parts[part], part == len(ready.parts) - 1
+            replies = ready.quick_replies if last else None  # buttons on the last bubble
+            tag = metadata(ready.outbound_id, part)
+            if bubble["type"] == "text":
+                response = client.send_message(ready.psid, bubble["text"], replies, tag)
+            else:
+                response = client.send_attachment(
+                    ready.psid, bubble["kind"], bubble["attachment_id"], replies, tag
+                )
     except httpx.HTTPError as exc:
         return errors.classify(exc), None
     outcome = errors.classify(response)
@@ -136,6 +174,95 @@ def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, m
     reason = "STALE_MESSAGE" if outcome.reason == "outside_window" else "SEND_FAILED"
     hand_off(session, outbound, reason)
     return DONE
+
+
+def send_bubbles(job: Job, ready: Dispatch) -> None:
+    """Send a reply's bubbles in order (§27.4). Each result is recorded under the lock
+    before the next bubble; the first bubble that fails or is unknown ends the reply."""
+    for part in range(len(ready.parts)):
+        outcome, mid = send(ready, part)
+        log.info("send outbound %s part %s: %s", ready.outbound_id, part, outcome.reason)
+        with transaction() as session:
+            conversation_lock(session, job.conversation_id, wait=True)
+            if part == 0:
+                next_step = apply_first_bubble(session, job, ready, outcome, mid)
+            else:
+                next_step = apply_later_bubble(session, ready, part, outcome, mid)
+        if next_step is not CONTINUE:
+            finish_job(job, next_step)
+            return
+    finish_job(job, DONE)
+
+
+def apply_first_bubble(session, job: Job, ready: Dispatch, outcome: errors.Outcome, mid) -> Next:
+    outbound = session.get(OutboundMessage, ready.outbound_id, populate_existing=True)
+    bubble = ready.parts[0]
+    if (
+        outcome.kind == errors.PERMANENT
+        and outcome.code == ATTACHMENT_ERROR
+        and bubble["type"] == "file"
+        and outbound.status in ("dispatching", "uncertain")
+        and job.attempts < TEMPORARY_ATTEMPTS
+    ):
+        # Nothing went out and Meta refused its saved copy: upload again, then retry once.
+        forget(session, ready.page_id, bubble["media_id"])
+        outbound.status, outbound.parts = "queued", None
+        return Next("retry", backoff(job.attempts), "attachment_refused")
+    next_step = apply_result(session, job, ready.outbound_id, outcome, mid)
+    if outcome.kind == errors.OK and outbound.status == "sent":
+        outbound.part_mids, outbound.parts_sent = [mid], 1
+        return CONTINUE
+    return next_step
+
+
+def apply_later_bubble(session, ready: Dispatch, part: int, outcome: errors.Outcome, mid) -> Next:
+    outbound = session.get(OutboundMessage, ready.outbound_id, populate_existing=True)
+    if outcome.kind == errors.OK:
+        outbound.part_mids, outbound.parts_sent = [*outbound.part_mids, mid], part + 1
+        return CONTINUE
+    # The reply is already sent in part. ponytail: no retry of a later bubble, even a
+    # definite throttle; staff finish the answer. Retry the bubble if this shows up often.
+    outbound.error_code = outcome.reason
+    outbound.error_detail = f"partial {part}/{len(ready.parts)} {_detail(outcome)}"
+    reason = "SEND_UNCERTAIN" if outcome.kind == errors.UNCERTAIN else "SEND_FAILED"
+    open_handoff(session, session.get(Conversation, outbound.conversation_id), reason)
+    return DONE
+
+
+def _cut_short(outbound: OutboundMessage) -> bool:
+    return (
+        outbound.status == "sent"
+        and bool(outbound.parts)
+        and (outbound.parts_sent < len(outbound.parts))
+    )
+
+
+def upload_files_if_needed(outbound_id: int) -> errors.Outcome | None:
+    """Make sure the reply's files have a saved copy at Meta, outside any transaction
+    (§27.3). Returns the failure, or None."""
+    with transaction() as session:
+        row = session.execute(
+            select(
+                Conversation.page_id,
+                OutboundMessage.status,
+                OutboundMessage.language,
+                MessageVersion.variants,
+            )  # fmt: skip
+            .join(Conversation, Conversation.id == OutboundMessage.conversation_id)
+            .join(Message, Message.id == OutboundMessage.message_id)
+            .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+            .where(OutboundMessage.id == outbound_id)
+        ).one_or_none()
+    if row is None or row.status != "queued":
+        return None
+    files = files_of((row.variants or {}).get(row.language))
+    if not files:
+        return None
+    try:
+        ensure(row.page_id, files)
+    except UploadFailed as failed:
+        return failed.outcome
+    return None
 
 
 def finish_job(job: Job, next_step: Next) -> None:

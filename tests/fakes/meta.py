@@ -6,7 +6,7 @@ error body, for example {"path": "/me/messages", "code": 10, "subcode": 2018278}
 
 Extra control routes:
 - POST /_config {"echo_url": ..., "profiles": {psid: first_name}, "labels": [names]}
-- GET /_state: labels, assignments, and the last Messenger profile
+- GET /_state: labels, assignments, the last Messenger profile, and file uploads
 
 With an echo_url, each accepted text send is followed by a signed `message_echoes` event
 that carries the request's `metadata`, as Meta does (design §12.3). Requests without a
@@ -60,6 +60,7 @@ class MetaFake(Fake):
         # Page tokens an admin may paste: token -> {"id", "name"} (design §26.3).
         self.tokens: dict[str, dict] = {}
         self.subscribed: set[str] = set()  # Page ids the app is subscribed to
+        self.uploads: list[dict] = []  # Attachment Upload API calls (§27.3)
 
     def add_label(self, name: str) -> str:
         label_id = f"label_{next(self.ids)}"
@@ -98,6 +99,7 @@ def create_app(
             "assigned": sorted([label, psid] for label, psid in fake.assigned),
             "messenger_profile": fake.messenger_profile,
             "subscribed": sorted(fake.subscribed),
+            "uploads": fake.uploads,
         }
 
     async def scripted(request: Request, needs_body: bool = False):
@@ -121,18 +123,37 @@ def create_app(
         # The echo comes from the Page whose token sent it (several Pages, design §26).
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
         page_id = fake.tokens.get(token, {}).get("id", fake.page_id)
-        if fake.echo_url and "text" in message:
-            echo = webhook.bot_echo(
-                psid,
-                message["text"],
-                message.get("metadata"),
-                app_id=fake.app_id,
-                mid=mid,
-                page_id=page_id,
-            )
+        if fake.echo_url and ("text" in message or "attachment" in message):
+            if "text" in message:
+                echo = webhook.bot_echo(
+                    psid, message["text"], message.get("metadata"), app_id=fake.app_id,
+                    mid=mid, page_id=page_id,
+                )  # fmt: skip
+            else:
+                echo = webhook.bot_file_echo(
+                    psid, message["attachment"].get("type"), message.get("metadata"),
+                    app_id=fake.app_id, mid=mid, page_id=page_id,
+                )  # fmt: skip
             event = webhook.event(echo, page_id=page_id)
             background.add_task(post_signed, fake.echo_url, event, fake.app_secret)
         return {"recipient_id": psid, "message_id": mid}
+
+    @app.post("/{v}/{node}/message_attachments")
+    async def upload(node: str, request: Request):
+        """Attachment Upload API (§27.3): multipart with `message` and `filedata`."""
+        call, error = await scripted(request)
+        if error:
+            return error
+        form = await request.form()
+        upload = form.get("filedata")
+        attachment_id = f"att_{next(fake.ids)}"
+        fake.uploads.append({
+            "page": node, "message": form.get("message"), "attachment_id": attachment_id,
+            "filename": getattr(upload, "filename", None),
+            "content_type": getattr(upload, "content_type", None),
+            "size": len(await upload.read()) if upload is not None else 0,
+        })  # fmt: skip
+        return {"attachment_id": attachment_id}
 
     @app.post("/{v}/me/messenger_profile")
     async def messenger_profile(request: Request):

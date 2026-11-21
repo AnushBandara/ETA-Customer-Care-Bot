@@ -39,6 +39,8 @@ from sqlalchemy.orm import Session
 
 from app.db.models.messages import Message, MessageVersion
 from app.db.models.pages import BUILTIN_LANGUAGES
+from app.messages import media
+from app.messages.media import all_files, files_of
 from app.messages.versions import InvalidMessage, as_data, load_catalog, lock_catalog
 from app.tools.messages import import_messages
 
@@ -64,7 +66,7 @@ def columns(languages: tuple[str, ...]) -> tuple[str, ...]:
     ]
     return (
         "key", "name", "status", "model_may_choose", "link_message", "description",
-        *texts, "buttons", "triggers",
+        *texts, "buttons", "triggers", "files",
     )  # fmt: skip
 
 
@@ -109,10 +111,21 @@ def export_csv(session: Session, page_id: str) -> str:
                 "triggers": "\n".join(_trigger_line(t) for t in data["triggers"]),
             }  # fmt: skip
             for lang, variant in data["variants"].items():
-                row[f"{prefix(lang)}_text"] = variant["text"]
+                row[f"{prefix(lang)}_text"] = variant.get("text", "")
                 row[f"{prefix(lang)}_text_no_name"] = variant.get("text_no_name", "")
+            row["files"] = _files_cell(session, data["variants"])
         writer.writerow(_safe(row.get(column, "")) for column in names)
     return out.getvalue()
+
+
+def _files_cell(session: Session, variants: dict[str, Any]) -> str:
+    """Export only (§11.4): which files each language has, by name. The import ignores it."""
+    names = {i: f.original_name for i, f in media.known(session, all_files(variants)).items()}
+    return "; ".join(
+        f"{lang}: " + ", ".join(names.get(i, f"#{i}") for i in files_of(v))
+        for lang, v in variants.items()
+        if files_of(v)
+    )
 
 
 def _button_line(button: dict[str, Any], languages: tuple[str, ...]) -> str:
@@ -323,7 +336,11 @@ def _item(
             continue
         if text_column in present and not cells[text_column].strip():
             if not cells.get(plain_column, "").strip():
-                variants.pop(lang, None)  # the text is cleared: the language goes
+                files = files_of(variants.get(lang))
+                if files:
+                    variants[lang] = {"files": files}  # the files stay (§27.2)
+                else:
+                    variants.pop(lang, None)  # the text is cleared: the language goes
                 continue
         variant = dict(variants.get(lang, {}))
         if text_column in present:
