@@ -85,9 +85,17 @@ def sample(rows: Iterable[dict], size: int = SAMPLE) -> list[dict]:
 
 
 def load_also_right(path: Path | None) -> dict[str, list[str]]:
+    """Message key → the keys that count as right with it. A badly shaped file is an error."""
     if path is None or not path.exists():
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(doc, dict) or not all(
+        isinstance(v, list) and all(isinstance(k, str) for k in v) for v in doc.values()
+    ):
+        raise ValueError(
+            f"{path}: each message key needs a list of keys, like BONUS: [DEPOSIT_HOW]"
+        )
+    return doc
 
 
 def prelabel(row: dict, terms: Iterable[Term], page_keys: dict | None = None,

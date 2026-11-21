@@ -1,6 +1,6 @@
 # Model evaluation (plan S21)
 
-**Version** 1.1 · **Date** 21 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user · **Status** tuned; waiting for the fluent check and the user's approval
+**Version** 1.1 · **Date** 21 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user · **Status** approved (S21 done)
 
 Aggregates only. No customer text.
 
@@ -36,7 +36,7 @@ Run once, after all tuning on the tune split. Cut-off 0.90, scoring with `eval/a
 
 By language (overall): Sinhala 96.6% right (188 answered of 384), Singlish 94.9% (66 of 287), English 2 of 2 scored. The four wrong model answers chose the minimum deposit or "registered" message where staff explained deposits or games.
 
-The EVAL-03 target of at least 90% right when the model chooses is met on silver labels. The fluent check (below) confirms it.
+The EVAL-03 target of at least 90% right when the model chooses is met on silver labels. A sample of the answers looked fine to the user (below).
 
 ## How tuning went (tune split only, 754 turns)
 
@@ -49,7 +49,7 @@ The EVAL-03 target of at least 90% right when the model chooses is met on silver
 
 1. **Evaluation did not match live.** The model never saw earlier bot replies in evaluation, only live, so it repeated the opening answer. Evaluation now stages a Page reply that matches a message as the bot's send.
 2. **GAMES_LIST** was chosen for new customers asking "how do I play?" (meaning how to start). Its description now says it is for customers who have the app.
-3. **Cut-off 0.90** (user's choice): fewer model answers, more of them right. Every model answer now saves its probability, so other cut-offs can be scored from one run.
+3. **Cut-off 0.90** (user's choice): fewer model answers, more of them right. Every model answer now saves its probability, so a higher cut-off can be scored from one run (a lower one needs a new run: below the cut-off the model's pick is not kept).
 4. Evaluation must run from `worker-bg`: the `migrate` container has no internet, so every call failed (run 8).
 
 ## First results (held-out, 746 turns, 11 November)
@@ -79,6 +79,7 @@ Estimated live cost with Jev: well under $1 a month at the export's volume.
 
 ## Next
 
-- **Fluent check:** the user marks `eval/data/fluent-check-run13.csv` (100 held-out answers: all 88 model answers and 12 rule answers; local only, never uploaded). Then the true accuracy goes here.
-- **The user approves** the model, the 0.90 cut-off, and this report.
+- **Fluent check:** the user looked at a sample of `eval/data/fluent-check-run13.csv` (100 held-out answers) and found them fine; a full check was not done. Shadow mode (S22) on the real Page gives reviewed numbers.
+- **Approved** by the user on 21 November 2026 after looking at a sample of the sheet (not all 100): the model, the 0.90 cut-off, and this report.
+- **Careful:** `also_right.yaml` is applied when labels are exported. Re-importing a fresh export overwrites reviewed labels, so after a fluent review edit the CSV instead.
 - **Shadow mode (S22) on the real Page** before any live model replies to customers. The temporary test Page runs live with Jev for a demo only.
