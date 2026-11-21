@@ -52,6 +52,18 @@ The EVAL-03 target of at least 90% right when the model chooses is met on silver
 3. **Cut-off 0.90** (user's choice): fewer model answers, more of them right. Every model answer now saves its probability, so a higher cut-off can be scored from one run (a lower one needs a new run: below the cut-off the model's pick is not kept).
 4. Evaluation must run from `worker-bg`: the `migrate` container has no internet, so every call failed (run 8).
 
+## Translate first: the translator (S26.1, 21 November)
+
+Checked with the eval key on made-up Sinhala and Singlish lines (no customer data), through the Gateway's chat API with a strict JSON schema:
+
+| Model | Median time (5 calls) | Cost per call (3 short lines) | Notes |
+| --- | --- | --- | --- |
+| `google/gemini-2.5-flash-lite` | 1.3 s (first call 7.9 s) | $0.00002 | Good translations; kept `<NAME>`; ignored an instruction inside a message |
+| `google/gemini-3.1-flash-lite` | 1.5 s | $0.00008 | Same quality |
+| `google/gemini-3.5-flash-lite` | 1.5 s | $0.00009 | Same quality, slightly looser wording |
+
+Pinned: `google/gemini-2.5-flash-lite` (cheapest, same quality), price row `gemini-2.5-flash-lite-2026-11` ($0.10 / $0.40 per million tokens). The Gateway reports the cost as `usage.cost`. A first call can be slow, so the 4 s limit with fallback to the original text stays.
+
 ## First results (held-out, 746 turns, 11 November)
 
 | | Rules alone | Rules + Jev | Rules + Gemini 2.5 Flash-Lite |

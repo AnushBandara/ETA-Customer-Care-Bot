@@ -43,6 +43,8 @@ class Page(Base):
     )
     # The languages where the model may choose a message (LANG-04). Empty: rules only.
     model_languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # Translate first (§28): a subset of model_languages.
+    translate_languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     menu_human_label: Mapped[str] = mapped_column(server_default=DEFAULT_HUMAN_LABEL)
     # [{"question": "...", "payload": "BTN:<id>" or "GET_STARTED"}]
     ice_breakers: Mapped[Any] = mapped_column(server_default=text("'[]'"))

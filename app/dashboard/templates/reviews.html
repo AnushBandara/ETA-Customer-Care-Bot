@@ -50,6 +50,7 @@
   <div class="thread">
     {% for text in row.context %}<div class="note text">{{ text }}</div>{% endfor %}
     <div class="msg msg-customer"><span class="msg-meta">Customer</span><span class="text">{{ row.event.text if row.event.text is not none else "(" ~ row.event.kind ~ ")" }}</span></div>
+    {% if row.decision.translation %}<div class="note"><strong>English translation (by the bot):</strong> <span class="text">{{ row.decision.translation }}</span></div>{% endif %}
     <div class="msg msg-bot"><span class="msg-meta">Reply</span>{% set o = out %}{% include "_reply.html" %}<time class="msg-time">Sent {{ out.accepted_at|local }}</time></div>
   </div>
   {% if item.verdict %}

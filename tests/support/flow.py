@@ -98,7 +98,8 @@ def cleaned() -> Iterator[None]:
         sql("DELETE FROM languages WHERE NOT builtin")
         sql(
             "UPDATE pages SET status = :status, languages = :languages, model_languages = "
-            ":model_languages, menu_human_label = :menu_human_label, ice_breakers = "
+            ":model_languages, translate_languages = :translate_languages, "
+            "menu_human_label = :menu_human_label, ice_breakers = "
             "CAST(:ice_breakers AS jsonb), start_message_key = :start_message_key, "
             "token_encrypted = :token_encrypted WHERE id = :id",
             **{**page_row, "ice_breakers": json.dumps(page_row["ice_breakers"])},
@@ -116,7 +117,7 @@ def cleaned() -> Iterator[None]:
 
 FLOW_CAP = 1_000_000_000  # $1,000
 PAGE_FIELDS = (
-    "id, status, languages, model_languages, menu_human_label, ice_breakers, "
+    "id, status, languages, model_languages, translate_languages, menu_human_label, ice_breakers, "
     "start_message_key, token_encrypted"
 )
 

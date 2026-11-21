@@ -1593,7 +1593,7 @@ The dashboard shows the same alerts as a banner, with the same titles.
 | `AI_GATEWAY_KEY_LIVE`, `AI_GATEWAY_KEY_EVAL` | Separate keys and Gateway budgets [BUD-07] |
 | `AI_MODEL`, `AI_PRICE_VERSION` | Pinned model and price row (S21: `typesafe-ai/jev-1.14.0`, input $0.042 per million tokens, output free) |
 | `AI_API` | `decisions` for a decision model such as Jev, `chat` for a language model (§10.1) |
-| `TRANSLATE_MODEL`, `TRANSLATE_PRICE_VERSION` | Pinned translation model and price row (v1.33, §28; Gemini Flash-Lite, ID pinned in S26) |
+| `TRANSLATE_MODEL`, `TRANSLATE_PRICE_VERSION` | Pinned translation model and price row (v1.33, §28): `google/gemini-2.5-flash-lite`, `gemini-2.5-flash-lite-2026-11` |
 | `MODE` | `rules_only`, `shadow`, or `live` (§12 delivery steps) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alerts (`TELEGRAM_BASE_URL` points tests at the fake) |
 | `BACKUP_AGE_RECIPIENT` | `age` public key for backups |
@@ -2032,7 +2032,7 @@ A turn with no rule language is never translated, because the switch is per lang
 
 `translate(texts, purpose, request_id) -> TranslateOutcome` in `app/routing/translate.py`, through the same Gateway key and the `chat` API (`POST /v1/chat/completions`):
 
-- `model` = `TRANSLATE_MODEL` (Gemini Flash-Lite, the ID pinned in S26), `temperature` 0, `max_tokens` = `translate_max_output_tokens`.
+- `model` = `TRANSLATE_MODEL` (`google/gemini-2.5-flash-lite`, pinned in S26.1: $0.10 and $0.40 per million input and output tokens; about 1.3 s; a few hundredths of a cent per turn), `temperature` 0, `max_tokens` = `translate_max_output_tokens`.
 - A fixed system prompt, versioned in code (`TRANSLATE_PROMPT_VERSION`):
 
 ```text
@@ -2070,7 +2070,7 @@ The reply language comes from the rules as today (§9.4, LANG-01 to LANG-03). Tr
 
 - **Pages:** next to each language's model switch, **Translate to English first**. It can be ticked only where the model is on and a finished evaluation run with translation exists for that Page with at least 20 scored cases in that language; otherwise it shows "never tested". It shows the last run's date and precision with and without translation.
 - **Review queue and conversation:** under the customer's turn, *English translation (by the bot)* and the text, when one was made.
-- **Spend:** model attempts list their task; both count toward the Page.
+- **Spend:** costs are already shown per model, so the translation model's cost shows on its own line; both count toward the Page.
 
 ### 28.8 Privacy
 

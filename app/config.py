@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # language models (POST /chat/completions with a JSON schema). Found in S21.
     ai_api: Literal["decisions", "chat"] = "chat"
     ai_price_version: str = ""
+    # Translate first (design §28): a language model on the chat API, with its price row.
+    translate_model: str = ""
+    translate_price_version: str = ""
 
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str = ""

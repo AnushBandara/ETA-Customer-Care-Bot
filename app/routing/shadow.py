@@ -11,7 +11,13 @@ import time
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.budget.ledger import DEFAULT_MAX_OUTPUT_TOKENS, admit, settle
+from app.budget.ledger import (
+    DEFAULT_MAX_INPUT_TOKENS,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    TRANSLATE_MAX_OUTPUT_TOKENS,
+    admit,
+    settle,
+)
 from app.config import get_settings
 from app.db.models.budget import ModelAttempt
 from app.db.models.conversations import Conversation, Event
@@ -22,7 +28,7 @@ from app.db.session import transaction
 from app.db.settings import get_int_setting
 from app.jobs.celery_app import app
 from app.pages import prompt_languages
-from app.routing import context, model_client
+from app.routing import context, model_client, translate
 from app.routing.acceptance import judge
 
 log = logging.getLogger(__name__)
@@ -91,8 +97,30 @@ def shadow_select(decision_id: int) -> str:
         run_id = current_run(session, page_id)
         max_tokens = get_int_setting(session, "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
         rule_language, rule_reason = decision.language, decision.language_reason
+        translation = None
+        if rule_language is not None and rule_language in (page.translate_languages or ()):
+            translation = admit(session, page_id, purpose="shadow", task="translate")
+        translation = (translation.id, translation.request_id) if translation else None
+        limit = get_int_setting(session, "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS)
+        translate_tokens = get_int_setting(
+            session, "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS
+        )
     keys = [c.key for c in found]
     started = time.monotonic()
+    if translation is not None:  # the switch is on for this language (§28.6)
+        english = translate.translate(
+            translate.customer_texts(content), "shadow", translation[1], translate_tokens
+        )
+        with transaction() as session:
+            settle(
+                session, translation[0], english.attempt_outcome, english.cost_micro,
+                english.tokens_in, english.tokens_out,
+            )  # fmt: skip
+        if english.status == "ok":
+            swapped = context.fit(
+                translate.swap(content, english.translations), keys, languages, limit
+            )
+            content = swapped or content
     result = model_client.select(content, keys, "shadow", request_id, max_tokens, languages)
     latency_ms = round((time.monotonic() - started) * 1000)
     with transaction() as session:

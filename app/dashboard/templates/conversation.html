@@ -68,7 +68,8 @@
           {%- if item.key %} · {{ item.key }}{% endif %}
           {%- if d.handoff_reason %} · reason {{ d.handoff_reason }}{% endif %}
           {%- if d.language %} · language {{ d.language }} ({{ d.language_reason }}){% endif %}
-          {%- if d.suitability %} · suitability {{ d.suitability }}{% endif %} · {{ stamp }}</div>
+          {%- if d.suitability %} · suitability {{ d.suitability }}{% endif %} · {{ stamp }}
+          {%- if d.translation %}<br><strong>English translation (by the bot):</strong> <span class="text">{{ d.translation }}</span>{% elif d.translation_status and d.translation_status != "ok" %}<br><span class="muted">Not translated ({{ d.translation_status }}): the AI read the original</span>{% endif %}</div>
       {% elif item.type == "reply" %}{% set o = item.o %}
         <div class="msg msg-bot"><span class="msg-meta">Bot reply {{ item.key }}{% if item.version %} v{{ item.version }}{% endif %} · {{ o.status }}{% if o.language %} · {{ o.language }}{% endif %}{% if o.used_name %} · with name{% endif %}</span>{% include "_reply.html" %}<time class="msg-time">{{ stamp }}</time></div>
       {% elif item.type == "handoff" %}
