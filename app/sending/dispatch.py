@@ -57,7 +57,14 @@ class Next:
 
 DONE = Next("done")
 CONTINUE = Next("continue")  # the bubble went: send the next one
-ATTACHMENT_ERROR = 100  # Meta's invalid-parameter code, as for an unknown attachment id
+# Meta's answer to an unknown or expired attachment id, seen on the test Page (S25.1): code -1,
+# subcode 2018012. Code 100 (invalid parameter) is treated the same, to be safe.
+REFUSED_COPY_SUBCODE = 2018012
+INVALID_PARAMETER = 100
+
+
+def refused_copy(outcome: errors.Outcome) -> bool:
+    return outcome.subcode == REFUSED_COPY_SUBCODE or outcome.code == INVALID_PARAMETER
 
 
 def handle_send(job: Job) -> None:
@@ -199,7 +206,7 @@ def apply_first_bubble(session, job: Job, ready: Dispatch, outcome: errors.Outco
     bubble = ready.parts[0]
     if (
         outcome.kind == errors.PERMANENT
-        and outcome.code == ATTACHMENT_ERROR
+        and refused_copy(outcome)
         and bubble["type"] == "file"
         and outbound.status in ("dispatching", "uncertain")
         and job.attempts < TEMPORARY_ATTEMPTS
@@ -223,7 +230,7 @@ def apply_later_bubble(session, ready: Dispatch, part: int, outcome: errors.Outc
         outbound.part_mids, outbound.parts_sent = [*outbound.part_mids, mid], part + 1
         return CONTINUE
     bubble = ready.parts[part]
-    if outcome.code == ATTACHMENT_ERROR and bubble["type"] == "file":
+    if refused_copy(outcome) and bubble["type"] == "file":
         forget(session, ready.page_id, bubble["media_id"])  # the next reply uploads it again
     # The reply is already sent in part. ponytail: no retry of a later bubble, even a
     # definite throttle; staff finish the answer. Retry the bubble if this shows up often.

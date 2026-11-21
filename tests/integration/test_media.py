@@ -170,7 +170,8 @@ def test_an_unknown_later_bubble_stops_the_rest(meta, files):
 
 def test_a_refused_saved_copy_is_uploaded_again_once(meta, files):
     catalog_with({"files": [files["jpg"]]}, buttons=False)
-    meta.script({"path": "/me/messages", "code": 100})
+    # Meta's real answer to a stale attachment id (seen on the test Page, S25.1).
+    meta.script({"path": "/me/messages", "code": -1, "subcode": 2018012})
     say()
     assert len(uploads(meta)) == 2  # the refused copy was forgotten and uploaded again
     assert len(sends(meta)) == 2
@@ -262,7 +263,7 @@ def test_meta_gets_a_generic_file_name_not_the_admins(meta, files):
 
 def test_a_refused_copy_in_a_later_bubble_is_forgotten(meta, files):
     catalog_with({"text": "Watch", "files": [files["jpg"]]})
-    meta.script({"path": "/me/messages"}, {"path": "/me/messages", "code": 100})
+    meta.script({"path": "/me/messages"}, {"path": "/me/messages", "code": -1, "subcode": 2018012})
     say()
     assert "SEND_FAILED" in open_handoff_reasons()
     assert sql("SELECT count(*) FROM page_media").scalar() == 0  # uploaded again next time

@@ -797,6 +797,19 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 50. S25: files in messages (stage/s25-media)
+
+- **Asked (2026-11-21):** "start it. if you have any questions you can ask me." No new questions: the user's earlier answers covered it.
+- **Built:** migration 0009 (`media_files`, `page_media`, `message_versions.files_first`, `outbound_messages.parts`, `parts_sent`, `part_mids`, job kind `media_upload`); `app/messages/media.py` (type from the first bytes, 25 MB, 3 per language, stored once by SHA-256); variants with text, files, or both, and files-only; `app/sending/media_upload.py` (Attachment Upload API, re-upload after 80 days, warm-up job on enable and save); the send handler sends one request per bubble with `ob:<id>:<part>`, buttons on the last bubble, and stops and hands off on a failed or unknown bubble; echoes of bubbles; editor (add files, order numbers, remove, same files for all languages, text before or after), `GET /media/{id}` for staff, files on the message, preview, review, and conversation screens, file count in the list; YAML and CSV imports keep files, the CSV exports file names; Caddy body limit 80 MB.
+- **Test on the test Page (25.1):** five uploads worked; a real reply (`file test`) arrived as text, picture, video, and voice note in order (the user confirmed on the phone); each file echo carried its own metadata; a picture with a button was accepted. Found: Meta answers a stale attachment id with code -1, subcode 2018012 (not code 100); the bot now handles both. The temporary test message was archived.
+- **Code review (high):** 9 findings, all fixed: a refused copy in a later bubble was never re-uploaded; an echo arriving before the answer could end a reply after one bubble; a failed upload skipped the gates (now authorize decides, and nothing is uploaded for a paused Page or a staff-owned chat); HEIC, AVIF, and QuickTime passed as MP4; token errors escaped the upload; the admin's file name went to Meta (now `file<id>.<ext>`); the warm-up key blocked a later re-enable; the live check sent the files; a duplicated query.
+- **Tests:** unit 1,191 (new `tests/unit/test_media.py`), integration 675 (new `tests/integration/test_media.py`, editor test in `test_screens.py`), acceptance 19 with new T20. `make ci` passes; coverage 99%.
+- **Defaults (assumed, in design §27):** order numbers instead of up/down buttons; "same for all" uses the first language's files; a later bubble is not retried (staff finish the answer); an unused uploaded file is not cleaned up.
+- **Docs:** design v1.32 §27 as built, runbook 1.2 (how admins add files; backups hold them), `Docs/meta-feasibility.md` (S25.1), plan progress table.
+- **Files:** `migrations/versions/0009_media.py`, `app/db/models/{media,messages,decisions,jobs,__init__}.py`, `app/messages/{media,validate,versions,render}.py`, `app/sending/{media_upload,authorize,dispatch,reconcile}.py`, `app/meta/graph.py`, `app/routing/{acceptance,context}.py`, `app/tools/{messages,messages_csv}.py`, `app/jobs/celery_app.py`, `app/dashboard/{messages_ui,reviews,conversations}.py`, templates (`message_edit`, `message`, `message_preview`, `messages`, `reviews`, `conversation`, new `_media`, `_reply`), `app/dashboard/static/app.css`, `deploy/Caddyfile`, `tests/`, `Docs/`, `CLAUDE.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -812,8 +825,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S25: files in messages** (design §27): start with the check on the test Page (25.1).
-2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
-5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+3. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
+4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
