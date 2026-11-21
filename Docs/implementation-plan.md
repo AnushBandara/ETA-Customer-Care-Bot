@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.3 · **Date** 21 November 2026  
+**Version** 1.4 · **Date** 21 November 2026  
+**Changes in 1.4:** new stage S25 (files in messages, design v1.32 §27, requirements v2.6), built before S20.  
 **Changes in 1.3:** new stage S24 (multiple Pages and languages, design v1.29 §26), built before S20.  
 **Changes in 1.2:** every stage is built on its own branch and merged into `main`. The pre-commit hook rejects direct commits to `main`.  
 **Changes in 1.1:** every module needs unit tests, integration tests wherever it touches a real service, and a local CI/CD pipeline (`make ci`, pre-commit hook, `make release`).  
@@ -41,7 +42,8 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B3 | Meta feasibility on a test Page | M | B1, S9 | done (`Docs/meta-feasibility.md`; ad referral and live error codes in S20) |
 | S19 | End-to-end on the test Page | M | S18, B3 | done |
 | S24 | Multiple Pages and languages | L | S19 | done |
-| S20 | Production install and rules-only pilot | M | S19, S24 | todo |
+| S25 | Files in messages | M | S24 | todo |
+| S20 | Production install and rules-only pilot | M | S19, S24, S25 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
 | S23 | Model pilot | S | S22 | todo |
@@ -65,7 +67,7 @@ flowchart LR
   S6-->B2
   B1 & S9-->B3
   S18 & B3-->S19-->S20-->S21-->S22-->S23
-  S19-->S24-->S20
+  S19-->S24-->S25-->S20
 ```
 
 Track B runs in parallel. Start **B1 now**, because Meta App Review can take days to weeks (§B1).
@@ -589,9 +591,27 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 **Done when:** T18 and T19 pass, the current test Page still works after `import-env`, a second test Page answers with its own messages, and the gate passes.  
 **Tag:** `stage-24`.
 
+### S25. Files in messages
+
+**Goal:** admins attach up to three pictures, videos, or voice recordings per language to a message, with the text before or after them; the bot sends them as bubbles in order.  
+**Read:** requirements MSG-CAT-04, MSG-08, T20; design §27.
+
+| # | Task | Output |
+| --- | --- | --- |
+| 25.1 | **On the test Page first:** upload a picture, an MP4, an MP3, and an M4A with `message_attachments` and send them with `metadata` and quick replies. Record what Meta does (quick replies on an attachment, echo metadata, playback, limits, the error for a bad attachment ID) in `Docs/meta-feasibility.md`. Adjust §27 if Meta differs. | feasibility notes |
+| 25.2 | Migration: `media_files`, `page_media`, `message_versions.files_first`, `outbound_messages.parts`, `parts_sent`, `part_mids`. | migration |
+| 25.3 | `app/messages/media.py`: type detection from bytes, size and count checks, store by checksum; validation of `files` in variants (files-only allowed). | |
+| 25.4 | Upload to Meta: `ensure_attachment`, the `media_upload` job, re-upload after 80 days. Fake Graph gains `message_attachments`. | |
+| 25.5 | Sending: build parts at authorization, one request per part, quick replies on the last, `ob:<id>:<part>`, the result table of §27.4, echo matching with a part. | |
+| 25.6 | Dashboard: multipart editor (add, remove, reorder, same for all languages, text before or after), preview, `GET /media/{id}`, file count in the list, files on the review and conversation screens; Caddy body limit. CSV `files` column (export only). | |
+| 25.7 | Tests: unit and integration per §27.6; acceptance T20. Runbook: how admins add files; backups now hold them. | |
+
+**Done when:** T20 passes, a reply with a picture, a video, and a voice recording arrives in order on the test Page, and the gate passes.  
+**Tag:** `stage-25`.
+
 ### S20. Production install and rules-only pilot
 
-**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19 and S24 done.
+**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19, S24, and S25 done.
 
 1. On the host: clone the repository from the Mac (copy the folder or a `git bundle`, since there is no remote), fill `.env` and `secrets/` for production, and create the `eta-prod` tunnel.
 2. Follow `Docs/runbook.md` install. Create the admin and staff users.

@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.31 draft · **Date** 21 November 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.5](messenger-support-v1-requirements.md)  
+**Version** 1.32 draft · **Date** 21 November 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.6](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -441,6 +441,8 @@ CREATE TABLE sensitive_terms (
   UNIQUE (normalized_term, topic)
 );
 ```
+
+Files in messages (v1.32): `variants` may hold a `files` list per language, and versions have `files_first`; the files live in `media_files` (§27.1).
 
 `message_triggers` and `button_payloads` contain rows only for **enabled** messages. Rebuilding them on every save or status change makes trigger lookup a single indexed query, and stops disabled messages from matching.
 
@@ -1121,7 +1123,8 @@ On save, `messages/validate.py` rejects a version with any of these problems [MS
 
 | Check | Rule |
 | --- | --- |
-| Variants | At least one of `si`, `si-Latn`, `en` has text. Each text is 1–2,000 characters, counting a 30-letter name in place of each `{first_name}`. |
+| Variants | At least one language has text or a file. Each text is 1–2,000 characters, counting a 30-letter name in place of each `{first_name}`. |
+| Files (v1.32) | At most 3 per language; each a JPEG, PNG, GIF, MP4, MP3, or M4A file, found from its content, of at most 25 MB (§27.2). |
 | Placeholders | Only `{first_name}`. Any other `{...}` is rejected. |
 | No-name versions | Every variant whose text contains `{first_name}` has a non-empty `text_no_name` without placeholders. |
 | Links | Every URL is `https://`, and its host equals or is a subdomain of an `allowed_link_domains` entry. Sentence punctuation after a link is not part of it. A host written without a scheme (`www.example.com`, `bit.ly/x`) is a link too, because Messenger links it, so its domain must be allowed the same way (it may stay as written, as in the client's templates). |
@@ -1145,7 +1148,7 @@ Catalog changes take one transaction-level advisory lock, so two admins cannot e
 
 Admins can export every message that is not archived as one CSV file, and load a CSV file back (`app/tools/messages_csv.py`; routes in §16.2). It is for editing wording in Excel or Google Sheets, adding many messages at once, and translating. The YAML import (`app/tools/messages.py`) stays for installs.
 
-**File.** One row is one message. Columns: `key`, `name`, `status`, `model_may_choose`, `link_message`, `description`, `si_text`, `si_text_no_name`, `si_latn_text`, `si_latn_text_no_name`, `en_text`, `en_text_no_name`, `buttons`, `triggers`. The `buttons` cell holds one button per line, `button id | target key | si label | si-Latn label | en label`; the `triggers` cell holds one trigger per line, `phrase | language | after key | minutes`. A `|` or `\` that belongs to the text is written `\|` or `\\`. The export is UTF-8 with a byte-order mark, so Excel shows Sinhala correctly. The import reads UTF-8 with or without the mark, UTF-16 (Excel's "Unicode Text"), and `,`, `;`, or tab between cells (found from the header line); it refuses other encodings with a message that says how to save the file. At most 500 KB.
+**File.** One row is one message. Columns: `key`, `name`, `status`, `model_may_choose`, `link_message`, `description`, `si_text`, `si_text_no_name`, `si_latn_text`, `si_latn_text_no_name`, `en_text`, `en_text_no_name`, `buttons`, `triggers`, and `files` (v1.32: export only, like `status`; for example `si: steps.jpg, video.mp4; en: steps-en.jpg`; the import ignores it and keeps the files). The `buttons` cell holds one button per line, `button id | target key | si label | si-Latn label | en label`; the `triggers` cell holds one trigger per line, `phrase | language | after key | minutes`. A `|` or `\` that belongs to the text is written `\|` or `\\`. The export is UTF-8 with a byte-order mark, so Excel shows Sinhala correctly. The import reads UTF-8 with or without the mark, UTF-16 (Excel's "Unicode Text"), and `,`, `;`, or tab between cells (found from the header line); it refuses other encodings with a message that says how to save the file. At most 500 KB.
 
 **Rules.**
 
@@ -1256,6 +1259,8 @@ Authorization: Bearer <PAGE_ACCESS_TOKEN>
 
 `metadata` comes back on the echo, which lets an uncertain send be matched to its echo [REL-01].
 
+A message with files is sent as several requests, one per bubble, with `metadata` `ob:<outbound_id>:<part>` (§27.4). A text-only reply is unchanged.
+
 ### 12.4 Result handling
 
 | Result | Action |
@@ -1365,7 +1370,7 @@ if settings.review_mode == "all" or secrets.randbelow(100) < settings.review_sam
 The review screen lists open items oldest first, with:
 
 - the customer turn and the four previous turns
-- the message key and version, and the rendered text (with name)
+- the message key and version, and the rendered text (with name), and the files sent, shown in order (v1.32)
 - language and language reason, and whether the name was used
 - the decision path, with model suitability when the model chose
 
@@ -1464,6 +1469,7 @@ Decide and the send gate also stop, with `BUDGET_PAUSED`, while settled spend pl
 | Human queue | `GET /queue`, `POST /handoffs/{id}/claim`, `.../resolve`, `.../return` | all |
 | Conversation | `GET /conversations?q=`, `GET /conversations/{id}`, `POST /conversations/{id}/milestones`, `POST /conversations/{id}/refresh-name` | all |
 | Review queue | `GET /reviews`, `POST /reviews/{id}/verdict`, `POST /reviews/{id}/handoff` | all |
+| Message files (v1.32) | `GET /media/{id}` (§27.2) | all |
 | Predefined messages | `GET /messages`, `GET /messages/new`, `POST /messages`, `GET /messages/{id}`, `GET /messages/{id}/edit`, `POST /messages/{id}`, `POST /messages/{id}/enable`, `.../disable`, `.../archive`, `GET /messages/{id}/preview`, `GET /messages/export.csv` (all staff), `GET /messages/import`, `POST /messages/import` (check), `POST /messages/import/apply` (save) | view all, change admin |
 | Spend and controls | `GET /spend`, `POST /spend/cap`, `POST /spend/reconcile`, `POST /automation/pause`, `POST /automation/resume`, `POST /blockers/{id}/resolve` | view all, change admin |
 | Settings | `GET /settings`, `POST /settings/...` for sensitive terms, link domains, review mode, thresholds, label mapping, and Messenger profile push | admin |
@@ -1619,6 +1625,7 @@ pg_dump -Fc "$DATABASE_URL" | age -r "$BACKUP_AGE_RECIPIENT" > /backups/eta-$(da
 - It keeps 14 daily and 8 weekly backups, and records success for the `backup_failed` alert. Backups made by hand or before an upgrade carry a label in their name and are never rotated out.
 - The host copies `./backups` to an external drive weekly. The files are encrypted.
 - Redis is not backed up [REL-02].
+- Message files are in the database (`media_files`, §27.1), so every backup has them. Each file is at most 25 MB; expect tens of MB in all.
 
 Restore procedure, which must also be tested in an isolated copy [REL-02]:
 
@@ -1691,6 +1698,7 @@ Evaluation data never enters the live tables. The import script has no access to
 | T15 | Add, enable, send, edit, send again (new version recorded). Disable while queued. Unknown placeholder. Bad domain. Missing no-name text. |
 | T16 | Each sent reply creates one review item. Review never blocks a send. Flagged review opens a handoff. Sample mode at 20%. |
 | T17 | Kill `worker-fast` mid-decide. `FLUSHALL`. Restart PostgreSQL. 4 workers with 10 messages in one conversation keep order with no parallelism. Label backlog of 1,000 does not slow replies. |
+| T20 | Picture, video, and voice files in one language and for all, text before and after; bubble order and buttons on the last; one upload per Page and a re-upload after expiry; wrong type and oversize refused; a failed and an unknown bubble stop the rest and hand off; a files-only variant; the review item shows the files (§27.7). |
 
 ---
 
@@ -1768,6 +1776,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Multiple Pages (v1.29, requirements v2.5) | One install serves several Pages, each with its own messages, languages, labels, menu, budget, and pause; admins add Pages in the dashboard, with tokens encrypted by `PAGE_TOKEN_KEY` (new dependency `cryptography`). One shared live Gateway key; per-Page admission on local ledgers; drift and Gateway rejections pause all Pages. Admins can add languages; local detection for added languages works by alphabet only; the model is switched on per Page and language. See §26. |
 | S24 build (v1.30) | As built, §26 changed in these ways: a Page's key is its Meta Page ID (no surrogate id), and its status is `active` or `removed` (a pause is a `MANUAL_PAUSE` blocker for the Page). `message_triggers` is unchanged (the lookup joins `messages`). The first Page is made by migration 0007, not a separate tool. `eval.runs` carries the Page, not cases and results. The webhook reloads the Page list at once for an unknown Page (at most every 5 s). Graph clients are kept per Page and closed when the token changes; an unreadable token at send time is a definite `token_key` failure. Shadow mode tries all of a Page's languages. Removing a Page resolves its blockers, and the send gate hands off its queued replies. The Page switcher is a cookie. Code review fixes: those above, the start message must be enabled, language codes are unique regardless of case, and alphabet clashes are refused on language edits too. |
 | S21 tuning (v1.31) | Jev's "high" cut-off is 0.90 (was 0.75), chosen by the user on the tune split. `eval.results.probability` (migration 0008) keeps a decision model's probability, in evaluation and shadow mode. Evaluation stages a matched Page reply as a sent bot reply (before, the model never saw earlier bot turns in evaluation, unlike live). Silver labels may list more than one acceptable message (`eval/also_right.yaml`, from the tune split only). Results in `Docs/model-evaluation.md`. |
+| Files in messages (v1.32, requirements v2.6) | Admins attach up to three pictures, videos, or voice recordings per language to a message; text before or after them; files-only variants. Stored in PostgreSQL by checksum, uploaded to each Page with Meta's Attachment Upload API and re-uploaded after 80 days (Meta keeps them 90). Sent as one request per bubble; a failed or unknown bubble stops the rest and hands off. See §27. To verify on the test Page in S25.1: quick replies on an attachment bubble, `metadata` on attachment echoes, M4A and MP3 playback, the upload limit. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
@@ -1895,3 +1904,95 @@ Migration 0007 itself creates the first Page from `META_PAGE_ID` and `META_PAGE_
 - Unit: token encrypt and decrypt, Page validation, per-Page filtering of triggers and candidates, prompt language list, script detection, blocker scope.
 - Integration: two Pages in the test database; admission locks per Page; a Gateway rejection blocks both; label sync and sends use each Page's token against the fake Graph (which accepts several Page IDs).
 - Acceptance: T18 and T19 of the requirements.
+
+---
+
+## 27. Files in messages (v1.32)
+
+A predefined message can carry pictures, videos, and voice recordings that admins upload [MSG-CAT-04, MSG-08]. The model never sees them: it still chooses only a message key. Customer media is unchanged: a silent handoff, never downloaded [§9 of the requirements].
+
+### 27.1 Schema
+
+```sql
+CREATE TABLE media_files (                 -- stored once, whatever uses it
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  sha256        text NOT NULL UNIQUE,
+  kind          text NOT NULL CHECK (kind IN ('image','video','audio')),
+  content_type  text NOT NULL,             -- image/jpeg|png|gif, video/mp4, audio/mpeg, audio/mp4
+  size_bytes    int  NOT NULL CHECK (size_bytes BETWEEN 1 AND 26214400),  -- 25 MB
+  original_name text NOT NULL,             -- shown to staff, never sent to Meta
+  content       bytea NOT NULL,
+  uploaded_by   bigint NOT NULL REFERENCES users(id),
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE page_media (                  -- Meta's saved copy of a file, per Page
+  page_id       text NOT NULL REFERENCES pages(id),
+  media_id      bigint NOT NULL REFERENCES media_files(id),
+  attachment_id text NOT NULL,
+  uploaded_at   timestamptz NOT NULL,
+  PRIMARY KEY (page_id, media_id)
+);
+```
+
+| Table | Change |
+| --- | --- |
+| `message_versions` | `variants` per language may hold `"files": [<media_files.id>, ...]` (0–3, in order) next to `text` and `text_no_name`. New column `files_first boolean NOT NULL DEFAULT false`: false sends the text first. |
+| `outbound_messages` | New `parts jsonb` (the bubbles fixed at authorization, for example `[{"type":"text","text":"..."}, {"type":"file","media_id":12,"kind":"image"}]`), `parts_sent int NOT NULL DEFAULT 0`, and `part_mids text[] NOT NULL DEFAULT '{}'`. `meta_mid` stays the first bubble's ID; `rendered_text` stays the text. |
+
+Files are never deleted while any version uses them. Old versions keep their files, so history stays complete. A file no version uses is not cleaned up (ponytail: small; add a sweep if storage grows).
+
+### 27.2 Upload and checks
+
+- The message editor's save is a `multipart/form-data` POST. New files are stored in the same transaction as the version, reusing a row with the same `sha256`. Each language has its own list, and **Same files for all languages** copies one list to every language the message has.
+- The type comes from the file's first bytes, not its name: JPEG `FF D8 FF`, PNG `89 50 4E 47`, GIF `GIF8`, MP4 and M4A `ftyp` at byte 4 (M4A brands `M4A `, `M4B `), MP3 `ID3` or an MPEG frame sync. Anything else, including SVG and HTML, is refused. Each file is at most 25 MB.
+- The dashboard accepts request bodies up to 80 MB (Caddy `request_body max_size` and the app's own check). The webhook keeps its small limit.
+- `GET /media/{id}` serves a file to signed-in staff only, with its stored type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400`. Only Caddy on the LAN reaches it; the tunnel never does (§3.3).
+- The YAML import and export (`app/tools/messages.py`) leave files alone. The CSV exports file names only (§11.4). Copying a message to another Page copies its file references; that Page uploads them when needed.
+
+### 27.3 Upload to Meta
+
+`ensure_attachment(page, media)` returns an `attachment_id`:
+
+1. A `page_media` row uploaded less than 80 days ago is used as it is. Meta keeps a saved copy for 90 days.
+2. Otherwise it calls `POST /{page-id}/message_attachments` with the Page token, `message={"attachment":{"type":<kind>,"payload":{"is_reusable":true}}}`, and the file as `filedata` with its content type (timeout 60 s), then upserts the row.
+
+When a message with files is enabled, or saved while enabled, a `media_upload` job on `worker-bg` uploads its files to the Page, so the first reply does not wait. The send handler calls `ensure_attachment` for any file still missing, before authorization, outside the lock and transaction (like the name lookup, §11.3). A failed upload retries with the send's backoff until the reply deadline, then hands off with `SEND_FAILED`.
+
+### 27.4 Sending the bubbles
+
+Authorization (§12.2) is unchanged and runs once. It also builds `outbound.parts`: the text (if any) before or after the files, as `files_first` says. Then, for each part from `parts_sent`:
+
+```text
+message = {"text": ...} or {"attachment": {"type": kind, "payload": {"attachment_id": ...}}}
+          + quick_replies on the last part only
+          + "metadata": "ob:<outbound_id>:<part>"
+POST /me/messages (messaging_type RESPONSE); the result is recorded under the lock (§12.4)
+```
+
+| Result | Action |
+| --- | --- |
+| Part accepted | Append the `message_id` to `part_mids`; `parts_sent + 1`. The **first** accepted part does everything §12.4 does for `sent` (status, review item, labels, milestones, `last_bot_message_id`). |
+| Definite retryable rejection (rate limit, 1200) | Retry the same part, as in §12.4, until the deadline. |
+| A definite rejection naming the attachment, before anything was sent | Delete that `page_media` row and go back to `queued` once; the next try uploads again. |
+| Any other definite rejection | Stop. If nothing was sent yet: as in §12.4 (`failed`). If some parts were sent: hand off with `SEND_FAILED` (`error_detail = 'partial <n>/<total>'`). |
+| Unknown result (timeout, 5xx, crash) | Stop: later parts are never sent. Mark the part `uncertain` (§12.5, matching echoes by `ob:<id>:<part>`). Hand off with `SEND_UNCERTAIN`. |
+
+Gates are not checked again between bubbles, because a reply's bubbles go out within seconds (ponytail: a staff takeover in those seconds does not stop the rest; check ownership between parts if that matters). Each bubble's echo is an `echo_bot` event, as today. `ob:<id>` without a part still matches a text-only reply.
+
+### 27.5 Dashboard
+
+- **Editor:** per language, a file list with a small preview (picture, video player, audio player), **Add file** (accepting only the allowed types), **Remove**, and **Move up** / **Move down**; **Same files for all languages**; and **Text before files** / **Text after files**. Preview shows the bubbles in order.
+- **Message list:** a file count per message.
+- **Review queue and conversation:** an automated reply shows its files in order, from `GET /media/{id}`.
+- Route added to §16.2: `GET /media/{id}` (all staff).
+
+### 27.6 Tests
+
+- Unit: type detection from bytes (each allowed type, SVG, HTML, a renamed file), the size limit, at most 3 files, files-only variants, the order of parts, quick replies on the last part only, metadata with a part, and echo matching with and without a part.
+- Integration: the fake Graph gains `POST /{page}/message_attachments` (multipart) and attachment sends. One upload per Page and reuse; a re-upload after 80 days; a rejected attachment ID uploaded again once; a partial failure and an unknown part hand off with no further sends; the first part makes the review item; `GET /media/{id}` needs a session and sets `nosniff`; the multipart save stores files with the version and deduplicates them; the CSV export shows file names and an import keeps files.
+
+### 27.7 Acceptance
+
+T20 of the requirements: a picture, a video, and a voice recording on one message, in one language and for all, with text before and after; the bubbles arrive in order with buttons on the last; a second reply reuses the upload; an expired upload is redone; a wrong type and an oversized file cannot be saved; a failed and an unknown bubble stop the rest and hand off; a files-only variant sends; the review item shows the files.
+

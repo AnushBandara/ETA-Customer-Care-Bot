@@ -787,22 +787,33 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 49. Files in messages, documents only (docs/media-in-replies)
+
+- **Asked (2026-11-21):** "i want to make the system able to provide answers with images videos and voice recordings. can you plan it". Then: "yes update the requirement documents and design documents."
+- **Decisions (user):** for now the bot only **sends** media; understanding customer media comes later (voice notes, images and screenshots, videos; added to `futurework.md`). Files per language (with a "same for all" shortcut); the admin chooses per message whether the text goes before or after the files; up to 3 files per message per language; files-only variants allowed.
+- **Defaults (assumed):** admins only add files (as with messages); files stored in PostgreSQL by checksum (in every backup); JPEG, PNG, GIF, MP4, MP3, M4A, at most 25 MB each (Meta's limit), type checked from the bytes; uploaded to each Page once with Meta's Attachment Upload API and again after 80 days (Meta keeps them 90, checked online); one request per bubble, buttons on the last; gates checked once before the first bubble; a failed or unknown bubble stops the rest and hands off, never resent; the first accepted bubble counts as sent (review, labels); the CSV shows file names only and the import keeps files; the model never sees files.
+- **Changed:** requirements 2.5 → 2.6 (decisions table, MSG-CAT-01/02, new MSG-CAT-04 and MSG-08, REV-01, §7, DATA-01, §9, new T20, §13). Design 1.31 → 1.32 (new §27, §6.2, §11.1, §11.4, §12.3, §14, §16.2, §19.3, §21.2, §24 row). Plan 1.3 → 1.4 (new stage S25 before S20; its first step checks Meta's behaviour on the test Page). No code changed.
+- **Files:** `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `futurework.md`, `CLAUDE.md`, `backlog.md`, backups `Docs/messenger-support-v1-requirements.v2.5.md`, `Docs/technical-design.v1.31.md`, `Docs/implementation-plan.v1.3.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.5 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.31 draft | `Docs/technical-design.md` |
+| Requirements | 2.6 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.32 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.1 | `Docs/runbook.md` |
-| Implementation plan | 1.3 | `Docs/implementation-plan.md` |
-| Old versions (backups) | requirements 1.0, 1.1, 2.4; design 1.28; plan 1.2 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
+| Implementation plan | 1.4 | `Docs/implementation-plan.md` |
+| Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5; design 1.28, 1.31; plan 1.2, 1.3; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19 and S24 done (tags `stage-0` to `stage-19`, `stage-24`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-3. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
-4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **S25: files in messages** (design §27): start with the check on the test Page (25.1).
+2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+4. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
+5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

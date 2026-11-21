@@ -48,7 +48,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 From the V1 exclusions in requirements §1:
 
 - AI-generated customer replies
-- Reading images (OCR), image classification, voice transcription, attachment downloads
+- Reading images (OCR), image classification, voice transcription, attachment downloads. **The user wants this later (2026-11-21):** the bot should understand customer voice notes, images and screenshots, and videos, and answer from the predefined messages. Payment proofs and receipts stay with staff. Until then, customer media is a silent handoff. Sending media in replies comes first (planned 2026-11-21).
 - Outbound campaigns and proactive reminders
 - Payments
 - WhatsApp automation
