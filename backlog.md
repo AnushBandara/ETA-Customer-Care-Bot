@@ -810,22 +810,32 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 51. Translate first, documents only (docs/translate-option)
+
+- **Asked (2026-11-21):** "start to build the translate-to-English option. first start with the documentation." Claude corrected an earlier slip: the option the user asked for (`futurework.md`) translates the customer's text to English so the AI chooses better; it is not mainly a staff view.
+- **Decisions (user):** translator Gemini Flash-Lite; switched on per Page and language; staff see the English translation; compare on the practice questions before it can be switched on.
+- **Defaults (assumed):** only turns that reach the AI are translated (buttons and rules read the original); the reply language and the reply are unchanged; the customer turns of the AI's context are translated in one request; both requests count toward the Page's budget, each with its own reservation; translation failure, a 4 s timeout, or no budget falls back to the original text; a Gateway 402 pauses as for any model request; the translation of the latest turn is stored for staff, purged with customer data; the switch needs a finished evaluation run with translation and at least 20 scored cases in that language; shadow mode follows the switch.
+- **Changed:** requirements 2.6 → 2.7 (§1 exclusions, decisions table, PAGE-02, RPL-03, new RPL-05, REV-01, §7, DATA-01, EVAL-02, new T21, §13). Design 1.32 → 1.33 (new §28, §10.1, §14, §15.1, §18, §19.1, §21.2, §24, §26.1). Plan 1.4 → 1.5 (new stage S26 before S20; its first step checks the Gateway with the eval key). The translation item left `futurework.md` (decided). No code changed.
+- **Files:** `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `futurework.md`, `CLAUDE.md`, `backlog.md`, backups `Docs/messenger-support-v1-requirements.v2.6.md`, `Docs/technical-design.v1.32.md`, `Docs/implementation-plan.v1.4.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.6 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.32 draft | `Docs/technical-design.md` |
+| Requirements | 2.7 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.33 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.1 | `Docs/runbook.md` |
-| Implementation plan | 1.4 | `Docs/implementation-plan.md` |
-| Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5; design 1.28, 1.31; plan 1.2, 1.3; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
+| Implementation plan | 1.5 | `Docs/implementation-plan.md` |
+| Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6; design 1.28, 1.31, 1.32; plan 1.2, 1.3, 1.4; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19 and S24 done (tags `stage-0` to `stage-19`, `stage-24`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-3. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
+1. **S26: translate first** (design §28): start with the Gateway check (26.1).
+2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
 4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
