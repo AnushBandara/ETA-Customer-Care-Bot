@@ -54,6 +54,10 @@ def test_also_right_file(tmp_path):
     assert labels.load_also_right(None) == {}
     shipped = labels.load_also_right(labels.ALSO_RIGHT)
     assert shipped["SEND_LINK"] == ["OFFER_LINK"]
+    for bad in ("BONUS: DEPOSIT_HOW\n", "- BONUS\n", "BONUS: [1]\n"):
+        (tmp_path / "bad.yaml").write_text(bad)
+        with pytest.raises(ValueError, match="needs a list"):
+            labels.load_also_right(tmp_path / "bad.yaml")
 
 
 @pytest.mark.parametrize(

@@ -778,6 +778,15 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 48. S21 done (fix/s21-review)
+
+- **Asked (2026-11-21):** "i looked at a sample and all seems fine. i cant check all 100 of them. so finish this stage"
+- **Decision (user):** approves Jev, the 0.90 cut-off, and the report after a sample check; the full 100-row fluent check was not done. Shadow mode (S22) gives reviewed numbers on the real Page.
+- **Code review (high) of S21:** 8 findings. Fixed 2: a badly shaped `eval/also_right.yaml` is now an error (it split a bare string into letters); evaluation stages a bot turn only for an enabled message. Docs corrected: the saved probability scores only higher cut-offs from one run. Noted, not changed: the model's pick below the cut-off is not kept; `also_right` is applied at export, so re-importing a fresh export overwrites reviewed labels (warning in `Docs/model-evaluation.md`); the eval file paths are relative, like `page_keys.yaml`; the report does not show the probability; two small YAML loaders.
+- **Files:** `app/evaluation/{labels,run_eval}.py`, `tests/unit/test_evaluation.py`, `Docs/model-evaluation.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
@@ -793,8 +802,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-1. **Finish S21:** the user marks `eval/data/fluent-check-run13.csv` (100 answers), Claude adds the true accuracy to `Docs/model-evaluation.md`, then the user approves the model, the 0.90 cut-off, and the report. Then `git tag stage-21`.
-2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
-5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+3. **Remind the user** about the translation option (`futurework.md`): S24 is done, so it is due now.
+4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

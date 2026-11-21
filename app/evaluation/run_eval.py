@@ -95,7 +95,11 @@ def stage(session, case: EvalCase, page_id: str,
         session.add(earlier_event)
         key = None if customer else page_key(earlier["text"], page_keys or {})
         message_id = (
-            session.scalar(select(Message.id).where(Message.page_id == page_id, Message.key == key))
+            session.scalar(
+                select(Message.id).where(
+                    Message.page_id == page_id, Message.key == key, Message.status == "enabled"
+                )
+            )  # fmt: skip
             if key
             else None
         )
