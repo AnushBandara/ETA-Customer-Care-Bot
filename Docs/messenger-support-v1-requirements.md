@@ -1,13 +1,13 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.5 draft · **Date** 21 November 2026  
+**Version** 2.6 draft · **Date** 21 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
 ## 1. Purpose and scope
 
-Reduce repetitive support work for the business's Facebook Pages. One installation serves one or more Pages, each with its own predefined messages, languages, and AI budget (§3.1). Answer customers in Sinhala, Singlish, or English, or in another language an admin adds (LANG-04), using predefined messages that admins manage in the dashboard, with the customer's first name where the message calls for it. Pass everything else silently to the human team in Meta Business Suite. Send every automated reply to a human review queue after it goes out. Give the owner a local dashboard with an enforceable AI budget.
+Reduce repetitive support work for the business's Facebook Pages. One installation serves one or more Pages, each with its own predefined messages, languages, and AI budget (§3.1). Answer customers in Sinhala, Singlish, or English, or in another language an admin adds (LANG-04), using predefined messages that admins manage in the dashboard, with the customer's first name where the message calls for it. A message can carry pictures, videos, and voice recordings that admins upload (MSG-CAT-04). Pass everything else silently to the human team in Meta Business Suite. Send every automated reply to a human review queue after it goes out. Give the owner a local dashboard with an enforceable AI budget.
 
 Guide customers with buttons and exact rules first. Use a model only to choose a predefined message for free text that rules cannot decide. The model never writes customer-facing text.
 
@@ -35,7 +35,8 @@ The Page addresses customers by name in 5,470 of its 14,341 text messages, acros
 | Reply review | Every automated reply Meta accepts goes to the review queue. Review never delays sending. |
 | Live budget | One cap per Page. Calendar month in UTC, measured in USD of AI Gateway model usage before credits and taxes. A new Page starts paused until an admin sets its cap. All Pages share one live Gateway key (BUD-08). |
 | Reaching the cap | Pause every automated reply on that Page, including button and rule replies. Other Pages keep running. Keep intake, staff work, review, and label sync active. |
-| Images and voice notes | Silent handoff, including when sent with text. Staff send the first response. |
+| Customer images and voice notes | Silent handoff, including when sent with text. Staff send the first response. Understanding customer media is a later option (`futurework.md`). |
+| Files in replies | A predefined message can carry up to three pictures, videos, or voice recordings per language, uploaded by admins, sent before or after its text (MSG-CAT-04). |
 | Customer reply channel | Messenger. Staff reply in Meta Business Suite. |
 | Model | Test a pinned Jev version through Vercel AI Gateway. Enable it live only after evaluation and privacy approval. |
 | Handoff ownership | Local state blocks the bot. The Meta label makes the conversation visible to staff. |
@@ -134,14 +135,19 @@ Every handoff is silent. The customer receives no automated message saying a per
 | ID | Generated, stable, never reused. |
 | Name and description | Staff-facing name. The description says when the message fits and is what the model sees. |
 | Page | The Page the message belongs to. Set at creation, never changed. |
-| Language variants | Text for each language the Page uses (by default `si`, `si-Latn`, and `en`). Up to Meta's text length limit. |
+| Language variants | Text, files, or both for each language the Page uses (by default `si`, `si-Latn`, and `en`). Text up to Meta's text length limit. |
+| Files | Up to three pictures, videos, or voice recordings per language, and whether the text goes before or after them (MSG-CAT-04). |
 | No-name versions | Required for each variant that contains `{first_name}` (§4.4). |
 | Triggers | Exact phrases, button payloads, and required context, such as “only after the link offer.” |
 | Buttons | Optional quick replies with labels in each language and fixed payloads (§4.5). |
 | Links | Must match the administrator's allowlist of domains. |
 | Flags | Enabled or disabled. Available to the model or rules-only. |
 
-**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, and invalid buttons. Preview shows each variant with a sample name and with no name. Messages belong to one Page. An admin can copy a message to another Page, which creates a disabled copy there. Admins can also export a Page's messages to a CSV file and import one into a Page: the import is checked first, saves nothing until confirmed, is all-or-nothing with the same checks as the editor, and never changes a message's status. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
+**MSG-CAT-02 · Manage in the dashboard.** Admins create, edit, preview, enable, and disable messages. Changes apply to the next decision without a restart. Each save creates an immutable version with the editor and time. Every sent reply stores the message ID, version, and exact rendered text. The editor rejects unknown placeholders, links outside the allowlist, missing no-name versions, over-length text, invalid buttons, and files of the wrong type or size. Preview shows each variant with a sample name and with no name. Messages belong to one Page. An admin can copy a message to another Page, which creates a disabled copy there. Admins can also export a Page's messages to a CSV file and import one into a Page: the import is checked first, saves nothing until confirmed, is all-or-nothing with the same checks as the editor, and never changes a message's status. The CSV file lists a message's file names, but files are added, replaced, and removed only in the dashboard; an import keeps them. A message can be enabled with at least one language variant. A turn in a language with no variant goes to staff with reason `NO_VARIANT`. Disabling a message stops new selections and cancels unsent replies that use it. Messages that have been sent are archived, never deleted, so history stays complete.
+
+**MSG-CAT-04 · Files in messages.** An administrator can attach up to three files to each language variant of a message: pictures (JPEG, PNG, GIF), videos (MP4), or voice recordings (MP3, M4A), each at most 25 MB (Meta's limit). A "same files for all languages" choice copies one set to every variant. Each message says whether its text goes before or after its files. A variant may have files and no text. Files are part of the message version: saving a change creates a new version, and old versions keep their files so history stays complete. Preview shows the files in order. Files are the business's own content, kept in the local database and its backups. Customers never upload files through this feature, and customer media is still never downloaded (§9).
+
+**MSG-08 · Send a message's files.** A reply with files goes out as one bubble per part, text and files in the message's order, with any buttons on the last bubble. All gates (MSG-05) run once, before the first bubble. Each file is uploaded to the Page once and reused until Meta's saved copy expires. If a bubble fails or its result is unknown, the remaining bubbles are not sent and the conversation goes to staff (`SEND_FAILED` or `SEND_UNCERTAIN`); a bubble is never resent blindly. Meta's acceptance of the first bubble counts as the reply being sent (review, labels, milestones).
 
 **MSG-CAT-03 · Initial messages.** Start with three to five messages drafted from the sample chats, such as the answer to the opening question, `SEND_LINK`, `REGISTRATION_STEPS`, and `REGISTRATION_VIDEO`. How-to answers about deposits, where the bank details are, uploading the receipt, withdrawals, the minimum amount, promo codes, and the first-deposit bonus may be automated messages. Payment problems, refunds, disputes, and complaints go to staff (§4.1).
 
@@ -169,7 +175,7 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 **HND-02 · Work the queue.** Show new and assigned cases, wait time, latest message, attachment type, reason, and label sync status. Staff can claim a case, open the Business Suite conversation when a supported link is available, or find it in the labeled Meta inbox. A case stays human-owned while open. Staff can resolve it with automation still paused for that contact, or explicitly return it to automation for the next eligible new message. Returning it to automation must verify that any required Meta routing state permits sending. Global resume never closes cases or replies to their backlog.
 
-**REV-01 · Review every automated reply.** When Meta accepts an automated reply, create one review item. It shows the customer turn and recent context, the message ID and version, the rendered text, the language, whether the name was used, and the decision path (button, rule, or model, with model score). Reviewers mark it Correct, Wrong message, Wrong language, Should have handed off, or Name problem, with an optional note. Review never delays or blocks sending. The customer never sees review activity. Show the review backlog and the oldest unreviewed item.
+**REV-01 · Review every automated reply.** When Meta accepts an automated reply, create one review item. It shows the customer turn and recent context, the message ID and version, the rendered text and any files sent, the language, whether the name was used, and the decision path (button, rule, or model, with model score). Reviewers mark it Correct, Wrong message, Wrong language, Should have handed off, or Name problem, with an optional note. Review never delays or blocks sending. The customer never sees review activity. Show the review backlog and the oldest unreviewed item.
 
 **REV-02 · Act on review results.** Any verdict other than Correct lets the reviewer open a handoff for that conversation in one action, with reason `REVIEW_FLAGGED`. Verdicts feed quality metrics by message, language, and decision path, and supply labeled cases to the evaluation set (§10). An administrator can switch review from all replies to a percentage sample later. The default is all replies.
 
@@ -231,7 +237,7 @@ Show model calls and spend by day, model, and outcome. Include unsuccessful call
 | Overview | New conversations, inbound messages, auto-replies accepted by Meta, open handoffs, wait times, review results, language breakdown, referral breakdown, funnel milestones, and global pause status. Filter by date, language, known ad ID or unknown source, and outcome. A health strip shows last successful webhook, Celery worker and beat heartbeats, queue lengths, oldest pending job, failed and uncertain sends, label sync backlog, and latest successful backup. |
 | Human queue and conversations | Oldest unresolved cases first by default, filters by reason and owner, claim, resolve, resume, and a supported route to Business Suite. Show age and time remaining in the standard reply window where known. Search by local conversation reference or approved contact fields. Opening a conversation shows customer text, attachment type, automated replies with message ID, version, and rendered text, button taps, known staff replies, language changes, decision reasons, ownership, and label status. Indicate partial history when staff messages are unavailable from Meta. |
 | Review queue | Unreviewed automated replies, oldest first, with the details in REV-01, verdict buttons, notes, and one-action handoff. Filters by message, language, decision path, and verdict. |
-| Predefined messages | List with enabled state, last edit, and send and review counts. Add, edit, preview with and without a name, enable, disable, and archive. Manage triggers, buttons, model availability, and the link allowlist. Show version history. Representatives can view, not edit. |
+| Predefined messages | List with enabled state, last edit, and send and review counts. Add, edit, preview with and without a name, enable, disable, and archive. Upload, replace, reorder, and remove files per language, and choose text before or after them. Manage triggers, buttons, model availability, and the link allowlist. Show version history. Representatives can view, not edit. |
 | Spend and controls | Values in §6 for each Page and the total for the shared key, cap edit and pause/resume per Page and for all Pages for administrators, review mode, and a reconciliation history. |
 | Pages and languages | Administrators add, rename, pause, resume, and remove Pages, replace a Page's token, choose each Page's languages, and switch the model on or off per Page and language. They add languages to the shared list (LANG-04). Representatives can view, not edit. |
 
@@ -276,7 +282,8 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 | Page and language | Page ID, name, encrypted token, status, languages, model languages, and Page-level settings. Shared language list with code, name, menu label, and optional alphabet. |
 | Contact and conversation | Unique Page plus PSID, first name and fetch time, last clear language, last eligible inbound time, last successful reply, ownership, state revision, and referral references. |
 | Event and message | Stable source identity, direction, type, Meta and local timestamps, safe content or attachment type, and source app when available. |
-| Predefined message and version | Page, stable message ID, immutable versions with variants, no-name versions, triggers, buttons, links, flags, editor, and time. |
+| Predefined message and version | Page, stable message ID, immutable versions with variants, no-name versions, files and their order, triggers, buttons, links, flags, editor, and time. |
+| Message file | Content stored once by checksum, type, size, original name, uploader, and time; Meta's saved-copy ID per Page with its upload time. |
 | Decision and job | Triggering turn, decision revision, rule or model metadata, message ID and version, rendered text, queue, job identity, status, claim expiry, due time, attempts, and external message ID when known. |
 | Handoff | One open row per conversation, reasons, assignee, timestamps, and resolution action. |
 | Review item | One per accepted automated reply, verdict, reviewer, note, and time. |
@@ -294,7 +301,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 - Restrict dashboard access by role and require authentication for every staff route. Protect mutating actions against CSRF, rate-limit login attempts, and use secure session handling. Escape customer content, customer names, and predefined message text in the dashboard.
 - Keep customer transcripts, names, and identifiers on the local host and in approved encrypted backups. For inference, send only the redacted context needed to choose a message. Remove names, phone numbers, bank and payment details, credentials, URLs containing identifiers, and Page-scoped IDs. Do not include customer identifiers in Gateway tags.
-- Record attachment type and time for staff. Leave media viewing to Business Suite. Do not fetch the media, send its URL or contents to a model, or store local copies.
+- Record attachment type and time for staff. Leave media viewing to Business Suite. Do not fetch customer media, send its URL or contents to a model, or store local copies. Files that admins attach to messages (MSG-CAT-04) are the business's content, not customer data; they are stored in the database and its backups and served only to signed-in staff.
 - Avoid logging raw webhook payloads, transcripts, names, prompts, media URLs, or tokens in application or container logs. Use internal IDs for diagnostics. Approve retention, deletion, backup retention, and provider data handling before live use. Require a documented way to delete local customer content, including the stored name, while retaining permitted aggregate metrics.
 - Store Page access tokens encrypted in the database, with the encryption key kept outside the database and the repository. Never show a saved token in the dashboard or logs.
 - Bind PostgreSQL and Redis to the internal Docker network only, with strong passwords. Never expose them on the host network or the tunnel.
@@ -334,6 +341,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 | T17 · Queue resilience | Killing a worker mid-task, flushing Redis, or restarting any service loses no acknowledged work and causes no duplicate sends. With several workers, one conversation is never processed in parallel and replies follow message order. A label backlog does not delay replies. |
 | T18 · Multiple Pages | Two connected Pages each answer only with their own messages, buttons, and triggers. Events for an unknown or removed Page enqueue nothing. Reaching one Page's cap or pausing one Page stops only that Page. A Gateway budget rejection or drift pauses all Pages. Replies and labels use the right Page's token. A saved token never appears in the dashboard or logs. Adding a Page with a wrong token fails with a clear message. |
 | T19 · Added language | An admin adds a language and a Page uses it. The menu offers it, a menu tap selects it, and its variants and triggers send. A language with its own alphabet is recognized without the model. With the model off for that language, unmatched text goes to staff with no model call. |
+| T20 · Files in replies | An admin attaches a picture, a video, and a voice recording to a message, in one language and for all languages, with text before and after. The reply sends the bubbles in order with buttons on the last, uploads each file to the Page once, and re-uploads an expired copy. A wrong type or an oversized file cannot be saved. A failed or unknown bubble stops the rest and hands off, with no blind resend. A files-only variant sends. The review item shows the files. |
 
 ## 12. Delivery order and launch decisions
 
@@ -357,6 +365,11 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.6
+
+- Predefined messages can carry files (MSG-CAT-04, MSG-08): up to three pictures, videos, or voice recordings per language, uploaded by admins, with the text before or after them, and files-only variants. Each bubble is sent in order; a failed or unknown bubble stops the rest and hands off. Files are stored in the database and backups; the CSV shows file names only. Changes to MSG-CAT-01, MSG-CAT-02, REV-01, §7, DATA-01, §9, and new test T20 (user, 2026-11-21).
+- Understanding customer images, voice notes, and videos stays out of V1 and is recorded as a later option in `futurework.md`.
 
 ### 2.5
 
