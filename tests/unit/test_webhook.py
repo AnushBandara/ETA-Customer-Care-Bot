@@ -19,6 +19,19 @@ from tests.support import webhook as wh
 client = TestClient(main.app)
 
 
+@pytest.fixture(autouse=True)
+def connected(monkeypatch):
+    """The connected Pages, without a database: only the test Page (design §26.3)."""
+    asked = []
+
+    def ids(wanted=()):
+        asked.append(list(wanted))
+        return frozenset({wh.TEST_PAGE_ID})
+
+    monkeypatch.setattr(main, "connected_ids", ids)
+    return asked
+
+
 @pytest.fixture
 def batches(monkeypatch):
     seen = []
@@ -170,3 +183,10 @@ def test_debounce_setting(value, expected):
             return value
 
     assert get_int_setting(Session(), "debounce_ms", ingest.DEFAULT_DEBOUNCE_MS) == expected
+
+
+def test_entries_of_other_pages_are_dropped_and_their_ids_asked_about(batches, connected):
+    raw, headers = wh.signed(wh.event(wh.text("u1", "a", page_id="999"), page_id="999"))
+    assert client.post(main.PATH, content=raw, headers=headers).status_code == 200
+    assert batches == [[]]  # nothing for a Page that is not connected (MSG-01)
+    assert connected[-1] == ["999"]  # so a Page just added is looked up again
