@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.alerts.health import STALE
 from app.budget.blockers import active_blockers
 from app.config import get_settings
+from app.dashboard import charts
 from app.dashboard.auth import Rep
 from app.dashboard.common import now, page, scope_ids
 from app.db.session import transaction
@@ -98,7 +99,33 @@ FROM handoffs h JOIN convs ON convs.id = h.conversation_id
 WHERE h.opened_at >= :start AND h.opened_at < :end
 """
 
+# The same counts per local day, for the chart.
+DAILY = {
+    "Customer messages": """
+        SELECT date(timezone(:tz, e.meta_ts)), count(*) FROM events e
+        JOIN convs ON convs.id = e.conversation_id
+        WHERE e.direction = 'in' AND e.actionable AND e.meta_ts >= :start AND e.meta_ts < :end
+        GROUP BY 1""",
+    "Auto-replies": """
+        SELECT date(timezone(:tz, o.accepted_at)), count(*) FROM outbound_messages o
+        JOIN convs ON convs.id = o.conversation_id
+        WHERE o.status = 'sent' AND o.accepted_at >= :start AND o.accepted_at < :end
+        GROUP BY 1""",
+    "Handoffs": """
+        SELECT date(timezone(:tz, h.opened_at)), count(*) FROM handoffs h
+        JOIN convs ON convs.id = h.conversation_id
+        WHERE h.opened_at >= :start AND h.opened_at < :end GROUP BY 1""",
+}
+
 router = APIRouter()
+
+
+def daily(session, params: dict, first: date, last: date) -> dict:
+    series = [
+        (name, dict(session.execute(text(CONVS + sql), params).all()))
+        for name, sql in DAILY.items()
+    ]
+    return charts.per_day(charts.days_between(first, last), series)
 
 
 def period(start: str, end: str, today: date) -> tuple[date, date]:
@@ -188,6 +215,7 @@ def overview_page(request: Request, staff: Rep, start: str = "", end: str = "",
             "end": datetime.combine(last + timedelta(days=1), time(), tz),
         }
         view = metrics(session, params)
+        chart = daily(session, {**params, "tz": tz.key}, first, last)
         status = health(session)
         blockers = active_blockers(session)
         sources = session.scalars(
@@ -196,6 +224,6 @@ def overview_page(request: Request, staff: Rep, start: str = "", end: str = "",
                 "WHERE first_referral->>'ad_id' IS NOT NULL ORDER BY 1 LIMIT 200"
             )
         ).all()
-    return page(request, "overview.html", staff, m=view, h=status, blockers=blockers,
+    return page(request, "overview.html", staff, m=view, chart=chart, h=status, blockers=blockers,
                 first=first, last=last, filters=filters, languages=languages,
                 outcomes=OUTCOMES, sources=sources)  # fmt: skip

@@ -23,6 +23,32 @@
     });
   });
 
+  // Phones: the menu button slides the sidebar in; the shade, Escape, or a link closes it.
+  function setNav(open) {
+    var opener = document.getElementById("nav-open");
+    var scrim = document.getElementById("nav-scrim");
+    if (!opener || !scrim) return;
+    document.body.classList.toggle("nav-open", open);
+    opener.setAttribute("aria-expanded", open ? "true" : "false");
+    scrim.hidden = !open;
+  }
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("#nav-open")) setNav(!document.body.classList.contains("nav-open"));
+    else if (event.target.closest("#nav-scrim, .sidebar nav a")) setNav(false);
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && document.body.classList.contains("nav-open")) {
+      setNav(false);
+      document.getElementById("nav-open").focus();
+    }
+  });
+
+  // A select marked data-autosubmit sends its form when changed; the button stays for
+  // keyboards and for browsers without script.
+  document.addEventListener("change", function (event) {
+    if (event.target.matches("select[data-autosubmit]")) event.target.form.requestSubmit();
+  });
+
   document.addEventListener("DOMContentLoaded", function () {
     var button = document.getElementById("theme-toggle");
     if (!button) return;

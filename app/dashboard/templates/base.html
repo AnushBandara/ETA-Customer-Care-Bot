@@ -13,68 +13,75 @@
   <script src="{{ asset('theme.js') }}"></script>
   <script src="{{ asset(htmx) }}" defer></script>
 </head>
-<body{% if staff %} hx-headers='{{ {"X-CSRF-Token": staff.csrf_token} | tojson }}'{% endif %}>
+<body{% if staff %} class="has-nav" hx-headers='{{ {"X-CSRF-Token": staff.csrf_token} | tojson }}'{% endif %}>
   <a class="skip" href="#main">Skip to the content</a>
   {% if staff %}
   {% set path = request.url.path %}
   {% set status = live() %}
-  {% set tabs = [("/", "Overview", "grid"), ("/queue", "Queue", "inbox"), ("/conversations", "Conversations", "chat"),
-                 ("/reviews", "Reviews", "check-circle"), ("/messages", "Messages", "file-text"), ("/spend", "Spend", "dollar")] %}
-  {% set tabs = tabs + [("/pages", "Pages", "layers")] %}
-  {% if staff.role == "admin" %}{% set tabs = tabs + [("/settings", "Settings", "sliders"), ("/users", "Users", "users")] %}{% endif %}
+  {% set groups = [("Daily work", [("/", "Overview", "grid"), ("/queue", "Queue", "inbox"),
+                                   ("/conversations", "Conversations", "chat"), ("/reviews", "Reviews", "check-circle")]),
+                   ("Setup", [("/messages", "Messages", "file-text"), ("/spend", "Spend", "dollar"), ("/pages", "Pages", "layers")]
+                             + ([("/settings", "Settings", "sliders"), ("/users", "Users", "users")] if staff.role == "admin" else []))] %}
   {% set choice = page_choice(request) %}
-  <header class="bar">
-    <div class="bar-inner">
-      <a class="brand" href="/"><span class="brand-mark">{{ icon("chat") }}</span><span class="brand-name">ETA Support</span></a>
-      <nav class="main" aria-label="Main">
-        {% for href, label, symbol in tabs %}
-        <a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href ~ "/")) %} aria-current="page"{% endif %}>
-          {{ icon(symbol) }}<span>{{ label }}</span>
-          {%- if href == "/queue" %} {{ badge("nav-queue-count", status.cases, "open cases", "alert") }}{% endif %}
-          {%- if href == "/reviews" %} {{ badge("nav-reviews-count", status.reviews, "waiting for review") }}{% endif %}
-        </a>
-        {% endfor %}
-      </nav>
-      <div class="bar-end">
-        {% if choice.pages|length > 1 %}
-        {# Which Page the lists show; kept in a cookie for this browser (§26.7). #}
-        <form method="post" action="/page-filter" class="page-switch">
-          <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-          <input type="hidden" name="next" value="{{ request.url.path }}">
-          <label><span class="sr-only">Page</span>
-            <select name="page_id" aria-label="Show Page">
-              <option value=""{% if not choice.chosen %} selected{% endif %}>All Pages</option>
-              {% for id, name in choice.pages %}<option value="{{ id }}"{% if id == choice.chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
-            </select>
-          </label>
-          <button type="submit" class="small secondary">Show</button>
-        </form>
-        {% endif %}
-        {{ pill(status) }}
-        <details class="menu">
-          <summary aria-label="Account menu">{{ avatar(staff.name) }}<span class="who-name">{{ staff.name }}</span>{{ icon("chevron-down") }}</summary>
-          <div class="menu-panel">
-            <div class="menu-head">
-              <strong>{{ staff.name }}</strong>
-              <span class="muted">{{ staff.email }}</span>
-              <span class="chip">{{ staff.role }}</span>
-            </div>
-            <button type="button" id="theme-toggle" class="menu-item" aria-pressed="false" title="Switch theme">
-              <span class="theme-moon">{{ icon("moon") }}<span>Dark theme</span></span>
-              <span class="theme-sun">{{ icon("sun") }}<span>Light theme</span></span>
-            </button>
-            <form method="post" action="/logout">
-              <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
-              <button type="submit" class="menu-item">{{ icon("log-out") }}<span>Sign out</span></button>
-            </form>
-          </div>
-        </details>
-      </div>
-    </div>
-    {# The header's live numbers and the automation light, asked for again every 20 s. The
-       answer swaps them in place by id and does not extend the session (live.py). #}
-    <span hidden hx-get="/live" hx-trigger="every 20s" hx-swap="none"></span>
+  {# Phones: a slim top bar with a button that slides the sidebar in (theme.js). #}
+  <header class="topbar">
+    <button type="button" class="ghost icon-btn" id="nav-open" aria-controls="sidebar" aria-expanded="false">{{ icon("menu") }}<span class="sr">Open the menu</span></button>
+    <a class="brand" href="/"><span class="brand-mark">{{ icon("chat") }}</span><span class="brand-name">ETA Support</span></a>
   </header>
+  <div class="scrim" id="nav-scrim" hidden></div>
+  <aside class="sidebar" id="sidebar" aria-label="Main menu">
+    <a class="brand" href="/"><span class="brand-mark">{{ icon("chat") }}</span><span class="brand-text"><span class="brand-name">ETA Support</span><span class="brand-sub">Messenger support</span></span></a>
+    <nav class="main" aria-label="Main">
+      {% for title, tabs in groups %}
+      <p class="nav-group">{{ title }}</p>
+      {% for href, label, symbol in tabs %}
+      <a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href ~ "/")) %} aria-current="page"{% endif %}>
+        {{ icon(symbol) }}<span class="nav-label">{{ label }}</span>
+        {%- if href == "/queue" %} {{ badge("nav-queue-count", status.cases, "open cases", "alert") }}{% endif %}
+        {%- if href == "/reviews" %} {{ badge("nav-reviews-count", status.reviews, "waiting for review") }}{% endif %}
+      </a>
+      {% endfor %}
+      {% endfor %}
+    </nav>
+    <div class="sidebar-foot">
+      {% if choice.pages|length > 1 %}
+      {# Which Page the lists show; kept in a cookie for this browser (§26.7). #}
+      <form method="post" action="/page-filter" class="page-switch">
+        <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+        <input type="hidden" name="next" value="{{ request.url.path }}">
+        <label for="page-switch-select" class="nav-group">Showing</label>
+        <div class="page-switch-row">
+          <select id="page-switch-select" name="page_id" data-autosubmit>
+            <option value=""{% if not choice.chosen %} selected{% endif %}>All Pages</option>
+            {% for id, name in choice.pages %}<option value="{{ id }}"{% if id == choice.chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="small secondary">Show</button>
+        </div>
+      </form>
+      {% endif %}
+      {{ pill(status) }}
+      <details class="menu">
+        <summary aria-label="Account menu">{{ avatar(staff.name) }}<span class="who"><span class="who-name">{{ staff.name }}</span><span class="who-role">{{ staff.role }}</span></span>{{ icon("chevron-down") }}</summary>
+        <div class="menu-panel">
+          <div class="menu-head">
+            <strong>{{ staff.name }}</strong>
+            <span class="muted">{{ staff.email }}</span>
+          </div>
+          <button type="button" id="theme-toggle" class="menu-item" aria-pressed="false" title="Switch theme">
+            <span class="theme-moon">{{ icon("moon") }}<span>Dark theme</span></span>
+            <span class="theme-sun">{{ icon("sun") }}<span>Light theme</span></span>
+          </button>
+          <form method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
+            <button type="submit" class="menu-item">{{ icon("log-out") }}<span>Sign out</span></button>
+          </form>
+        </div>
+      </details>
+    </div>
+    {# The live numbers and the automation light, asked for again every 20 s. The answer
+       swaps them in place by id and does not extend the session (live.py). #}
+    <span hidden hx-get="/live" hx-trigger="every 20s" hx-swap="none"></span>
+  </aside>
   {% endif %}
   <main id="main" tabindex="-1" class="{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}

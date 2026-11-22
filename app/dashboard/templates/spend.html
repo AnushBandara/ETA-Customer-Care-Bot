@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import page_head, alert, stat, meter, chip, empty with context %}
+{% from "_ui.html" import page_head, alert, stat, meter, chip, empty, day_chart with context %}
 {% block title %}Spend · ETA Support{% endblock %}
 {% block content %}
 {% set admin = staff.role == "admin" %}
@@ -63,6 +63,12 @@
 {% endfor %}
 
 <section class="card">
+  <h2>AI cost per day</h2>
+  <p class="card-sub">Model calls this month for the Pages in view, confirmed and estimated. Point at a day to see its cost.</p>
+  {{ day_chart(chart, "AI cost per day this month", money=True) }}
+</section>
+
+<section class="card">
   <h2>Every Page and the shared AI key</h2>
   <div class="stats">
     {{ stat("All Pages, recorded", local_total|usd, "this month") }}
@@ -116,7 +122,6 @@
       <button type="submit">Save</button>
     </form>
   </section>
-</div>
 <section class="card">
   <h2>Record the Gateway total</h2>
   <p class="muted">Enter this month's total for the shared live key from the Vercel dashboard. It is checked against every Page added up. Tick uncertain calls that the total already includes.</p>
@@ -132,6 +137,7 @@
     <button type="submit">Record</button>
   </form>
 </section>
+</div>
 {% else %}
 <section class="card"><p>Review mode: {{ "a " ~ review_percent ~ "% sample" if review_mode == "sample" else "every reply" }}.</p></section>
 {% endif %}

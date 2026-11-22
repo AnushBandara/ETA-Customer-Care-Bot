@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.36 draft · **Date** 22 November 2026  
+**Version** 1.37 draft · **Date** 22 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.8](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1482,6 +1482,8 @@ The queue page refreshes its list every 10 s with `hx-trigger="every 10s"` on th
 
 **Look and header (v1.26).** The dashboard has one stylesheet (`app.css`), a small theme script (`theme.js`), an icon sprite, and shared template pieces (`_ui.html`). It follows the computer's light or dark setting, and the account menu can override it for this browser. It works on phones: the tables of the queue and conversation lists turn into cards. The header shows on every page: the tabs with the current one marked, the count of open cases and of reviews waiting, and an automation light (on, or stopped with the reason as its tooltip) that links to Spend. Those parts are drawn with the page and renewed by `GET /live`. **The poll checks the session without extending it** (`require(slide=False)`), so a tab nobody uses still times out after 12 hours (§16.1); the queue's own refresh still extends it. A poll after the session ended sends the whole page to the sign-in. Static files are asked for as `/static/<name>?v=<hash of the content>` and kept by the browser for a year (`Cache-Control: immutable`), so an upgrade changes the URL and never mixes old styles with new pages. The page rules stay: no inline script or style, no web fonts or CDN (§3.4).
 
+**Sidebar and charts (v1.37).** The tabs moved from a top bar into a left sidebar, in two groups (Daily work, Setup), with the counts, the Page switcher, the automation light, and the account menu at its foot. On screens under 1024 px a slim top bar with a menu button slides the sidebar in (`theme.js`; Escape, the shade, or a link closes it). The Page switcher sends its form as soon as a Page is picked; its button stays for keyboards. The colour is indigo. Overview shows its numbers as one row of tiles and adds a per-day chart; Spend adds an AI-cost-per-day chart (§16.4). Routes, form fields, and roles are unchanged.
+
 ### 16.3 Business Suite link
 
 B3 found no stable deep link from a PSID (the inbox address uses an ID the webhook never provides; `Docs/meta-feasibility.md`). So the conversation page shows the customer's name and the `Human Needed` label, so staff can find the chat in the labeled Business Suite inbox [HND-02].
@@ -1498,6 +1500,8 @@ All dashboard numbers are SQL over the tables above. No metrics service is used.
 | Wait time | `claimed_at − opened_at` and `resolved_at − opened_at`, as median and p90 |
 | Review quality | `correct` ÷ reviewed, by message, language, and path |
 | Funnel | `milestones` per kind, once per contact, with the cohort window shown |
+
+**Per-day charts (v1.37).** Overview draws customer messages, auto-replies, and handoffs per local day over the chosen period, with the same filters as the numbers. Spend draws the live model cost per local day this month for the Pages in view. `app/dashboard/charts.py` sizes the shapes and the template draws them as SVG, so there is no chart library and no script (the CSP is unchanged). Labels sit in HTML around the drawing; each day has a hover box with its values, and a "Show as a table" view lists the same numbers. The three line colours were checked for colour-blind separation in both themes. A one-day period shows a note instead of a chart.
 | Spend | §15 values, with estimate and confirmed markers |
 
 ---
@@ -1786,6 +1790,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Language detector (v1.34, requirements v2.8) | Per Page: word lists (default), AI when unsure, or AI for every message. A small pinned model (Jev with only a language question, or Gemini 2.5 Flash-Lite, chosen in S27 by evaluation) answers before the decide lock, at most once per event (`events.ai_language`); failures fall back to the word lists. `model_attempts.task` gains `detect`. Language accuracy is measured against the staff reply's language (`eval.cases.reply_language`), not the word lists' own labels. See §29. |
 | No Gateway tags (v1.35) | S27.1 found that the Gateway bills each request tag ($0.000075 a tag; two tags cost about 8 times the model) and that the recorded `cost` left this out, so budgets under-counted. Requests now carry no tags (user, 2026-11-22), and the recorded cost is the Gateway's billed total with any surcharge (§10.1). |
 | Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
+| Dashboard sidebar and charts (v1.37) | A left sidebar replaces the top bar (a slide-in menu on phones), indigo colours, Overview tiles in one row, and two server-drawn per-day charts: Overview (messages, auto-replies, handoffs) and Spend (AI cost). No new route, library, or script exception. Tests cover the chart sizes and that both screens show their charts. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
