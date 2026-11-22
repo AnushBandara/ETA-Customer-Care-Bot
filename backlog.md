@@ -867,6 +867,12 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Docs:** design 1.35 → 1.36 (§29, §10.1, §19.1, §24), runbook 1.3 → 1.4 (choose the detector), model evaluation 1.1 → 1.2, plan progress, `CLAUDE.md`, `futurework.md`.
 - **Files:** `migrations/versions/0011_language_detector.py`, `app/routing/{detect,decide,model_client,translate}.py`, `app/budget/ledger.py`, `app/config.py`, `app/db/models/{pages,conversations,budget,eval}.py`, `app/pages.py`, `app/evaluation/{detect_eval,labels}.py`, `app/dashboard/pages_ui.py`, `app/dashboard/templates/{page,reviews,conversation}.html`, `tests/fakes/gateway.py`, `tests/support/flow.py`, `tests/unit/{test_detect,test_decide,test_model}.py`, `tests/integration/{test_detect,test_screens}.py`, `tests/acceptance/test_acceptance.py`, `docker-compose.test.yml`, `.env.example`, `Docs/*`, backups `Docs/technical-design.v1.35.md`, `Docs/runbook.v1.3.md`, `Docs/model-evaluation.v1.1.md`.
 
+### 56. Translate to English first: on for Sinhala on the test Page (chore/test-page-sinhala-translation)
+
+- **Asked (2026-11-22):** "switch on translate to English for Sinhala on the test Page".
+- **Done:** `update_page` (audited, as the dashboard does) set `translate_languages = {si}` on the temporary test Page. The gate passed: run 16 with translation scored 309 Sinhala cases, 95.1% right. Singlish and English stay off. Only Sinhala turns that reach the AI are translated; rules and buttons are unchanged. Turn it off on the Pages screen (untick the box).
+- **Files:** `backlog.md` (database setting only, no code).
+
 ---
 
 ## Current state
