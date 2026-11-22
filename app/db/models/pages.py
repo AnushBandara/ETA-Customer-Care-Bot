@@ -31,7 +31,12 @@ class Language(Base):
 class Page(Base):
     __tablename__ = "pages"
     # A paused Page is an active Page with a MANUAL_PAUSE blocker (§15.6); removed keeps history.
-    __table_args__ = (CheckConstraint("status IN ('active','removed')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('active','removed')", name="status"),
+        CheckConstraint(
+            "language_detector IN ('words','ai_unsure','ai_always')", name="language_detector"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True)  # the Meta Page ID
     name: Mapped[str]
@@ -45,6 +50,8 @@ class Page(Base):
     model_languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     # Translate first (§28): a subset of model_languages.
     translate_languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # How a turn's language is found (§29): words, ai_unsure, or ai_always.
+    language_detector: Mapped[str] = mapped_column(server_default="words")
     menu_human_label: Mapped[str] = mapped_column(server_default=DEFAULT_HUMAN_LABEL)
     # [{"question": "...", "payload": "BTN:<id>" or "GET_STARTED"}]
     ice_breakers: Mapped[Any] = mapped_column(server_default=text("'[]'"))

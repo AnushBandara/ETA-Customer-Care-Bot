@@ -345,3 +345,25 @@ def test_t21_a_translated_turn_is_chosen_from_english_and_answered_as_before():
     say("acc-t21b", "plain please")  # a rule: no translation
     assert texts("acc-t21b") == ["Here it is"]
     assert decisions("acc-t21b")[-1].translation_status is None
+
+
+# --- T22 language detector ----------------------------------------------------------------------
+
+
+def test_t22_an_unsure_turn_asks_the_ai_detector_and_a_sure_one_does_not():
+    from tests.support.flow import PAGE
+
+    sql("INSERT INTO model_prices VALUES ('test-det-v1', 'test-detect', 100000, 400000, now()) "
+        "ON CONFLICT DO NOTHING")  # fmt: skip
+    sql("UPDATE pages SET language_detector = 'ai_unsure' WHERE id = :p", p=PAGE)
+    GATEWAY.script({"language": "en", "cost": 0.00001})  # the detector; the rest default
+    say("acc-t22", "qwrt zxcv")
+    d = decisions("acc-t22")[-1]
+    assert (d.language, d.language_reason) == ("en", "ai")
+    detections = "SELECT count(*) FROM model_attempts WHERE task = 'detect'"
+    assert sql(detections).scalar() == 1
+    body = GATEWAY.calls("/chat/completions")[0]["body"]
+    assert body["response_format"]["json_schema"]["name"] == "language"
+    say("acc-t22b", "mata app eka download karanna one")  # sure: Singlish
+    assert decisions("acc-t22b")[-1].language_reason == "detected"
+    assert sql(detections).scalar() == 1  # no second detection

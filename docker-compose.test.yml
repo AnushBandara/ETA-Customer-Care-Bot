@@ -76,6 +76,9 @@ services:
       AI_PRICE_VERSION: test-v1
       TRANSLATE_MODEL: test-translate
       TRANSLATE_PRICE_VERSION: test-tr-v1
+      DETECT_MODEL: test-detect
+      DETECT_API: chat
+      DETECT_PRICE_VERSION: test-det-v1
       TELEGRAM_BASE_URL: http://fake-telegram:8000
       TELEGRAM_BOT_TOKEN: "123456:test-telegram-token"
       TELEGRAM_CHAT_ID: "-100"

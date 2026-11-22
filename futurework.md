@@ -26,6 +26,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 
 | Item | When | Source | Added |
 | --- | --- | --- | --- |
+| Fluent labels for the language detector's unclear turns (about 113 in the tune split) | Before switching a real Page to AI detection, or if the AI's answers look wrong in review. The staff reply's language separates Sinhala script from Singlish poorly, so only a fluent reviewer can say how often the AI is right on unclear turns. | S27 evaluation, design §29.5 | 2026-11-22 |
 | Replace the ad's pre-filled opener with ice-breaker buttons | If step 1 confirms the opener comes from an ad template. | Requirements §1 evidence, BTN-02 | 2026-11-09 |
 | Automatic Gateway spend reconciliation via API | If Vercel offers a usable usage API. V1 uses a manual weekly entry. | BUD-07, design §15.4 | 2026-11-09 |
 | Check the ad referral and whether the opener is an ad template message (B3 item 10) | In the rules-only pilot (S20), from the first real ad messages, or with a small test ad on the test Page. | B3 | 2026-11-11 |

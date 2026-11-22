@@ -10,6 +10,9 @@ Script shortcuts:
   generic error
 - a translation request (schema `translation`, design §28) answers "EN: <text>" for each
   message, or the step's `translations` list
+- a language-only request (schema `language`, design §29) answers the step's `language`
+  (default en); on /v1/decisions a request with only the `language` question answers it
+  with the step's `probability` (default 0.9)
 
 On /v1/decisions the same shortcuts apply: `suitability` sets the chosen option's
 probability (high 0.95, medium 0.6, low 0.3), `probability` sets it exactly, and `cost` is
@@ -47,7 +50,9 @@ def create_app() -> FastAPI:
             return JSONResponse(INVALID_BODY, status_code=400)
         if "content" in step:
             content = step["content"]
-        elif _translation(call["body"]):
+        elif _schema(call["body"]) == "language":  # the language detector (design §29)
+            content = json.dumps({"language": step.get("language", "en")})
+        elif _schema(call["body"]) == "translation":
             # Translate first (design §28): "EN: <text>" per message, or the scripted list.
             texts = json.loads(call["body"]["messages"][-1]["content"])["messages"]
             content = json.dumps(
@@ -79,9 +84,8 @@ def create_app() -> FastAPI:
             "usage": usage,
         }
 
-    def _translation(body: dict) -> bool:
-        schema = (body.get("response_format") or {}).get("json_schema") or {}
-        return schema.get("name") == "translation"
+    def _schema(body: dict) -> str | None:
+        return ((body.get("response_format") or {}).get("json_schema") or {}).get("name")
 
     @app.post("/v1/decisions")
     async def decisions(request: Request):
@@ -100,12 +104,15 @@ def create_app() -> FastAPI:
             return {"type": "choice", "name": name, "choice": value,
                     "probabilities": [{"value": value, "probability": p}]}  # fmt: skip
 
+        questions = [q.get("name") for q in call["body"].get("questions") or []]
+        if questions == ["language"]:  # the language detector (design §29)
+            answers = [answer("language", out["language"], step.get("probability", 0.9))]
+        else:
+            answers = [answer("choice", out["choice"], chosen),
+                       answer("language", out["language"], 0.9)]  # fmt: skip
         body = {
             "model": call["body"].get("model", "fake-model"),
-            "answers": [
-                answer("choice", out["choice"], chosen),
-                answer("language", out["language"], 0.9),
-            ],  # fmt: skip
+            "answers": answers,
             "usage": {
                 "input_tokens": step.get("tokens_in", 300),
                 "output_tokens": step.get("tokens_out", 20),

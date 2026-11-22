@@ -43,6 +43,7 @@
     <div>
       {{ chip("button" if row.decision.path == "payload" else row.decision.path, "info") }}
       {{ chip(out.language) }}
+      {% if row.decision.language_reason == "ai" %}<span class="muted">language found by the AI</span>{% endif %}
       {% if out.used_name %}{{ chip("name used") }}{% endif %}
       {% if row.decision.suitability %}{{ chip("suitability " ~ row.decision.suitability, "" if row.decision.suitability == "high" else "warn") }}{% endif %}
     </div>

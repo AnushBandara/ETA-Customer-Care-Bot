@@ -1,5 +1,6 @@
 """The decide handler (design §9.1, §9.3, §9.5, §10.4, requirements §4.1, RPL-03).
 
+Phase 0, before the lock, asks the AI language detector where the Page uses one (§29.3).
 Phase A runs the rules under the conversation lock with no network call. A turn ends in one
 of: nothing to do (superseded, staff own it, before resume, or a language menu tap), a
 silent handoff, a `selected` decision with a queued outbound message and a `send` job, or,
@@ -36,9 +37,10 @@ from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.locks import conversation_lock
 from app.jobs.tasks import HANDLERS, call_after_commit, publish_after_commit
 from app.pages import detection_scripts, prompt_languages
-from app.routing import context, model_client, shadow, translate
+from app.routing import context, detect, model_client, shadow, translate
 from app.routing.acceptance import judge, unsendable
-from app.routing.language import Detection, Resolution, detect, resolve
+from app.routing.language import Detection, Resolution, resolve
+from app.routing.language import detect as detect_words
 from app.routing.model_client import BUILTIN, Languages, ModelOutcome
 from app.routing.normalize import normalize
 from app.routing.sensitive import HUMAN, load_terms, match
@@ -77,6 +79,9 @@ class ModelCall:
 
 
 def handle_decide(job: Job) -> None:
+    detected = detect.ask(job.ref_id)  # phase 0: a network call, so never under the lock
+    if detected != "not_text":
+        log.info("decide event %s: language %s", job.ref_id, detected)
     with transaction() as session:
         if not conversation_lock(session, job.conversation_id):
             retry_later(session, job, LOCK_WAIT, counts=False)
@@ -211,12 +216,20 @@ class Turn:
         self.session, self.conv, self.event, self.page = session, conv, event, page
         self.evaluation = evaluation
         self.translate = translate  # evaluation only: translate every model turn (§28.6)
-        detection = detect(event.text or "", detection_scripts(session, page))
+        detection = detect_words(event.text or "", detection_scripts(session, page))
         if detection.language not in page.languages and detection.confident:
             # Not a language of this Page: as if unclear (LANG-01).
             detection = Detection("unknown", False, detection.affirmation, "other_language")
         self.detection = detection
-        resolution = resolve(detection, conv)
+        if (
+            event.kind == "text"
+            and event.ai_language_status == "ok"
+            and event.ai_language in page.languages
+            and conv.language_reason != "menu"  # a menu choice wins (LANG-03)
+        ):  # the AI detector's answer from phase 0 (§29.3): a clear turn
+            resolution = Resolution(event.ai_language, "ai", event.ai_language != conv.language)
+        else:
+            resolution = resolve(detection, conv)
         if event.kind in PAYLOAD_KINDS:
             # A tapped label is not the customer's writing: it never changes the remembered
             # language, and a known language wins. Without one, the label's language is used

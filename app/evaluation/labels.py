@@ -173,7 +173,16 @@ def parse(line: int, raw: dict, turns: dict, keys: set[str]) -> dict:
         "attachment_types": turn["attachment_types"], "expected_language": language or None,
         "acceptable_keys": chosen, "handoff_required": None if not handoff else handoff == YES,
         "reason": (raw.get("reason") or "").strip() or None, "source": "export",
+        "reply_language": reply_language(turn.get("reply") or ""),
     }  # fmt: skip
+
+
+def reply_language(reply: str) -> str | None:
+    """The language of the staff's reply, by the word lists on the staff's own long, clear
+    template wording: a label the customer's turn did not make, to score detectors with
+    (design §29.5). None when the reply is missing or unclear."""
+    found = detect(reply)
+    return found.language if found.confident else None
 
 
 def import_labels(session: Session, turns: Path, labels: Path) -> int:
@@ -189,7 +198,8 @@ def import_labels(session: Session, turns: Path, labels: Path) -> int:
             problems.append(str(exc))
     if problems:
         raise LabelError("\n".join(problems))
-    labelled = ("expected_language", "acceptable_keys", "handoff_required", "reason")
+    labelled = ("expected_language", "acceptable_keys", "handoff_required", "reason",
+                "reply_language")  # fmt: skip
     for row in rows:
         statement = insert(EvalCase).values(**row)
         session.execute(

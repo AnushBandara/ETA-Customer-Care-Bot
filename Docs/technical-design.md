@@ -1,6 +1,6 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.35 draft · **Date** 22 November 2026  
+**Version** 1.36 draft · **Date** 22 November 2026  
 **Implements** [Messenger Support Agent V1 requirements, v2.8](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
@@ -1041,6 +1041,7 @@ Request settings:
 - `max_tokens` = `model_max_output_tokens`.
 - `response_format` = strict JSON schema, with `choice` as an `enum` built from the candidate keys plus `HANDOFF`.
 - Timeout of 8 s total. No retries [RPL-03].
+- One call helper, `model_client.call`, serves selection, translation (§28), and detection (§29): the purpose's key, the total timeout also set on the HTTP request, no connection is `rejected` at no cost, anything else `timeout`.
 - No Gateway tags (v1.35): the Gateway bills each tag ($0.000075 a tag, about 8 times the model's cost for two), and nothing reads them; the live and evaluation keys already separate the spend. The recorded cost is the billed total: `usage.gateway_cost` (chat) or `provider_metadata.gateway.gatewayCost` (decisions), else the model's `cost`. Never customer identifiers in a request's metadata [§9].
 
 ### 10.2 Input
@@ -1593,7 +1594,7 @@ The dashboard shows the same alerts as a banner, with the same titles.
 | `AI_GATEWAY_KEY_LIVE`, `AI_GATEWAY_KEY_EVAL` | Separate keys and Gateway budgets [BUD-07] |
 | `AI_MODEL`, `AI_PRICE_VERSION` | Pinned model and price row (S21: `typesafe-ai/jev-1.14.0`, input $0.042 per million tokens, output free) |
 | `AI_API` | `decisions` for a decision model such as Jev, `chat` for a language model (§10.1) |
-| `DETECT_MODEL`, `DETECT_API`, `DETECT_PRICE_VERSION` | The AI language detector (v1.34, §29): model, `decisions` or `chat`, and price row; chosen in S27 from Jev and Gemini 2.5 Flash-Lite |
+| `DETECT_MODEL`, `DETECT_API`, `DETECT_PRICE_VERSION` | The AI language detector (v1.34, §29): model, `decisions` or `chat`, and price row. S27 pinned Jev: `typesafe-ai/jev-1.14.0`, `decisions`, the selection model's price row |
 | `TRANSLATE_MODEL`, `TRANSLATE_PRICE_VERSION` | Pinned translation model and price row (v1.33, §28): `google/gemini-2.5-flash-lite`, `gemini-2.5-flash-lite-2026-11` |
 | `MODE` | `rules_only`, `shadow`, or `live` (§12 delivery steps) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alerts (`TELEGRAM_BASE_URL` points tests at the fake) |
@@ -1784,6 +1785,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Translate first (v1.33, requirements v2.7) | An optional translation to English before the selection model, per Page and language (`pages.translate_languages`, a subset of `model_languages`), off by default, allowed only after an evaluation run with translation. Translation model Gemini Flash-Lite through the same Gateway key and the `chat` API (user, 2026-11-21). `model_attempts.task` (`select` or `translate`); `decisions.translation`. A failure falls back to the original text. See §28. |
 | Language detector (v1.34, requirements v2.8) | Per Page: word lists (default), AI when unsure, or AI for every message. A small pinned model (Jev with only a language question, or Gemini 2.5 Flash-Lite, chosen in S27 by evaluation) answers before the decide lock, at most once per event (`events.ai_language`); failures fall back to the word lists. `model_attempts.task` gains `detect`. Language accuracy is measured against the staff reply's language (`eval.cases.reply_language`), not the word lists' own labels. See §29. |
 | No Gateway tags (v1.35) | S27.1 found that the Gateway bills each request tag ($0.000075 a tag; two tags cost about 8 times the model) and that the recorded `cost` left this out, so budgets under-counted. Requests now carry no tags (user, 2026-11-22), and the recorded cost is the Gateway's billed total with any surcharge (§10.1). |
+| Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
@@ -2111,10 +2113,10 @@ Button taps, menu taps, and attachments are never sent to the detector: a tapped
 | --- | --- |
 | `pages` | `language_detector text NOT NULL DEFAULT 'words' CHECK (language_detector IN ('words','ai_unsure','ai_always'))`. |
 | `events` | `ai_language text` and `ai_language_status text` (`ok`, `unknown`, `timeout`, `rejected`, `invalid`, `no_budget`): the AI's answer for this turn, so a retried decide job never asks twice. |
-| `model_attempts` | `task` also allows `detect`. |
+| `model_attempts` | `task` also allows `detect`; `event_id` (nullable, references `events`, partial index): the turn a detection was for, so a retry settles a reservation a crash left behind. Outcome `detected` for a language or `unknown`. |
 | `decisions` | `language_reason` may be `ai` (the AI found it). |
-| `eval.cases` | `reply_language text`: the language of the staff's reply to the turn, found by the local detector on the staff's own text (long, clear template wording), set by `labels import` from `turns.jsonl`. |
-| `settings` | `detect_max_input_tokens` (default 300), `detect_max_output_tokens` (default 20), `detect_min_probability` (default 0.5, decision models only). |
+| `eval.cases` | `reply_language text`: the language of the staff's reply to the turn, found by the local detector on the staff's own text (long, clear template wording), set by `labels import` from `turns.jsonl`. `eval.runs.route` also allows `detect`. |
+| `settings` | `detect_max_input_tokens` (default 600: Jev counts its question and choices as input, about 430 tokens in S27.1), `detect_max_output_tokens` (default 60: Gemini pads its JSON, and 20 cut answers off), `detect_min_probability` (default 0.5, decision models only). |
 
 ### 29.2 Request
 
@@ -2129,22 +2131,24 @@ Button taps, menu taps, and attachments are never sent to the detector: a tapped
 
 The AI call is a network call, so it happens **before** the decide handler takes the conversation lock (§8.5), in a phase 0:
 
-1. Phase 0 (no lock): load the event and its Page. Skip if the Page uses `words`, the event is not a text turn, or `events.ai_language_status` is already set (a retry). Run the local detector; with `ai_unsure`, skip if it is confident. Otherwise admit a `detect` attempt (§15.2, its own short transaction; not admitted means `no_budget`), call `detect_language`, settle the attempt, and save `ai_language` and `ai_language_status` on the event.
-2. Phase A (under the lock, as today): the turn's detection is the AI's language when `ai_language` is one of the Page's languages (confident, reason `ai`); otherwise the local detection as before. Everything after (`resolve`, rules, the model step, §28) is unchanged.
+1. Phase 0 (no lock): load the event and its Page. Skip if the Page uses `words` or is not active, the event is not a text turn, staff own the conversation, a newer turn superseded it, the conversation's language came from the menu (LANG-03), or phase A will hand the turn off whatever its language (a pending attachment, backlog from before a return to the bot, a paused Page, a stale turn, or a sensitive topic or request for a person): those never leave the machine. If `events.ai_language_status` is already set (a retry), settle any `detect` attempt of the event still `reserved` as `timeout` (uncertain) and skip. Run the local detector; skip a bare affirmation or a turn with no letters (no language to find), and with `ai_unsure` skip if it is confident in one of the Page's languages. Otherwise admit a `detect` attempt with the event's id (§15.2; not admitted means `no_budget`) and, in the same transaction, set `ai_language_status = 'timeout'`, so a crash during the call never asks again. Then call `detect_language`, and in one transaction settle the attempt and save `ai_language` and `ai_language_status` (`budget_rejected` is saved as `no_budget`).
+2. Phase A (under the lock, as today): for a text turn, the detection is the AI's language when `ai_language_status = 'ok'`, `ai_language` is one of the Page's languages, and the conversation's language did not come from the menu (it may have since phase 0): confident, decision reason `ai`, remembered like a clear turn. Otherwise the local detection as before. Everything after (`resolve`, rules, the model step, §28) is unchanged.
 
 So the AI changes only *which language* a turn is in; with an AI language, rules and buttons still decide the reply first.
 
 ### 29.4 Cost and time
 
-Jev: about $0.00001 and 0.5 s per detection; Gemini 2.5 Flash-Lite: about $0.00002 and 1.3 s (S26.1 measurements). With `ai_unsure`, only unsure turns pay this. With `ai_always`, every text reply waits for it; a timeout falls back within 2 s.
+Measured in S27 (with no Gateway tags): Jev about $0.000018 and 0.6 s per detection; Gemini 2.5 Flash-Lite about $0.000012 and 1.2 s, with many answers over 2 s. **Pinned: Jev** (`DETECT_MODEL=typesafe-ai/jev-1.14.0`, `DETECT_API=decisions`, the selection model's price row; user, 2026-11-22). With `ai_unsure`, only unsure turns pay this. With `ai_always`, every text reply waits for it; a timeout falls back within 2 s.
 
 ### 29.5 Evaluation
 
-`python -m app.evaluation.detect_eval --split tune --detector words|ai_unsure|ai_always [--model ID --api decisions|chat]` runs phase 0 and the local detector on each case with `AI_GATEWAY_KEY_EVAL` (no live rows) and writes an `eval.runs` row (`route = 'detect'`) with one `eval.results` row per case (`language`, `reason` = the source: words or ai, `cost_micro`, `latency_ms`). The report gives, by expected language: accuracy against `reply_language` (and against a fluent reviewer's `expected_language` where reviewed), the share sent to the AI, cost, and latency. The word lists' own pre-labels are not used to score the word lists.
+`python -m app.evaluation.detect_eval --split tune --detector words|ai_unsure|ai_always [--model ID --api decisions|chat]` runs phase 0's rules and the local detector on each text case with `AI_GATEWAY_KEY_EVAL` (no live rows, 4 calls at a time) and writes an `eval.runs` row (`route = 'detect'`) with one `eval.results` row per case: `path` = the detector, `choice` = the word lists' answer, `language` = the final answer, `reason` = its source (`words`, `ai`, or `ai_<status>` when the AI failed and the word lists answered), `cost_micro`, `latency_ms`. `--report RUN_ID ...` compares runs. By the staff reply's language, the report gives: accuracy against `reply_language`; on turns the word lists were sure of, how often the AI disagreed; on unsure turns, how many the AI named a language for; failures, cost, and median AI time. The word lists' own pre-labels are not used.
+
+S27 found that `reply_language` separates Sinhala script from Singlish poorly: staff often answer Singlish in Sinhala letters and the other way round (about a quarter of the tune split). So the choice of model rested on agreement with the word lists where they are sure (Sinhala letters are a plain fact) and on how many unsure turns each model named; a fluent reviewer's labels of the unsure turns would measure the rest (futurework).
 
 ### 29.6 Dashboard
 
-On the Page screen, **Language detection**: *Word lists*, *AI when the word lists are unsure*, or *AI for every message*, with the latest `detect` evaluation's accuracy for each choice. The conversation and review screens show *found by the AI* when `language_reason = 'ai'`. Spend shows the detection model on its own line.
+On the Page screen, **Language detection**: *Word lists*, *AI when the word lists are unsure*, or *AI for every message*, with the latest `detect` evaluation for each choice (matched the staff reply's language, sent to the AI, disagreed with sure word lists, unclear turns named). Choosing an AI detector needs `DETECT_MODEL`. The conversation and review screens show *found by the AI* when `language_reason = 'ai'`. Spend groups by model and outcome, so detections show as the detection model with outcome `detected`.
 
 ### 29.7 Privacy
 

@@ -61,3 +61,6 @@ class Event(Base):
     echo_metadata: Mapped[str | None]  # our outbound id, from Send API metadata
     actionable: Mapped[bool] = mapped_column(server_default=false())
     revision: Mapped[int | None]  # conversation revision this event created
+    # The AI language detector's answer (§29.3), so a retried job never asks twice.
+    ai_language: Mapped[str | None]
+    ai_language_status: Mapped[str | None]  # ok unknown timeout rejected invalid no_budget

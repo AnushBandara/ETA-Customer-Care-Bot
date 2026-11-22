@@ -17,7 +17,9 @@ from app.db.models.eval import EvalRun
 from app.db.models.messages import Message
 from app.db.models.pages import Language, Page, PageLabel
 from app.db.session import transaction
+from app.evaluation import detect_eval
 from app.pages import (
+    DETECTORS,
     PageError,
     add_language,
     add_page,
@@ -119,11 +121,12 @@ def _page_view(request, page_id: str, staff, notice=None, error=None, status=200
         languages = _languages(session)
         tested = translation_tested(session, page_id)
         baseline = translation_tested(session, page_id, translate=False)
+        detection = detect_eval.latest(session, page_id)
         session.expunge(found)
     return page(request, "page.html", staff, status, p=found, languages=languages, own=own,
                 keys=keys, mapped=mapped, paused=paused, notice=notice, error=error,
                 max_ice_breakers=MAX_ICE_BREAKERS, tested=tested,
-                baseline=baseline)  # fmt: skip
+                baseline=baseline, detectors=DETECTORS, detection=detection)  # fmt: skip
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)
@@ -151,6 +154,7 @@ async def change_page(request: Request, page_id: str, staff: Admin):
             languages=[str(c) for c in form.getlist("languages")],
             model_languages=[str(c) for c in form.getlist("model_languages")],
             translate_languages=[str(c) for c in form.getlist("translate_languages")],
+            language_detector=str(form.get("language_detector", "")) or None,
             human_label=str(form.get("human_label", "")),
             start_message_key=str(form.get("start_message_key", "")),
         )  # fmt: skip
