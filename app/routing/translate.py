@@ -62,7 +62,6 @@ def request_body(texts: list[str], purpose: str, request_id: uuid.UUID, max_toke
             "type": "json_schema",
             "json_schema": {"name": "translation", "strict": True, "schema": SCHEMA},
         },
-        "providerOptions": {"gateway": {"tags": [f"env:{purpose}", f"request:{request_id}"]}},
     }
 
 
@@ -98,7 +97,7 @@ def parse(response: httpx.Response, count: int) -> TranslateOutcome:
         data = response.json()
         usage = data.get("usage") or {}
         tokens_in, tokens_out = usage.get("prompt_tokens"), usage.get("completion_tokens")
-        cost = model_client._micro(usage.get("cost"))
+        cost = model_client._micro(model_client.billed(usage, "gateway_cost"))
     except (ValueError, AttributeError):
         return TranslateOutcome(status="invalid")
     if not (isinstance(tokens_in, int) and isinstance(tokens_out, int)):

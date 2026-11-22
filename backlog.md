@@ -841,6 +841,13 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Changed:** requirements 2.7 → 2.8 (decisions table, new LANG-05, EVAL-02, DATA-01, new T22, §13). Design 1.33 → 1.34 (new §29, §19.1, §21.2, §24, §26.1). Plan 1.5 → 1.6 (new stage S27 before S20). No code changed.
 - **Files:** `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`, backups `Docs/messenger-support-v1-requirements.v2.7.md`, `Docs/technical-design.v1.33.md`, `Docs/implementation-plan.v1.5.md`
 
+### 54. Gateway tag fee: no tags, count the billed total (fix/gateway-tag-fee)
+
+- **Found (2026-11-22, during the S27.1 check):** the Vercel AI Gateway bills $0.000075 for each request tag. Every AI call sent two (environment and request id), about $0.00015 a call, around 8 times the model's own cost. The recorded cost was the model's `cost` only, so Page budgets under-counted the real bill. Nothing reads the tags; the live and evaluation keys already separate the spend.
+- **Decision (user):** remove the tags from every AI request and count every fee the Gateway reports.
+- **Changed:** selection (chat and Decisions API) and translation requests carry no `providerOptions` tags. The recorded cost is the Gateway's billed total (`usage.gateway_cost` or `provider_metadata.gateway.gatewayCost`), else `cost` (`model_client.billed`). Tests updated, plus a test for the billed total. Design 1.34 → 1.35 (§10.1, §28, §29, §24).
+- **Files:** `app/routing/model_client.py`, `app/routing/translate.py`, `tests/unit/test_model.py`, `tests/unit/test_translate.py`, `tests/integration/test_model.py`, `Docs/technical-design.md`, `CLAUDE.md`, `backlog.md`
+
 ---
 
 ## Current state
@@ -848,7 +855,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.34 draft | `Docs/technical-design.md` |
+| Technical design | 1.35 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.1 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |

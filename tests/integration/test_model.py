@@ -144,7 +144,7 @@ def test_model_selection_queues_the_reply(catalog, fake_gateway):
     body = call["body"]
     assert body["model"] == "test-model"
     assert call["headers"]["authorization"] == "Bearer live-key"
-    assert body["providerOptions"]["gateway"]["tags"] == ["env:live", f"request:{a.request_id}"]
+    assert "providerOptions" not in body
     choice = body["response_format"]["json_schema"]["schema"]["properties"]["choice"]
     assert choice["enum"] == ["T_LINK", "T_STEPS", "HANDOFF"]
     content = user_content(call)
@@ -608,7 +608,7 @@ def test_shadow_hands_off_and_records_what_the_model_would_do(catalog, fake_gate
     assert (period().reserved_micro, period().settled_micro) == (0, 0)
     call = calls(fake_gateway)[0]
     assert call["headers"]["authorization"] == "Bearer eval-key"
-    assert call["body"]["providerOptions"]["gateway"]["tags"][0] == "env:shadow"
+    assert "providerOptions" not in call["body"]
 
 
 def test_shadow_judges_like_live(catalog, fake_gateway, shadow_mode):

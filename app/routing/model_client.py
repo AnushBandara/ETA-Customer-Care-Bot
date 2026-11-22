@@ -2,7 +2,7 @@
 
 The model never writes text. It returns a language, a choice from a strict enum, and a
 suitability. One request per turn, 8 s in total, no retries. Only redacted text and message
-keys are sent; tags carry the environment and the attempt's request id, nothing else.
+keys are sent, with no Gateway tags (each tag is billed, design §10.1).
 """
 
 import json
@@ -123,8 +123,6 @@ def request_body(content: dict, keys: list[str], purpose: str, request_id: uuid.
                 "schema": response_schema(keys, languages),
             },  # fmt: skip
         },
-        # ponytail: tag field unverified; step 4 checks the real Gateway (design §24).
-        "providerOptions": {"gateway": {"tags": [f"env:{purpose}", f"request:{request_id}"]}},
     }
 
 
@@ -163,7 +161,6 @@ def decision_body(content: dict, keys: list[str], purpose: str, request_id: uuid
             {"type": "choice", "name": "language", "choices": language_choices(languages),
              "instructions": "Which language is the latest customer turn written in?"},
         ],
-        "providerOptions": {"gateway": {"tags": [f"env:{purpose}", f"request:{request_id}"]}},
     }  # fmt: skip
 
 
@@ -221,9 +218,8 @@ def parse_decision(
         data = response.json()
         usage = data.get("usage") or {}
         tokens_in, tokens_out = usage.get("input_tokens"), usage.get("output_tokens")
-        cost = _micro(
-            _number(((data.get("provider_metadata") or {}).get("gateway") or {}).get("cost"))
-        )
+        gateway = (data.get("provider_metadata") or {}).get("gateway") or {}
+        cost = _micro(_number(billed(gateway, "gatewayCost")))
         answers = {a.get("name"): a for a in data.get("answers") or [] if isinstance(a, dict)}
     except (ValueError, AttributeError, TypeError):
         return ModelOutcome(status="invalid")
@@ -251,6 +247,12 @@ def parse_decision(
     )
 
 
+def billed(fields: dict, total: str):
+    """What the Gateway bills for the call: its total with any surcharge (`total`), else the
+    model's cost (design §10.1)."""
+    return fields[total] if fields.get(total) is not None else fields.get("cost")
+
+
 def _number(value) -> float | None:
     """The decision cost in USD: a string in the Gateway's answers, a number accepted too."""
     if isinstance(value, int | float) and not isinstance(value, bool):
@@ -273,7 +275,7 @@ def parse(
         data = response.json()
         usage = data.get("usage") or {}
         tokens_in, tokens_out = usage.get("prompt_tokens"), usage.get("completion_tokens")
-        cost = _micro(usage.get("cost"))
+        cost = _micro(billed(usage, "gateway_cost"))
     except (ValueError, AttributeError):
         return ModelOutcome(status="invalid")
     if not (isinstance(tokens_in, int) and isinstance(tokens_out, int)):
