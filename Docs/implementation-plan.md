@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.5 · **Date** 21 November 2026  
+**Version** 1.6 · **Date** 22 November 2026  
+**Changes in 1.6:** new stage S27 (language detector, design v1.34 §29, requirements v2.8), built before S20.  
 **Changes in 1.5:** new stage S26 (translate first, design v1.33 §28, requirements v2.7), built before S20.  
 **Changes in 1.4:** new stage S25 (files in messages, design v1.32 §27, requirements v2.6), built before S20.  
 **Changes in 1.3:** new stage S24 (multiple Pages and languages, design v1.29 §26), built before S20.  
@@ -45,7 +46,8 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S24 | Multiple Pages and languages | L | S19 | done |
 | S25 | Files in messages | M | S24 | done |
 | S26 | Translate first | M | S21, S24 | done (off by default; comparison in `Docs/model-evaluation.md`) |
-| S20 | Production install and rules-only pilot | M | S19, S24, S25, S26 | todo |
+| S27 | Language detector | M | S26 | todo |
+| S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
 | S23 | Model pilot | S | S22 | todo |
@@ -69,7 +71,7 @@ flowchart LR
   S6-->B2
   B1 & S9-->B3
   S18 & B3-->S19-->S20-->S21-->S22-->S23
-  S19-->S24-->S25-->S26-->S20
+  S19-->S24-->S25-->S26-->S27-->S20
 ```
 
 Track B runs in parallel. Start **B1 now**, because Meta App Review can take days to weeks (§B1).
@@ -629,9 +631,27 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 **Done when:** T21 passes, the with-and-without comparison is shown to the user, and the gate passes.  
 **Tag:** `stage-26`.
 
+### S27. Language detector
+
+**Goal:** each Page chooses its language detector: word lists (default), AI when unsure, or AI for every message. The model is chosen by testing Jev and Gemini 2.5 Flash-Lite.  
+**Read:** requirements LANG-05, EVAL-02, T22; design §29.
+
+| # | Task | Output |
+| --- | --- | --- |
+| 27.1 | **Check with the eval key first:** a language-only request to Jev (Decisions API) and to Gemini 2.5 Flash-Lite (chat), on made-up Sinhala, Singlish, English, and short turns; record the answer shape, cost, and time. | notes in `Docs/model-evaluation.md` |
+| 27.2 | Migration: `pages.language_detector`, `events.ai_language` and `ai_language_status`, `model_attempts.task` gains `detect`, `eval.cases.reply_language`, the settings. Config `DETECT_MODEL`, `DETECT_API`, `DETECT_PRICE_VERSION`. `labels import` fills `reply_language`. | migration |
+| 27.3 | `app/routing/detect.py`: both request shapes, the probability floor, parsing. Fake Gateway answers language-only requests. | |
+| 27.4 | Phase 0 in the decide handler (no lock): skip rules, admission, call, settle, save on the event; phase A uses an AI language. | |
+| 27.5 | `app.evaluation.detect_eval` and its report. Run the tune split for word lists, and AI when unsure and for every message with each model; show the user and pin the model. | evaluation numbers |
+| 27.6 | Dashboard: the detector choice per Page with the last results; "found by the AI" on the conversation and review screens. | |
+| 27.7 | Tests per §29.8; acceptance T22. Runbook: how to choose the detector. | |
+
+**Done when:** T22 passes, the comparison is shown to the user and the model pinned, and the gate passes.  
+**Tag:** `stage-27`.
+
 ### S20. Production install and rules-only pilot
 
-**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19, S24, S25, and S26 done.
+**Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19 and S24 to S27 done.
 
 1. On the host: clone the repository from the Mac (copy the folder or a `git bundle`, since there is no remote), fill `.env` and `secrets/` for production, and create the `eta-prod` tunnel.
 2. Follow `Docs/runbook.md` install. Create the admin and staff users.

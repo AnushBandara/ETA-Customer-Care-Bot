@@ -833,21 +833,32 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 53. Language detector, documents only (docs/ai-language-detector)
+
+- **Asked (2026-11-22):** "add an option to choose the language detector: first the one we have, the new one sends it to an LLM. We need a smaller model for that."
+- **Decisions (user):** by default the AI is asked only when the word lists are unsure, with an option to ask for every message; test both Jev (language question only) and Gemini 2.5 Flash-Lite, then pick; chosen per Page; documents first.
+- **Defaults (assumed):** word lists stay the default and the fallback; buttons, menu taps, and attachments are never sent; a menu choice wins; the AI picks only among the Page's languages or unknown, from redacted text; timeout 2 s; the cost counts toward the Page; the call happens before the decide lock and once per event (a retry does not pay again). Found while planning: the practice questions' language labels were made by the word lists, so they would favour the word lists; the test scores against the language the staff replied in instead.
+- **Changed:** requirements 2.7 → 2.8 (decisions table, new LANG-05, EVAL-02, DATA-01, new T22, §13). Design 1.33 → 1.34 (new §29, §19.1, §21.2, §24, §26.1). Plan 1.5 → 1.6 (new stage S27 before S20). No code changed.
+- **Files:** `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/implementation-plan.md`, `CLAUDE.md`, `backlog.md`, backups `Docs/messenger-support-v1-requirements.v2.7.md`, `Docs/technical-design.v1.33.md`, `Docs/implementation-plan.v1.5.md`
+
+---
+
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.7 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.33 draft | `Docs/technical-design.md` |
+| Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.34 draft | `Docs/technical-design.md` |
 | Operator runbook | 1.1 | `Docs/runbook.md` |
-| Implementation plan | 1.5 | `Docs/implementation-plan.md` |
-| Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6; design 1.28, 1.31, 1.32; plan 1.2, 1.3, 1.4; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
+| Implementation plan | 1.6 | `Docs/implementation-plan.md` |
+| Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19 and S24 done (tags `stage-0` to `stage-19`, `stage-24`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-2. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-3. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+1. **S27: language detector** (design §29): start with the Gateway check (27.1).
+2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.

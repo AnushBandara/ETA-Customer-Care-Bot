@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.7 draft · **Date** 21 November 2026  
+**Version** 2.8 draft · **Date** 22 November 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -36,6 +36,7 @@ The Page addresses customers by name in 5,470 of its 14,341 text messages, acros
 | Live budget | One cap per Page. Calendar month in UTC, measured in USD of AI Gateway model usage before credits and taxes. A new Page starts paused until an admin sets its cap. All Pages share one live Gateway key (BUD-08). |
 | Reaching the cap | Pause every automated reply on that Page, including button and rule replies. Other Pages keep running. Keep intake, staff work, review, and label sync active. |
 | Customer images and voice notes | Silent handoff, including when sent with text. Staff send the first response. Understanding customer media is a later option (`futurework.md`). |
+| Language detector | Per Page: the built-in word lists (default), or an AI that detects the language only when the word lists are unsure, or for every message (LANG-05). |
 | Translate first | Optional, per Page and language, off by default: the customer's text is translated to English before the model chooses a message; the reply is still the predefined message in the customer's language (RPL-05). |
 | Files in replies | A predefined message can carry up to three pictures, videos, or voice recordings per language, uploaded by admins, sent before or after its text (MSG-CAT-04). |
 | Customer reply channel | Messenger. Staff reply in Meta Business Suite. |
@@ -118,6 +119,8 @@ Every handoff is silent. The customer receives no automated message saying a per
 **LANG-03 · Let the customer choose.** Offer a language choice in the Page's persistent menu, one item per language the Page uses (by default සිංහල, Singlish, English). A tap sets the conversation language directly. It holds until the customer writes a clear request in another language.
 
 **LANG-04 · Add a language.** An administrator can add a language to the shared language list: a code, a name, a menu label, and, when the language has its own alphabet, that alphabet so the system can recognize it without the model. Each Page chooses which languages it uses; a new Page starts with Sinhala, Singlish, and English. After adding a language to a Page, admins write that language's variants and triggers. A new language starts with buttons and rules only. An administrator switches the model on for a Page's language only after an evaluation of that language meets EVAL-03. A language with no alphabet of its own, and that the model does not cover yet, is recognized only by the menu choice, button taps, and exact triggers.
+
+**LANG-05 · Choose the language detector.** An administrator chooses, per Page, how the language of a customer turn is found (LANG-01). **Word lists** (the default) uses only the local detector: letters, word lists, and alphabets, with nothing sent outside. **AI when unsure** asks a small, pinned AI model for the language only when the local detector has no confident answer; a confident local answer is used as it is. **AI for every message** asks the AI for every customer text turn. The AI only chooses among the Page's languages or `unknown`, and only sees the redacted text of the turn (§9), through the same AI Gateway key. Its answer is used when it names a Page language; `unknown`, a failure, a timeout (2 seconds), or no budget falls back to the local detector, and the reason is recorded. A menu language choice (LANG-03) still wins. Every AI detection request counts toward the Page's budget (BUD-03), and when the Page's budget is spent the local detector is used. The detection model is a setting; the choice between candidate models is made from an evaluation of language accuracy (EVAL-02). The decision records which detector found the language.
 
 | Example | Expected behavior |
 | --- | --- |
@@ -282,7 +285,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 | Record | Key fields and constraints |
 | --- | --- |
-| Page and language | Page ID, name, encrypted token, status, languages, model languages, translation languages, and Page-level settings. Shared language list with code, name, menu label, and optional alphabet. |
+| Page and language | Page ID, name, encrypted token, status, languages, model languages, translation languages, language detector, and Page-level settings. Shared language list with code, name, menu label, and optional alphabet. |
 | Contact and conversation | Unique Page plus PSID, first name and fetch time, last clear language, last eligible inbound time, last successful reply, ownership, state revision, and referral references. |
 | Event and message | Stable source identity, direction, type, Meta and local timestamps, safe content or attachment type, and source app when available. |
 | Predefined message and version | Page, stable message ID, immutable versions with variants, no-name versions, files and their order, triggers, buttons, links, flags, editor, and time. |
@@ -317,7 +320,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 
 **EVAL-01 · Build a labeled test set.** Start with 300–500 anonymized actionable turns from the exports and synthetic edge cases. After launch, add cases from review verdicts. Keep complete conversations together in either tuning or held-out evaluation. Sample Sinhala, Singlish, and English, and every added language before its model switch (LANG-04), and supplement sparse groups. Mark each case's Page. Mark the expected language, acceptable message IDs, whether handoff is required, and why. Have a fluent reviewer adjudicate uncertain cases. Tag the dominant opening question separately so it does not overwhelm the aggregate score.
 
-**EVAL-02 · Compare routes.** Evaluate rules alone, rules plus Jev, and rules plus one low-cost challenger. Include mixed-language requests, language switches in both directions, transliteration variants, short affirmations in and out of context, multiple rapid messages, media with captions, payment and complaint cases, ambiguous intents, and prompt-injection attempts. Before translation is switched on for a Page and language (RPL-05), also compare the model with and without translation on the same cases. Measure selection precision, coverage, wrong-language rate, required handoff recall, latency, and cost. Report sample counts and separate results by language and by opener versus other cases.
+**EVAL-02 · Compare routes.** Evaluate rules alone, rules plus Jev, and rules plus one low-cost challenger. Include mixed-language requests, language switches in both directions, transliteration variants, short affirmations in and out of context, multiple rapid messages, media with captions, payment and complaint cases, ambiguous intents, and prompt-injection attempts. Before translation is switched on for a Page and language (RPL-05), also compare the model with and without translation on the same cases. To choose the AI language detector (LANG-05), measure language accuracy for the word lists and each candidate model against a language label that the word lists did not make: the language of the staff's reply where there is one, and a fluent reviewer's label where given. Measure selection precision, coverage, wrong-language rate, required handoff recall, latency, and cost. Report sample counts and separate results by language and by opener versus other cases.
 
 **EVAL-03 · Release gates.** Require all deterministic safety, queue, and budget tests to pass. Require zero sends for unsupported media or during enforced pauses in test and zero missed handoffs on the curated sensitive-case suite. Proposed quality gate for the model pilot is at least 98% of selections judged appropriate in held-out review, with 98% correct language. Show per-language counts and investigate thin coverage before approving that language for automation. Confirm targets with the support owner before going live. During the pilot, the review queue (REV-01) is the live quality measure.
 
@@ -346,6 +349,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 | T19 · Added language | An admin adds a language and a Page uses it. The menu offers it, a menu tap selects it, and its variants and triggers send. A language with its own alphabet is recognized without the model. With the model off for that language, unmatched text goes to staff with no model call. |
 | T20 · Files in replies | An admin attaches a picture, a video, and a voice recording to a message, in one language and for all languages, with text before and after. The reply sends the bubbles in order with buttons on the last, uploads each file to the Page once, and re-uploads an expired copy. A wrong type or an oversized file cannot be saved. A failed or unknown bubble stops the rest and hands off, with no blind resend. A files-only variant sends. The review item shows the files. |
 | T21 · Translate first | With translation on for a Page and language, a turn that reaches the model is translated to English first, the model receives the English text without the name, and the reply is the chosen message in the customer's language. Buttons and rules never trigger a translation. A translation failure, timeout, or unaffordable reservation falls back to the original text. Both requests appear in the Page's spend. The review item shows the translation. With the switch off, or for another language or Page, no translation request is made. The switch cannot be turned on without an evaluation run with translation. |
+| T22 · Language detector | With **Word lists**, no detection request is made. With **AI when unsure**, a confident local language makes no request and an unsure turn asks the AI; with **AI for every message**, every text turn asks. A Page language from the AI is used and recorded as found by the AI; `unknown`, a failure, a timeout, or no budget falls back to the local detector. A menu choice wins. The request carries no name and offers only the Page's languages. The detection cost counts toward the Page. |
 
 ## 12. Delivery order and launch decisions
 
@@ -369,6 +373,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.8
+
+- Language detector per Page (LANG-05): word lists (default), AI when unsure, or AI for every message. A small pinned model chooses among the Page's languages; failures fall back to the word lists; the cost counts toward the Page. The model is chosen by testing Jev (language question only) and Gemini 2.5 Flash-Lite on the practice questions against labels the word lists did not make (user, 2026-11-22). Changes to the decisions table, new LANG-05, EVAL-02, DATA-01, and new test T22.
 
 ### 2.7
 
