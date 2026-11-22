@@ -28,9 +28,12 @@ class ModelAttempt(Base):
     __tablename__ = "model_attempts"
     __table_args__ = (
         CheckConstraint("purpose IN ('live','shadow')", name="purpose"),
-        CheckConstraint("task IN ('select','translate')", name="task"),
+        CheckConstraint("task IN ('select','translate','detect')", name="task"),
         CheckConstraint("cost_source IN ('estimated','confirmed')", name="cost_source"),
         CheckConstraint("state IN ('reserved','settled','uncertain','released')", name="state"),
+        Index(
+            "model_attempts_event_id_idx", "event_id", postgresql_where=text("event_id IS NOT NULL")
+        ),
     )
 
     id: Mapped[IdPk]
@@ -38,7 +41,8 @@ class ModelAttempt(Base):
     period_id: Mapped[int] = mapped_column(ForeignKey("budget_periods.id"))
     decision_id: Mapped[int | None] = mapped_column(ForeignKey("decisions.id"))
     purpose: Mapped[str]
-    task: Mapped[str] = mapped_column(server_default="select")  # select or translate (§28)
+    task: Mapped[str] = mapped_column(server_default="select")  # select, translate, detect
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id"))  # detect (§29.3)
     model: Mapped[str]
     price_version: Mapped[str]
     reserved_micro: Mapped[int]

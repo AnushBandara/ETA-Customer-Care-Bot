@@ -848,6 +848,25 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Changed:** selection (chat and Decisions API) and translation requests carry no `providerOptions` tags. The recorded cost is the Gateway's billed total (`usage.gateway_cost` or `provider_metadata.gateway.gatewayCost`), else `cost` (`model_client.billed`). Tests updated, plus a test for the billed total. Design 1.34 → 1.35 (§10.1, §28, §29, §24).
 - **Files:** `app/routing/model_client.py`, `app/routing/translate.py`, `tests/unit/test_model.py`, `tests/unit/test_translate.py`, `tests/integration/test_model.py`, `Docs/technical-design.md`, `CLAUDE.md`, `backlog.md`
 
+### 55. S27: language detector per Page (stage/s27-language-detector)
+
+- **Asked (2026-11-22):** "start it" (build the language detector designed in #53).
+- **Decisions (user):** remove the billed Gateway tags (#54, found in the 27.1 check); **Jev** as the detection model after the comparison (faster, no time-outs, names more unclear turns, never contradicts Sinhala script).
+- **Built:**
+  - Migration 0011: `pages.language_detector` (words, ai_unsure, ai_always; default words), `events.ai_language` and `ai_language_status`, `model_attempts.task` gains `detect` and `event_id` (partial index), `eval.cases.reply_language`, `eval.runs.route` gains `detect`. Config `DETECT_MODEL`, `DETECT_API`, `DETECT_PRICE_VERSION` (Jev pinned in `.env`).
+  - `app/routing/detect.py`: both request shapes (Jev with one language question, or a chat model with a strict schema), the probability floor (0.5), parsing, `wants_ai`, and phase 0 (`ask`) before the decide lock: skips the word lists, non-text turns, staff-owned or superseded turns, menu languages, and anything phase A hands off regardless (pending attachment, backlog, paused Page, stale turn, sensitive topic); admits a `detect` attempt with the event id, marks the event so a crash never asks twice, calls, settles, and saves.
+  - Phase A uses an AI language of the Page as a clear turn with reason `ai` (a menu choice still wins).
+  - `ledger.admit` takes the task from one table (select, translate, detect); token bounds for detection 600 in and 60 out (measured).
+  - One Gateway call helper (`model_client.call`) for selection, translation, and detection.
+  - `app.evaluation.detect_eval` (runs, `--report`, `latest` for the Pages screen); `labels import` fills `reply_language`.
+  - Dashboard: **Language detection** on the Page screen with the last test, a guard needing the detection model and its price; "found by the AI" on the review and conversation screens.
+  - Fake Gateway answers language-only requests. Tests: unit (`test_detect.py`, phase A in `test_decide.py`), integration (`test_detect.py`, screens), acceptance T22.
+- **Results (tune split, runs 22 to 26):** see `Docs/model-evaluation.md` 1.2. Jev when unsure: 113 of 674 text turns asked, 42 given a language, 0.4 s, $0.002 for the run. The staff reply's language proved a weak label (staff mix Sinhala letters and Singlish), so the report adds "disagreed with sure word lists" and "unclear turns named". Fluent labels for the unclear turns added to `futurework.md`.
+- **Careful (happened during this stage):** importing the old `eval/data/labels.csv` (10 November) overwrote 400 cases' acceptable keys, and re-exporting from `turns.jsonl` added 6,648 new cases. Fixed at once: the new cases were deleted and the labels re-exported and re-imported as on 21 November (1,500 cases, 446 with an "also right" key, matching #50). Lesson: `labels import` inserts every turn in the CSV; only import a CSV of the 1,500 cases.
+- **Code review (high):** 9 findings. Fixed 8: phase 0 never sends turns that go to staff anyway; switching on AI detection needs a price row; a malformed probabilities list is `invalid` instead of an error; one call helper instead of three copies; one list of detector names; an index for the retry lookup; phase A builds the AI resolution directly; this backlog entry. Not changed: the Pages screen sums the last runs' rows in Python (three runs of under 1,000 rows).
+- **Docs:** design 1.35 → 1.36 (§29, §10.1, §19.1, §24), runbook 1.3 → 1.4 (choose the detector), model evaluation 1.1 → 1.2, plan progress, `CLAUDE.md`, `futurework.md`.
+- **Files:** `migrations/versions/0011_language_detector.py`, `app/routing/{detect,decide,model_client,translate}.py`, `app/budget/ledger.py`, `app/config.py`, `app/db/models/{pages,conversations,budget,eval}.py`, `app/pages.py`, `app/evaluation/{detect_eval,labels}.py`, `app/dashboard/pages_ui.py`, `app/dashboard/templates/{page,reviews,conversation}.html`, `tests/fakes/gateway.py`, `tests/support/flow.py`, `tests/unit/{test_detect,test_decide,test_model}.py`, `tests/integration/{test_detect,test_screens}.py`, `tests/acceptance/test_acceptance.py`, `docker-compose.test.yml`, `.env.example`, `Docs/*`, backups `Docs/technical-design.v1.35.md`, `Docs/runbook.v1.3.md`, `Docs/model-evaluation.v1.1.md`.
+
 ---
 
 ## Current state
@@ -855,17 +874,17 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.35 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.1 | `Docs/runbook.md` |
+| Technical design | 1.36 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.4 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
-| Application code | S0 to S19 and S24 done (tags `stage-0` to `stage-19`, `stage-24`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
+| Application code | S0 to S19, S21, S24 to S27 done (tags `stage-0` to `stage-19`, `stage-21`, `stage-24` to `stage-27`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
 
 ## Next steps
 
 Follow `Docs/implementation-plan.md`:
 
-1. **S27: language detector** (design §29): start with the Gateway check (27.1).
+1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording.
+4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.

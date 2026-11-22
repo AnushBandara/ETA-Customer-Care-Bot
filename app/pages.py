@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.budget.blockers import open_blocker, resolve_blocker
 from app.budget.periods import current_period
-from app.db.models.budget import AutomationBlocker
+from app.config import get_settings
+from app.db.models.budget import AutomationBlocker, ModelPrice
 from app.db.models.messages import Message
 from app.db.models.pages import BUILTIN_LANGUAGES, Language, Page
 from app.db.models.system import AuditLog
@@ -211,10 +212,11 @@ def replace_token(page_id: str, token: str, user_id: int) -> None:
 def update_page(session: Session, page_id: str, user_id: int, *, name: str,
                 languages: list[str], model_languages: list[str], human_label: str,
                 start_message_key: str | None,
-                translate_languages: list[str] | None = None) -> None:  # fmt: skip
-    """Change a Page's name, languages, model and translation languages, menu label, and
-    start message. Without `translate_languages` the current ones stay (those still under
-    the model)."""
+                translate_languages: list[str] | None = None,
+                language_detector: str | None = None) -> None:  # fmt: skip
+    """Change a Page's name, languages, model and translation languages, language detector,
+    menu label, and start message. Without `translate_languages` the current ones stay (those
+    still under the model); without `language_detector` the current one stays."""
     page = _page(session, page_id)
     known = {lang.code: lang for lang in session.scalars(select(Language))}
     languages = list(dict.fromkeys(languages))
@@ -238,6 +240,19 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
             f"Translation for {', '.join(untested)} needs an evaluation run with translation "
             f"first (at least {MIN_TRANSLATED_CASES} scored cases in that language)."
         )
+    detector = language_detector or page.language_detector
+    if detector not in DETECTORS:
+        problems.append(f"Language detection must be one of {', '.join(DETECTORS)}.")
+    elif detector != "words" and detector != page.language_detector:
+        settings = get_settings()
+        price = session.get(ModelPrice, settings.detect_price_version or "")
+        if not settings.detect_model:
+            problems.append("AI language detection needs a detection model (DETECT_MODEL).")
+        elif price is None or price.model != settings.detect_model:
+            problems.append(
+                "AI language detection needs a price for the detection model "
+                "(DETECT_PRICE_VERSION, on the Spend screen)."
+            )
     label = (human_label or "").strip()
     if not 1 <= len(label) <= MAX_MENU_LABEL:
         problems.append(f"'Talk to a person' label: 1-{MAX_MENU_LABEL} characters.")
@@ -255,11 +270,13 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
     if problems:
         raise PageError(" ".join(problems))
     before = {"languages": page.languages, "model_languages": page.model_languages,
-              "translate_languages": page.translate_languages}  # fmt: skip
+              "translate_languages": page.translate_languages,
+              "language_detector": page.language_detector}  # fmt: skip
     page.name = name
     page.languages = languages
     page.model_languages = [c for c in languages if c in set(model_languages)]
     page.translate_languages = [c for c in page.model_languages if c in set(wanted)]
+    page.language_detector = detector
     page.menu_human_label = label
     page.start_message_key = key
     _audit(session, user_id, "page_update", page.id, {"before": before})
@@ -400,6 +417,12 @@ def _audit(session: Session, user_id: int, action: str, target: str, details: di
 
 
 MIN_TRANSLATED_CASES = 20  # scored cases in a language before translation can be switched on
+# How a turn's language is found (§29), as shown on the Page screen.
+DETECTORS = {
+    "words": "Word lists",
+    "ai_unsure": "AI when the word lists are unsure",
+    "ai_always": "AI for every message",
+}
 
 # Per language: the Page's latest finished rules+model evaluation run, with or without
 # translation, that scored enough cases in it, with that run's precision for the language

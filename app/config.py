@@ -88,6 +88,10 @@ class Settings(BaseSettings):
     # Translate first (design §28): a language model on the chat API, with its price row.
     translate_model: str = ""
     translate_price_version: str = ""
+    # The AI language detector (design §29): model, API, and price row; pinned in S27.
+    detect_model: str = ""
+    detect_api: Literal["decisions", "chat"] = "chat"
+    detect_price_version: str = ""
 
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str = ""

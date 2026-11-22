@@ -222,7 +222,7 @@ def test_rules_and_model_run_uses_the_evaluation_key(cases, gateway):
     assert found["t3"][3] == "IMAGE"
     [call] = gateway.calls("/chat/completions")  # only t2 reaches the model
     assert call["headers"]["authorization"] == "Bearer eval-key"
-    assert "env:eval" in json.dumps(call["body"])
+    assert "providerOptions" not in call["body"]  # no billed Gateway tags (§10.1)
     assert counts() == before  # no live model attempt, decision, or reply kept
     run = sql("SELECT * FROM eval.runs WHERE id = :r", r=run_id).one()
     assert (run.model, run.price_version) == ("test-model", "test-v1")

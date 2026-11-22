@@ -69,20 +69,13 @@ def translate(
     texts: list[str], purpose: str, request_id: uuid.UUID, max_tokens: int
 ) -> TranslateOutcome:
     """English for each text, in order. `purpose` picks the key: live, else the eval key."""
-    settings = get_settings()
-    key = settings.ai_gateway_key_live if purpose == "live" else settings.ai_gateway_key_eval
     body = request_body(texts, purpose, request_id, max_tokens)
-    future = model_client.CALLS.submit(
-        model_client._post, settings.ai_gateway_base_url, key, body, "chat/completions", TIMEOUT
+    response = model_client.call(
+        body, "chat/completions", purpose, TIMEOUT, request_id, "translate"
     )
-    try:
-        response = future.result(timeout=TIMEOUT)
-    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-        log.info("translate %s: %s", request_id, type(exc).__name__)
+    if response == "rejected":
         return TranslateOutcome(status="rejected", tokens_in=0, tokens_out=0)  # nothing billed
-    except Exception as exc:  # a timeout or a lost connection: billing is unknown (BUD-04)
-        future.cancel()
-        log.info("translate %s: %s", request_id, type(exc).__name__)
+    if response == "timeout":
         return TranslateOutcome(status="timeout")
     return parse(response, len(texts))
 

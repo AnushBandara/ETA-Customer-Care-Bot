@@ -1,6 +1,6 @@
 # Model evaluation (plan S21)
 
-**Version** 1.1 · **Date** 21 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user · **Status** approved (S21 done)
+**Version** 1.2 · **Date** 22 November 2026 · **Decision** Jev (`typesafe-ai/jev-1.14.0`), chosen by the user, for choosing messages (S21) and for finding the language (S27) · **Status** approved
 
 Aggregates only. No customer text.
 
@@ -80,6 +80,38 @@ Runs 14 (no translation) and 16 (`--translate`, Gemini 2.5 Flash-Lite), same cod
 | Median AI time | 0.5 s | 1.7 s |
 
 Translation lets the AI answer about a third more questions, at a slightly lower rate of right answers that is still above the 90% target. For Sinhala it adds answers at the same quality; for Singlish it adds answers but loses some accuracy. Translation stays off; the user decides per Page and language on the Pages screen, where both numbers now show.
+
+## Language detector (S27, 22 November)
+
+### The quick check (27.1, made-up text, eval key)
+
+Ten made-up turns (Sinhala script, Singlish, English, "ok", 👍, "hari"), one language question each:
+
+| Model | Right | Median time | Cost per call | Notes |
+| --- | --- | --- | --- | --- |
+| Jev, Decisions API | 9 of 10 | 0.7 s (first 2.3 s) | $0.000018 (about 430 input tokens: the question and choices count) | "hari" was unknown at probability 0.56 |
+| Gemini 2.5 Flash-Lite, chat | 9 of 10 | 1.3 s | $0.000013 (about 85 input tokens) | "hari" was Sinhala script; 20 output tokens cut the JSON off, so the bound is 60 |
+
+**Found on the way: the Gateway bills each request tag** ($0.000075 a tag, `reportingTagWriteCost`). The two tags every call carried cost about 8 times the model, and the recorded cost left them out. Tags were removed and the recorded cost is now the billed total (user, 22 November; design 1.35).
+
+### Practice questions (27.5, tune split, 674 text turns)
+
+Runs 22 to 26, prompt `2026-11-22.1`, 4 calls at a time:
+
+| | Word lists | Jev, when unsure | Gemini, when unsure | Jev, every message | Gemini, every message |
+| --- | --- | --- | --- | --- | --- |
+| Turns sent to the AI | 0 | 113 | 113 | 598 | 598 |
+| Unclear turns given a language | 0 | 42 of 113 | 30 of 113 | 39 of 113 | 32 of 113 |
+| Disagreed with sure word lists | — | — | — | 5 of 485 | 23 of 485 |
+| Matched the staff reply's language | 41.4% | 44.0% | 43.2% | 44.3% | 44.1% |
+| Median AI time | — | 0.4 s | 1.1 s | 0.4 s | 1.1 s |
+| Cost for the run | $0 | $0.002 | $0.001 | $0.011 | $0.008 |
+
+- **The staff reply's language is a weak label.** The word lists are sure of Sinhala script (it is a plain fact), yet in 90 such turns staff replied in Singlish, and in 75 Singlish turns staff replied in Sinhala letters. So that column mostly measures staff habits. The model was chosen on the other rows.
+- **Jev** never contradicted a Sinhala-script turn (1 of 258 when asked about every message), names more unclear turns, and stays well inside the 2-second limit. **Gemini** disagreed more often and was slower.
+- Most unclear turns stay unclear with either model (about 6 in 10 answered unknown): numbers, single words, or names.
+
+**Pinned:** Jev for detection (`DETECT_MODEL=typesafe-ai/jev-1.14.0`, `DETECT_API=decisions`, user, 22 November). Each Page keeps the word lists until an admin switches it. Still open: a fluent reviewer's labels for the unclear turns, to say how often the AI is right there (futurework).
 
 ## First results (held-out, 746 turns, 11 November)
 

@@ -824,6 +824,42 @@ def test_a_page_s_languages_ai_switch_and_start_message():
     assert page_row().name == "Demo LK"  # nothing changed
 
 
+def test_the_language_detector_choice(monkeypatch):
+    c = signed_in("admin")
+    url = f"/pages/{demo.PAGE}"
+    page = c.get(url).text
+    assert "Language detection" in page and "AI when the word lists are unsure" in page
+    assert "never tested" in page
+    row = page_row()
+    form = {"csrf_token": token(c), "name": row.name, "languages": list(row.languages),
+            "model_languages": list(row.model_languages), "human_label": row.menu_human_label,
+            "start_message_key": row.start_message_key or "",
+            "language_detector": "ai_unsure"}  # fmt: skip
+    monkeypatch.setattr(get_settings(), "detect_model", "")
+    refused = c.post(url, data=form)
+    assert refused.status_code == 400 and "needs a detection model" in refused.text
+    monkeypatch.setattr(get_settings(), "detect_model", "test-detect")
+    monkeypatch.setattr(get_settings(), "detect_price_version", "test-det-v1")
+    refused = c.post(url, data=form)
+    assert refused.status_code == 400 and "needs a price" in refused.text
+    sql("INSERT INTO model_prices VALUES ('test-det-v1', 'test-detect', 100000, 400000, now())")
+    assert c.post(url, data=form).status_code == 200
+    assert page_row().language_detector == "ai_unsure"
+    assert c.post(url, data={**form, "language_detector": "magic"}).status_code == 400
+    del form["language_detector"]  # an older form keeps the current choice
+    assert c.post(url, data=form).status_code == 200
+    assert page_row().language_detector == "ai_unsure"
+    assert "AI when the word lists are unsure" in signed_in("rep").get(url).text
+
+
+def test_a_language_found_by_the_ai_shows_on_the_review_and_conversation_screens():
+    sql("UPDATE decisions SET language_reason = 'ai' WHERE conversation_id = :c",
+        c=demo_conv("demo-1"))  # fmt: skip
+    c = signed_in("rep")
+    assert "language found by the AI" in c.get("/reviews").text
+    assert "found by the AI" in c.get(f"/conversations/{demo_conv('demo-1')}").text
+
+
 def test_ice_breakers_pause_resume_and_setup(monkeypatch):
     c = signed_in("admin")
     url = f"/pages/{demo.PAGE}"

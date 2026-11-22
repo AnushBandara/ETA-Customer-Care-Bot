@@ -48,6 +48,14 @@
       </table>
     </div>
     <p class="muted">Switch the AI on for a language only after an evaluation of that language passed (Pages list: Last AI test). Without it, that language works with buttons and fixed rules, and staff answer the rest.</p>
+    <fieldset>
+      <legend>Language detection</legend>
+      {% for code, label in detectors.items() %}{% set d = detection.get(code) %}
+      <label class="inline"><input type="radio" name="language_detector" value="{{ code }}"{% if code == p.language_detector %} checked{% endif %}> {{ label }}
+        <span class="muted">{% if d %}last test: {% if d.scored %}{{ (100 * d.right / d.scored)|round(1) }}% matched the staff reply's language, {% endif %}{{ d.asked }} of {{ d.cases }} sent to the AI{% if d.asked %}, {{ d.sure_disagreed }} disagreed with sure word lists, named {{ d.unsure_named }} of {{ d.unsure_asked }} unclear{% endif %}{% else %}never tested{% endif %}</span></label>
+      {% endfor %}
+      <p class="muted">The word lists cost nothing and send nothing outside. The AI only sees the message without names, numbers, or links, picks one of this Page's languages, and its small cost counts toward this Page's budget. If it fails or takes over 2 seconds, the word lists answer.</p>
+    </fieldset>
     <label>"Talk to a person" menu label <input name="human_label" value="{{ p.menu_human_label }}" maxlength="30" required></label>
     <label>Start message (sent when a customer taps Get Started)
       <select name="start_message_key"><option value="">None (staff answer)</option>
@@ -101,6 +109,7 @@
     <dt>Languages</dt><dd>{{ own|join(", ") }}</dd>
     <dt>AI chooses in</dt><dd>{{ p.model_languages|join(", ") or "None" }}</dd>
     <dt>Translated to English first</dt><dd>{{ p.translate_languages|join(", ") or "None" }}</dd>
+    <dt>Language detection</dt><dd>{{ detectors[p.language_detector] }}</dd>
     <dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>
   </dl>
 </section>

@@ -99,6 +99,7 @@ def cleaned() -> Iterator[None]:
         sql(
             "UPDATE pages SET status = :status, languages = :languages, model_languages = "
             ":model_languages, translate_languages = :translate_languages, "
+            "language_detector = :language_detector, "
             "menu_human_label = :menu_human_label, ice_breakers = "
             "CAST(:ice_breakers AS jsonb), start_message_key = :start_message_key, "
             "token_encrypted = :token_encrypted WHERE id = :id",
@@ -118,7 +119,7 @@ def cleaned() -> Iterator[None]:
 FLOW_CAP = 1_000_000_000  # $1,000
 PAGE_FIELDS = (
     "id, status, languages, model_languages, translate_languages, menu_human_label, ice_breakers, "
-    "start_message_key, token_encrypted"
+    "start_message_key, token_encrypted, language_detector"
 )
 
 # Cleaned by id: rows with a higher id than before the test are the test's. The order is

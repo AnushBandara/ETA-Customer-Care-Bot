@@ -169,7 +169,6 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
     """Ask the model, waiting at most TIMEOUT in total. Never raises. `languages` are the
     Page's (§26.4)."""
     settings = get_settings()
-    key = settings.ai_gateway_key_live if purpose == "live" else settings.ai_gateway_key_eval
     if settings.ai_api == "decisions":
         path, body, reader = (
             "decisions",
@@ -182,18 +181,32 @@ def select(content: dict, keys: list[str], purpose: str, request_id: uuid.UUID,
             request_body(content, keys, purpose, request_id, max_tokens, languages),
             parse,
         )
-    future = CALLS.submit(_post, settings.ai_gateway_base_url, key, body, path)
-    try:
-        response = future.result(timeout=TIMEOUT)
-    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-        # No connection, so nothing was sent or billed: the cost is known to be 0.
-        log.info("model call %s: %s", request_id, type(exc).__name__)
+    response = call(body, path, purpose, TIMEOUT, request_id, "model call")
+    if response == "rejected":
         return ModelOutcome(status="rejected", tokens_in=0, tokens_out=0)
-    except Exception as exc:  # timeout or a lost connection: billing is unknown (BUD-04)
-        future.cancel()  # a call still waiting for a thread is never sent
-        log.info("model call %s: %s", request_id, type(exc).__name__)
+    if response == "timeout":
         return ModelOutcome(status="timeout")
     return reader(response, keys, codes(languages))
+
+
+def call(body: dict, path: str, purpose: str, timeout: float, request_id: uuid.UUID,
+         what: str) -> "httpx.Response | Literal['rejected', 'timeout']":  # fmt: skip
+    """POST to the Gateway with the key for `purpose` (live, else the eval key), waiting at
+    most `timeout` in total. No connection is `rejected`: nothing was sent or billed, so the
+    cost is known to be 0. A timeout or a lost connection is `timeout`: billing is unknown
+    (BUD-04). Used by selection, translation (§28), and detection (§29). Never raises."""
+    settings = get_settings()
+    key = settings.ai_gateway_key_live if purpose == "live" else settings.ai_gateway_key_eval
+    future = CALLS.submit(_post, settings.ai_gateway_base_url, key, body, path, timeout)
+    try:
+        return future.result(timeout=timeout)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        log.info("%s %s: %s", what, request_id, type(exc).__name__)
+        return "rejected"
+    except Exception as exc:
+        future.cancel()  # a call still waiting for a thread is never sent
+        log.info("%s %s: %s", what, request_id, type(exc).__name__)
+        return "timeout"
 
 
 def _post(

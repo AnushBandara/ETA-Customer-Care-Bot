@@ -44,6 +44,7 @@ class EvalCase(Base):
     attachment_types: Mapped[list[str] | None] = mapped_column(ARRAY(Text))  # a media turn
     context: Mapped[Any] = mapped_column(server_default=text("'[]'"))  # earlier turns
     expected_language: Mapped[str | None]
+    reply_language: Mapped[str | None]  # of the staff reply, to score detectors (§29.5)
     acceptable_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     handoff_required: Mapped[bool | None]  # null until labeled
     reason: Mapped[str | None]
@@ -54,7 +55,7 @@ class EvalCase(Base):
 class EvalRun(Base):
     __tablename__ = "runs"
     __table_args__ = (
-        CheckConstraint("route IN ('rules','rules+model','shadow')", name="route"),
+        CheckConstraint("route IN ('rules','rules+model','shadow','detect')", name="route"),
         {"schema": SCHEMA},
     )
 

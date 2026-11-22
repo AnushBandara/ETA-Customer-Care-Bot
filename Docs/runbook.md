@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.3 · **Date** 21 November 2026 (1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.4 · **Date** 22 November 2026 (1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -79,6 +79,18 @@ The AI can read a customer's message after it is translated into English. The re
 3. Tick it for the language (the AI must be on for that language too) and press **Save**.
 
 Staff then see an **English translation (by the bot)** on the review and conversation screens. If a translation fails, the AI simply reads the original. Translation costs appear on **Spend** under the translation model.
+
+### Choose how the bot finds a customer's language
+
+Each Page chooses its **Language detection** (open **Pages**, open the Page, below the language table):
+
+- **Word lists** (the default): free, instant, and nothing is sent outside. Short or mixed messages ("hari", "ok bro") are often left unclear.
+- **AI when the word lists are unsure**: only the unclear messages are sent to a small AI (Jev), which names the language. Best for most Pages.
+- **AI for every message**: every customer message is sent to the AI. Costs more, and each reply waits about half a second longer.
+
+The AI only sees the message with names, phone numbers, and links removed, and only picks one of the Page's languages. Each check costs about $0.00002 and counts toward the Page's budget. If the AI fails, takes more than 2 seconds, or the budget is spent, the word lists answer as before. Button taps, menu taps, and pictures are never sent, and a language the customer picked in the menu always wins.
+
+Next to each choice the screen shows the last test. To run the test again (a few minutes, a few cents), the developer runs, in `worker-bg`, `python -m app.evaluation.detect_eval --split tune --detector ai_unsure` (and `words`, `ai_always`). Staff see **found by the AI** next to the language on the review and conversation screens. Detection costs show on **Spend** as the detection model with the result **detected**.
 
 ### Add a Facebook Page
 

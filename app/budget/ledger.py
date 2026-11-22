@@ -30,6 +30,9 @@ DEFAULT_MAX_INPUT_TOKENS = 3000  # S21: 16 candidates need about 1500 alone
 DEFAULT_MAX_OUTPUT_TOKENS = 60
 TRANSLATE_MAX_INPUT_TOKENS = 1500  # the customer turns of one context, with the prompt
 TRANSLATE_MAX_OUTPUT_TOKENS = 800
+# One redacted turn; Jev counts its question and choices as input (S27.1: about 430).
+DETECT_MAX_INPUT_TOKENS = 600
+DETECT_MAX_OUTPUT_TOKENS = 60  # Gemini pads its JSON: 20 cut answers off (S27.1)
 
 
 def cost_bound(max_input_tokens: int, max_output_tokens: int, price: ModelPrice) -> int:
@@ -45,39 +48,43 @@ def usage_cost(tokens_in: int, tokens_out: int, price: ModelPrice) -> int:
     return ceil((tokens_in * price.input_per_mtok + tokens_out * price.output_per_mtok) / 1_000_000)
 
 
+# Per task: the settings that name the model and its price row, and the token bounds with
+# their defaults (design §15.2, §28.2, §29.4).
+TASKS = {
+    "select": ("ai_model", "ai_price_version",
+               "model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS,
+               "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+    "translate": ("translate_model", "translate_price_version",
+                  "translate_max_input_tokens", TRANSLATE_MAX_INPUT_TOKENS,
+                  "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS),
+    "detect": ("detect_model", "detect_price_version",
+               "detect_max_input_tokens", DETECT_MAX_INPUT_TOKENS,
+               "detect_max_output_tokens", DETECT_MAX_OUTPUT_TOKENS),
+}  # fmt: skip
+
+
 def admit(
     session: Session, page_id: str, decision_id: int | None = None, purpose: str = "live",
-    task: str = "select",
+    task: str = "select", event_id: int | None = None,
 ) -> ModelAttempt | None:  # fmt: skip
     """Reserve the cost bound for one model call against the Page's budget (design §15.2).
     None means no call: for `select` the turn goes to staff; for `translate` (§28.4) the
-    model reads the original text. Commit before calling the model, so the reservation is
-    durable.
+    model reads the original text; for `detect` (§29.3) the word lists answer. Commit before
+    calling the model, so the reservation is durable.
     """
     live = purpose == "live"
     period = current_period(session, page_id, lock=live)
     settings = get_settings()
-    translating = task == "translate"
-    model, version = (
-        (settings.translate_model, settings.translate_price_version)
-        if translating
-        else (settings.ai_model, settings.ai_price_version)
-    )
+    model_field, version_field, in_key, in_default, out_key, out_default = TASKS[task]
+    model, version = getattr(settings, model_field), getattr(settings, version_field)
     price = session.get(ModelPrice, version or "")
     if price is None or price.model != model:
-        if live and not translating:  # no conservative bound: pause for review (BUD-04)
+        if live and task == "select":  # no conservative bound: pause for review (BUD-04)
             open_blocker(session, "LEDGER_DRIFT", "No price row for the configured model.")
-        return None  # a translation without a price row is simply not made
-    limits = (
-        ("translate_max_input_tokens", TRANSLATE_MAX_INPUT_TOKENS,
-         "translate_max_output_tokens", TRANSLATE_MAX_OUTPUT_TOKENS)
-        if translating
-        else ("model_max_input_tokens", DEFAULT_MAX_INPUT_TOKENS,
-              "model_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-    )  # fmt: skip
+        return None  # a translation or detection without a price row is simply not made
     bound = cost_bound(
-        get_int_setting(session, limits[0], limits[1]),
-        get_int_setting(session, limits[2], limits[3]),
+        get_int_setting(session, in_key, in_default),
+        get_int_setting(session, out_key, out_default),
         price,
     )
     if live:
@@ -92,6 +99,7 @@ def admit(
         decision_id=decision_id,
         purpose=purpose,
         task=task,
+        event_id=event_id,
         model=price.model,
         price_version=price.price_version,
         reserved_micro=bound,

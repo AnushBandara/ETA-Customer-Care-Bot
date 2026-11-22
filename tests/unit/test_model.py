@@ -161,7 +161,8 @@ def test_select_gives_up_after_the_total_timeout(gateway_settings, monkeypatch, 
     gateway_settings.script({"timeout": True})
     with caplog.at_level(logging.INFO, "app.routing.model_client"):
         assert model_client.select({}, KEYS, "live", RID, 60).status == "timeout"
-    assert str(RID) in caplog.text and "TimeoutError" in caplog.text
+    # The wait or the HTTP request itself gives up first: both are a timeout.
+    assert str(RID) in caplog.text and "Timeout" in caplog.text
 
 
 def test_select_without_a_connection_is_rejected_at_no_cost(monkeypatch):
