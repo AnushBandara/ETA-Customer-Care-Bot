@@ -883,6 +883,13 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Docs:** design 1.36 → 1.37 (§16.2, §16.4, §24), runbook 1.4 → 1.5 (daily check), `CLAUDE.md`.
 - **Files:** `app/dashboard/{charts,overview,spend}.py`, `app/dashboard/templates/{base,_ui,overview,spend,reviews,messages}.html`, `app/dashboard/static/{app.css,theme.js,icons.svg,favicon.svg}`, `tests/unit/test_charts.py`, `tests/integration/test_screens.py`, `Docs/technical-design.md`, `Docs/runbook.md`, `CLAUDE.md`, `backlog.md`.
 
+### 58. Fix: page slid under the sidebar on wide windows (fix/sidebar-overlap)
+
+- **Asked (2026-11-22):** the user's screenshot showed the Overview title cut off ("verview") behind the sidebar.
+- **Cause:** a rule for windows 1,700 px and wider centred the page across the whole window, so its left edge fell under the sidebar.
+- **Fix:** the body now keeps the sidebar's width free on the left (`padding-left`), and the page centres in the space that is left. Checked at 1,200, 1,750, and 2,500 px: the page starts right of the sidebar every time. Phones are unchanged.
+- **Files:** `app/dashboard/static/app.css`, `backlog.md`.
+
 ---
 
 ## Current state

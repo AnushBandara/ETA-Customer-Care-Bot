@@ -120,8 +120,8 @@ ul { padding-left: 1.2rem; margin: 0 0 0.75rem; }
   background: var(--surface); border-right: 1px solid var(--line);
 }
 .sidebar > .brand { padding: 0.15rem 0.45rem 0.4rem; }
-body.has-nav main { margin-left: var(--side-w); }
-@media (min-width: 1700px) { body.has-nav main { margin-left: auto; } }
+/* The page sits in the space right of the sidebar, centred there on very wide screens. */
+body.has-nav { padding-left: var(--side-w); }
 nav.main { display: flex; flex-direction: column; gap: 0.1rem; }
 .nav-group { margin: 0.85rem 0 0.3rem; padding: 0 0.7rem; color: var(--muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 nav.main .nav-group:first-child { margin-top: 0; }
@@ -144,7 +144,7 @@ nav.main a .badge { margin-left: auto; }
   .topbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.85rem; background: var(--surface); border-bottom: 1px solid var(--line); }
   .sidebar { transform: translateX(-100%); visibility: hidden; transition: transform 0.2s ease, visibility 0s 0.2s; box-shadow: var(--shadow-2); }
   body.nav-open .sidebar { transform: none; visibility: visible; transition: transform 0.2s ease; }
-  body.has-nav main { margin-left: auto; }
+  body.has-nav { padding-left: 0; }
 }
 .icon-btn { padding: 0.45rem; }
 .icon-btn .icon { width: 1.3rem; height: 1.3rem; }
