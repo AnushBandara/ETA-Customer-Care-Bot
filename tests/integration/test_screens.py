@@ -98,6 +98,10 @@ def test_overview_shows_metrics_and_health():
     for words in ("New conversations", "Automation rate", "Handoffs by reason", "Health",
                   "SENSITIVE_TOPIC", "120000000000001", "LINK_SENT"):  # fmt: skip
         assert words in page.text, words
+    # The per-day chart: a line per series and its table view (charts.py).
+    assert page.text.count('class="line series-') == 3 and "Show as a table" in page.text
+    one_day = signed_in("rep").get("/?start=2026-01-01&end=2026-01-01").text
+    assert "Pick two or more days" in one_day and 'class="line series-' not in one_day
 
 
 @pytest.mark.parametrize(
@@ -644,6 +648,7 @@ def test_spend_page_for_reps_shows_values_but_no_controls():
         assert words in page, words
     assert "Set cap" not in page and "Pause every Page" not in page
     assert "Demo Page" in page and "Every Page and the shared AI key" in page
+    assert "AI cost per day" in page and 'class="bar series-1"' in page  # demo calls cost
     assert post(c, "/spend/cap", cap_usd="1", page_id=demo.PAGE).status_code == 403
 
 

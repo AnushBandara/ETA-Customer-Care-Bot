@@ -4,7 +4,7 @@
 {% block content %}
 {% set labels = {"correct": "Correct", "wrong_message": "Wrong message", "wrong_language": "Wrong language", "should_handoff": "Should have handed off", "name_problem": "Name problem"} %}
 {{ page_head("Review queue", (open_count ~ " waiting for review" ~ (", the oldest for " ~ (oldest|age) if oldest else "") ~ ".")) }}
-<section class="card">
+<section class="card filter-card">
   <form method="get" action="/reviews" class="filters">
     <label>Show
       <select name="status">

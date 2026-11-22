@@ -82,3 +82,38 @@
 {% macro pill(live, oob=False) -%}
 <a id="automation-pill" href="/spend" class="pill {{ 'pill-ok' if live.running else 'pill-bad' }}" title="{{ live.state }}"{% if oob %} hx-swap-oob="true"{% endif %}><span class="dot" aria-hidden="true"></span>{{ "Automation on" if live.running else "Automation stopped" }}</a>
 {%- endmacro %}
+
+{#- A per-day chart from charts.per_day. money=True shows values in dollars. The SVG is
+    stretched to the card, so every word sits in HTML around it; each day has a hover strip
+    with its values, and the same numbers are in a table under it. -#}
+{% macro fmt(v, money) %}{{ v|usd if money else ("{:,}".format(v|int) if v == v|int else v) }}{% endmacro %}
+{% macro day_chart(c, label, money=False) -%}
+<figure class="chart">
+  {% if c.names|length > 1 %}
+  <div class="chart-legend">
+    {% for name in c.names %}<span><i class="key series-{{ loop.index }}"></i>{{ name }}</span>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="chart-body">
+    <div class="chart-y" aria-hidden="true"><span>{{ fmt(c.top, money) }}</span><span>{{ fmt(c.top / 2, money) }}</span><span>0</span></div>
+    <svg class="chart-plot" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="{{ label }}">
+      <line class="grid" x1="0" x2="100" y1="0" y2="0" vector-effect="non-scaling-stroke"/>
+      <line class="grid" x1="0" x2="100" y1="50" y2="50" vector-effect="non-scaling-stroke"/>
+      {% for x, w, row in c.hits %}<rect class="hit" x="{{ x }}" y="0" width="{{ w }}" height="100"><title>{{ row[0].strftime("%a %d %b") }}{% for v in row[1] %}&#10;{{ c.names[loop.index0] }}: {{ fmt(v, money) }}{% endfor %}</title></rect>{% endfor %}
+      {% for b in c.columns %}<rect class="bar series-1" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}"/>{% endfor %}
+      {% for points in c.lines %}<polyline class="line series-{{ loop.index }}" points="{{ points }}" vector-effect="non-scaling-stroke"/>{% endfor %}
+      <line class="axis" x1="0" x2="100" y1="100" y2="100" vector-effect="non-scaling-stroke"/>
+    </svg>
+    <div class="chart-x" aria-hidden="true">{% for d in c.ticks %}<span>{{ d.strftime("%d %b") }}</span>{% endfor %}</div>
+  </div>
+  <details class="chart-table">
+    <summary>Show as a table</summary>
+    <div class="table-wrap tall">
+      <table>
+        <thead><tr><th>Day</th>{% for name in c.names %}<th class="num">{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for day, values in c.rows|reverse %}<tr><td>{{ day.strftime("%a %d %b %Y") }}</td>{% for v in values %}<td class="num">{{ fmt(v, money) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+</figure>
+{%- endmacro %}

@@ -2,7 +2,10 @@
 the shared live key's reconciliation (requirements §7, BUD-01 to BUD-08, design §26.6).
 Everyone sees it; only admins change it."""
 
+from collections import defaultdict
+from datetime import datetime, timedelta
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Form, Request
 from fastapi.concurrency import run_in_threadpool
@@ -20,6 +23,7 @@ from app.budget.blockers import (
 )
 from app.budget.periods import current_period, full, month_start, spent
 from app.config import get_settings
+from app.dashboard import charts
 from app.dashboard.auth import Admin, Rep, Staff
 from app.dashboard.common import page, page_scope, parse_usd
 from app.db.models.budget import (
@@ -147,9 +151,18 @@ def spend_view(session, pages: list[Page]) -> dict:
     period_end = session.scalar(
         select(func.max(BudgetPeriod.period_end)).where(BudgetPeriod.period_start == start)
     )
+    zone = ZoneInfo(tz)
+    first = start.astimezone(zone).date()
+    last = max(first, datetime.now(zone).date())
+    if period_end:
+        last = min(last, (period_end - timedelta(microseconds=1)).astimezone(zone).date())
+    cost = defaultdict(int)
+    for row in by_day:
+        cost[row.day] += row.cost
     return {
         "month_start": start,
         "month_end": period_end,
+        "chart": charts.per_day(charts.days_between(first, last), [("Cost", cost)], bars=True),
         "pages": [page_view(session, p) for p in pages],
         "everywhere": [b for b in active_blockers(session) if b.page_id is None],
         "gateway": reconcile.latest_total(session),

@@ -873,6 +873,16 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Done:** `update_page` (audited, as the dashboard does) set `translate_languages = {si}` on the temporary test Page. The gate passed: run 16 with translation scored 309 Sinhala cases, 95.1% right. Singlish and English stay off. Only Sinhala turns that reach the AI are translated; rules and buttons are unchanged. Turn it off on the Pages screen (untick the box).
 - **Files:** `backlog.md` (database setting only, no code).
 
+### 57. Dashboard redesign: sidebar, indigo, per-day charts (chore/dashboard-ui-redesign)
+
+- **Asked (2026-11-22):** "a full UI design for dashboards... make sure everything looks fine and good."
+- **User's answers:** left sidebar (not the top bar); indigo colour; also add simple charts (not only the look); make a temporary test admin to check the screens in a browser.
+- **Done:** new `base.html` with a left sidebar in two groups (Daily work, Setup) and, at its foot, the Page switcher (now sends on change), the automation light, and the account menu; on screens under 1024 px a top bar with a menu button slides it in. New `app.css` (same class names, indigo, softer cards, tables, alerts, empty states, sign-in background). Overview: one row of number tiles and a **Per day** chart (customer messages, auto-replies, handoffs). Spend: an **AI cost per day** chart; the review-mode and Gateway-total boxes now sit side by side. Charts are SVG drawn by the server (`app/dashboard/charts.py` + `day_chart` macro): no library, no script, CSP unchanged; hover boxes and a "Show as a table" view; line colours checked for colour-blind separation in both themes. Every screen checked in light, dark, and phone size. Menu links, badge ids, and the live poll are unchanged, so the old tests still hold.
+- **Assumed:** chart days follow the display time zone; a one-day Overview period shows a note instead of a chart.
+- **Tests:** `tests/unit/test_charts.py` (new); chart checks added to the Overview and Spend screen tests.
+- **Docs:** design 1.36 → 1.37 (§16.2, §16.4, §24), runbook 1.4 → 1.5 (daily check), `CLAUDE.md`.
+- **Files:** `app/dashboard/{charts,overview,spend}.py`, `app/dashboard/templates/{base,_ui,overview,spend,reviews,messages}.html`, `app/dashboard/static/{app.css,theme.js,icons.svg,favicon.svg}`, `tests/unit/test_charts.py`, `tests/integration/test_screens.py`, `Docs/technical-design.md`, `Docs/runbook.md`, `CLAUDE.md`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -880,8 +890,8 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.36 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.4 | `Docs/runbook.md` |
+| Technical design | 1.37 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.5 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19, S21, S24 to S27 done (tags `stage-0` to `stage-19`, `stage-21`, `stage-24` to `stage-27`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |

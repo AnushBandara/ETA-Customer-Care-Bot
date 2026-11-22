@@ -9,7 +9,7 @@
   <a class="btn" href="/messages/new">Add a message</a>
   {% endif %}
 {% endcall %}
-{% if not working %}<p class="muted">To export, choose a Page in the header.</p>{% endif %}
+{% if not working %}<p class="muted">To export, choose a Page in the menu on the left.</p>{% endif %}
 <section class="card">
   <div class="table-wrap">
     <table>
@@ -26,7 +26,7 @@
           <td>{{ chip("Yes", "info") if message.model_available else chip("No") }}</td>
           <td>{{ "v" ~ version if version else "None saved" }}</td>
           <td class="num">{{ file_count or "" }}</td>
-          <td>{% if edited_at %}{{ edited_at|local }} <span class="muted">by {{ author }}</span>{% else %}—{% endif %}</td>
+          <td class="nowrap">{% if edited_at %}{{ edited_at|local }}<span class="cell-sub">by {{ author }}</span>{% else %}—{% endif %}</td>
           <td class="num">{{ sends.get(message.id, 0) }}</td>
           <td class="num">{% if r %}{{ r.reviewed }} ({{ r.correct }}){% else %}0{% endif %}</td>
         </tr>

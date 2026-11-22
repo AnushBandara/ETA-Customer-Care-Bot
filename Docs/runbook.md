@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.4 · **Date** 22 November 2026 (1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.5 · **Date** 22 November 2026 (1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -33,14 +33,15 @@ Every command below starts from that folder.
 
 ## 2. Every day
 
-1. Open the dashboard. The top bar shows the state at a glance on every page:
-   - The **light** at the top right says **Automation on** (green) when every Page is answering, or **Automation stopped** (red). Point at it to see which Page stopped and why. Click it to open **Spend and controls**.
-   - With more than one Page, the box next to the light chooses which Page the lists show (**All Pages**, or one Page). Your choice is kept on this computer.
+1. Open the dashboard. The menu on the left shows the state at a glance on every page. On a phone, tap the menu button at the top left to open it.
+   - The **light** at the bottom of the menu says **Automation on** (green) when every Page is answering, or **Automation stopped** (red). Point at it to see which Page stopped and why. Click it to open **Spend and controls**.
+   - With more than one Page, the **Showing** box above the light chooses which Page the lists show (**All Pages**, or one Page). Your choice is kept on this computer.
    - A red number on **Queue** is the customers waiting for a person. A grey number on **Reviews** is replies waiting to be checked.
-   - The menu under your name has **Dark theme** or **Light theme** and **Sign out**. The dashboard follows the computer's setting until you pick one.
+   - Your name is at the bottom. Its menu has **Dark theme** or **Light theme** and **Sign out**. The dashboard follows the computer's setting until you pick one.
 2. Look at the **Overview** page.
    - The **health strip** should show recent heartbeats, a recent webhook event, and no old jobs.
    - A red **banner** means an alert is active. See section 9.
+   - The **Per day** chart shows customer messages, auto-replies, and handoffs for each day. A sudden drop in auto-replies next to steady customer messages is worth a look. Point at a day to see its numbers, or open **Show as a table**.
 3. Read the staff **Telegram** group. Alerts go there too. They never contain customer details.
 4. If the computer restarted (Windows Update or a power cut), follow section 8.
 

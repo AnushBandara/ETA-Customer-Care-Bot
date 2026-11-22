@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import page_head, alert, stat, meter with context %}
+{% from "_ui.html" import page_head, alert, stat, meter, day_chart with context %}
 {% block title %}Overview · ETA Support{% endblock %}
 {% block content %}
 {% macro pct(value) %}{{ "—" if value is none else "%.0f%%"|format(value * 100) }}{% endmacro %}
@@ -12,7 +12,7 @@
 {% call alert("bad") %}<strong>Automation is stopped:</strong> {{ blockers|map(attribute="kind")|blocker_words }}. <a href="/spend">Spend and controls</a>{% endcall %}
 {% endif %}
 
-<section class="card">
+<section class="card filter-card">
   <form method="get" action="/" class="filters">
     <label>From <input type="date" name="start" value="{{ first }}"></label>
     <label>To <input type="date" name="end" value="{{ last }}"></label>
@@ -34,31 +34,25 @@
     </label>
     <button type="submit">Show</button>
   </form>
+</section>
 
-  <h2 class="section-title">Customers</h2>
-  <div class="stats">
-    {{ stat("New conversations", m.new_conversations) }}
-    {{ stat("Customer messages", m.inbound, "in " ~ m.inbound_conversations ~ " conversations") }}
-  </div>
+<div class="kpis">
+  {{ stat("New conversations", m.new_conversations) }}
+  {{ stat("Customer messages", m.inbound, "in " ~ m.inbound_conversations ~ " conversations") }}
+  {{ stat("Auto-replies accepted by Meta", m.sent) }}
+  {% call stat("Automation rate", pct(m.automation_rate), "auto-replies ÷ customer messages") %}{{ meter(m.automation_rate, 1, "Automation rate") }}{% endcall %}
+  {% call stat("First reply by the bot", pct(m.first_response_rate), "of new conversations") %}{{ meter(m.first_response_rate, 1, "First reply by the bot") }}{% endcall %}
+  {{ stat("Handoffs opened", m.handoffs_opened, m.open_handoffs ~ " open now", "warn" if m.open_handoffs else "") }}
+  {{ stat("Time to claim", m.claim_wait[0]|age, "median; p90 " ~ (m.claim_wait[1]|age)) }}
+  {{ stat("Time to resolve", m.resolve_wait[0]|age, "median; p90 " ~ (m.resolve_wait[1]|age)) }}
+  {% call stat("Review: correct", pct(m.review_quality), "of " ~ m.reviewed ~ " reviewed") %}{{ meter(m.review_quality, 1, "Review: correct") }}{% endcall %}
+</div>
 
-  <h2 class="section-title">Automation</h2>
-  <div class="stats">
-    {{ stat("Auto-replies accepted by Meta", m.sent) }}
-    {% call stat("Automation rate", pct(m.automation_rate), "auto-replies ÷ customer messages") %}{{ meter(m.automation_rate, 1, "Automation rate") }}{% endcall %}
-    {% call stat("First reply by the bot", pct(m.first_response_rate), "of new conversations") %}{{ meter(m.first_response_rate, 1, "First reply by the bot") }}{% endcall %}
-  </div>
-
-  <h2 class="section-title">Staff</h2>
-  <div class="stats">
-    {{ stat("Handoffs opened", m.handoffs_opened, m.open_handoffs ~ " open now", "warn" if m.open_handoffs else "") }}
-    {{ stat("Time to claim", m.claim_wait[0]|age, "median; p90 " ~ (m.claim_wait[1]|age)) }}
-    {{ stat("Time to resolve", m.resolve_wait[0]|age, "median; p90 " ~ (m.resolve_wait[1]|age)) }}
-  </div>
-
-  <h2 class="section-title">Quality</h2>
-  <div class="stats">
-    {% call stat("Review: correct", pct(m.review_quality), "of " ~ m.reviewed ~ " reviewed") %}{{ meter(m.review_quality, 1, "Review: correct") }}{% endcall %}
-  </div>
+<section class="card">
+  <h2>Per day</h2>
+  <p class="card-sub">Customer messages, auto-replies, and handoffs each day. Point at a day to see its numbers.</p>
+  {% if chart.rows|length > 1 %}{{ day_chart(chart, "Customer messages, auto-replies, and handoffs per day") }}
+  {% else %}<p class="muted">Pick two or more days to see a chart.</p>{% endif %}
 </section>
 
 <div class="cols">
