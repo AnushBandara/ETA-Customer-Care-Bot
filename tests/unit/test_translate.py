@@ -28,13 +28,16 @@ def test_request_body_is_strict_and_tagged(monkeypatch):
     assert body["messages"][0]["content"] == translate.SYSTEM_PROMPT
     schema = body["response_format"]["json_schema"]
     assert schema["strict"] is True and schema["name"] == "translation"
-    assert body["providerOptions"]["gateway"]["tags"] == ["env:live", f"request:{rid}"]
+    assert "providerOptions" not in body
 
 
 def test_parse_ok_and_cost():
     got = translate.parse(answer(json.dumps({"translations": [" Send the link "]})), 1)
     assert (got.status, got.translations, got.cost_micro) == ("ok", ["Send the link"], 20)
     assert (got.tokens_in, got.tokens_out, got.attempt_outcome) == (50, 10, "translated")
+    usage = {"prompt_tokens": 50, "completion_tokens": 10, "cost": 0.00002, "gateway_cost": 0.00017}
+    billed = translate.parse(answer(json.dumps({"translations": ["x"]}), usage=usage), 1)
+    assert billed.cost_micro == 170  # with the Gateway's surcharges (design §10.1)
 
 
 def test_parse_refusals_and_bad_answers():

@@ -122,14 +122,12 @@ def test_request_body(monkeypatch):
     assert properties["choice"]["enum"] == ["SEND_LINK", "STEPS", "HANDOFF"]
     assert properties["language"]["enum"] == ["si", "si-Latn", "en", "unknown"]
     assert properties["suitability"]["enum"] == ["high", "medium", "low"]
-    # Tags carry only the environment and the request id (design §10.1).
-    assert body["providerOptions"] == {"gateway": {"tags": ["env:live", f"request:{RID}"]}}
+    assert "providerOptions" not in body  # no Gateway tags: each is billed (design §10.1)
 
 
 def test_sinhala_stays_sinhala_in_the_request():
     body = model_client.request_body({"t": "හරි"}, [], "shadow", RID, 60)
     assert "හරි" in body["messages"][1]["content"]
-    assert body["providerOptions"]["gateway"]["tags"][0] == "env:shadow"
 
 
 @pytest.fixture
@@ -296,7 +294,7 @@ def test_decision_body(monkeypatch):
     assert choice["choices"][0]["description"] == "Sends the link."
     assert choice["choices"][1]["description"] == "STEPS"  # no description: the key
     assert [c["value"] for c in language["choices"]] == ["si", "si-Latn", "en", "unknown"]
-    assert body["providerOptions"] == {"gateway": {"tags": ["env:eval", f"request:{RID}"]}}
+    assert "providerOptions" not in body
 
 
 @pytest.mark.parametrize(
@@ -349,6 +347,15 @@ def test_parse_decision_errors(status, expected):
 def test_decision_cost_as_a_string_or_a_number(cost, micro):
     got = model_client.parse_decision(decision(provider_metadata={"gateway": {"cost": cost}}), KEYS)
     assert (got.status, got.cost_micro) == ("ok", micro)
+
+
+def test_the_billed_total_with_surcharges_counts():
+    """The Gateway bills extras such as tag writes on top of the model (design §10.1)."""
+    gateway = {"cost": "0.000013146", "gatewayCost": "0.000163146"}
+    got = model_client.parse_decision(decision(provider_metadata={"gateway": gateway}), KEYS)
+    assert got.cost_micro == 164
+    usage = USAGE | {"cost": 0.0000146, "gateway_cost": 0.0001646}
+    assert parse(ok(answer(), usage), KEYS).cost_micro == 165
 
 
 def test_select_uses_the_decisions_api(gateway_settings, monkeypatch):
