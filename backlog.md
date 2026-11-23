@@ -890,6 +890,16 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Fix:** the body now keeps the sidebar's width free on the left (`padding-left`), and the page centres in the space that is left. Checked at 1,200, 1,750, and 2,500 px: the page starts right of the sidebar every time. Phones are unchanged.
 - **Files:** `app/dashboard/static/app.css`, `backlog.md`.
 
+### 59. Fix the dropped tunnel, then a permanent tunnel on ETA's domain (chore/named-tunnel)
+
+- **Asked (2026-11-22):** "is the service down, because I'm not getting the replies"; then "they have a Cloudflare domain, tell me what to do"; the user got the token from ETA's developers.
+- **Cause of the outage:** the quick tunnel lost its connection on 21 November at 22:26 (repeated QUIC "control stream" failures) and never recovered; the bot itself was up. On 22 November the quick tunnel was restarted (new address) and the test app's webhook re-registered as a stopgap.
+- **Done (2026-11-23):** ETA created the tunnel `eta-test` in its Cloudflare account (hostname `hooks-test.etabets.com`, path `/webhooks/meta`, service `http://webhook:8001`, everything else 404). The user saved the token as `secrets/tunnel_token.txt` (git-ignored). New `cloudflared` service in `docker-compose.yml` reading it as a Compose secret (`--token-file`). QUIC kept dropping here too, so it runs `--protocol http2` (TCP 7844, stable). The first hostname, `hooks-test.etaplay.com`, hit a whole-zone 301 redirect in ETA's Cloudflare; ETA moved it to etabets.com. Checks through the public hostname: challenge with the token answered, wrong token 403, other path 404, unsigned POST 401. The test app's webhook now points at `https://hooks-test.etabets.com/webhooks/meta`; the quick tunnel container is removed. A real message (17:22:40) got its reply accepted by Meta at 17:22:46.
+- **Decision:** a token from Cloudflare's dashboard instead of a credentials file and `config.yml` in the repository (simpler for the client; the rules live in Cloudflare). The live tunnel `eta-prod` (`hooks.etabets.com`) comes in S20.
+- **Note:** `docker compose up` now needs `secrets/tunnel_token.txt`.
+- **Docs:** design 1.37 → 1.38 (§3.3, §24), runbook 1.5 → 1.6 (install step 4, changing secrets), plan B1.5, `Docs/meta-feasibility.md`, `futurework.md` (domain item removed: done for testing), `CLAUDE.md`.
+- **Files:** `docker-compose.yml`, `Docs/*`, `futurework.md`, `CLAUDE.md`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -897,8 +907,8 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 | Item | Version | Path |
 | --- | --- | --- |
 | Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.37 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.5 | `Docs/runbook.md` |
+| Technical design | 1.38 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.6 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19, S21, S24 to S27 done (tags `stage-0` to `stage-19`, `stage-21`, `stage-24` to `stage-27`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
@@ -909,5 +919,5 @@ Follow `Docs/implementation-plan.md`:
 
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
-3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, a domain, the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
+3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
 4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.

@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.5 · **Date** 22 November 2026 (1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.6 · **Date** 23 November 2026 (1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -158,7 +158,7 @@ The developer usually does this with you.
    ```
    - It prints `Public key: age1...`. Put that value after `BACKUP_AGE_RECIPIENT=` in `.env`.
    - Move the file `backups/backup-key.txt` **off this computer**: to two USB drives kept in different places, or the company password manager. Then delete it from the `backups` folder. Without this file, no backup can be restored. Anyone with it can read the backups.
-4. Set up the tunnel (the developer does this): create the Cloudflare tunnel, put its credentials file in `deploy/cloudflared/`, and add the DNS name for the webhook.
+4. Set up the tunnel (with the client's Cloudflare admin): in Cloudflare, **Zero Trust → Networks → Tunnels → Create a tunnel** (Cloudflared, name `eta-prod`). Copy only the token, and do not run the command Cloudflare shows. Add the public hostname `hooks.<domain>`, path `webhooks/meta`, service `HTTP`, URL `webhook:8001`. Save the token, alone on one line, as `secrets/tunnel_token.txt`. Make sure no redirect rule in Cloudflare covers that hostname.
 5. Start everything:
    ```
    docker compose up -d --build
@@ -338,7 +338,7 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 | Telegram bot token (`TELEGRAM_BOT_TOKEN`) | In Telegram, ask @BotFather to revoke and issue a new token. Put it in `.env`, run `docker compose up -d`. |
 | Database password (`secrets/pg_password.txt`) | Run `docker compose exec postgres psql -U eta -c "\password eta"` and type the new password twice. Put the same password in `secrets/pg_password.txt` (no line break at the end). Run `docker compose up -d --force-recreate`. |
 | Redis password (`secrets/redis_password.txt`) | Put the new password in the file (no line break at the end). Run `docker compose up -d --force-recreate`. Nothing is lost. |
-| Tunnel credentials (`deploy/cloudflared/`) | The developer creates new credentials with `cloudflared` and replaces the file. Run `docker compose up -d`. |
+| Tunnel token (`secrets/tunnel_token.txt`) | In Cloudflare, **Zero Trust → Networks → Tunnels**, open the tunnel and make a new token (or refresh it). Replace the file's content. Run `docker compose up -d --force-recreate cloudflared`. |
 | Backup key | Make a new key pair (section 4, step 3) and put the new public key in `.env`. **Keep the old private key** for as long as old backups exist (about 2 months). |
 | Staff dashboard passwords | Each person changes their own. Administrators manage users on the **Users** page. |
 

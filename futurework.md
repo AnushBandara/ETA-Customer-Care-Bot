@@ -20,7 +20,6 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Pilot model choice (Jev or a cheaper challenger) and final quality thresholds | Decided after evaluation in step 4. | RPL-04, EVAL-03 | 2026-11-09 |
 | Staff coverage hours and the outage procedure | Not set. | Requirements §12 | 2026-11-09 |
 | Sinhala and Singlish wording of the first messages | The client's templates in `seed/messages.yaml` (real link `https://www.etaplay.com`); the English versions and the Singlish of a few messages are drafts. Change any time in the dashboard. | User, B2 | 2026-11-10 |
-| A domain for the webhook tunnel (the client's own, likely) | Testing (B3, S19) uses a Cloudflare quick tunnel: a random `trycloudflare.com` address, no account or domain; the Meta callback URL is updated when it changes. Needed before S20: a domain on Cloudflare, then the named tunnel of design §3.3. | User, B1.5 | 2026-11-11 |
 
 ## Do later
 

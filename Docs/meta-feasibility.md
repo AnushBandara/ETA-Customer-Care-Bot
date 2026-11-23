@@ -10,7 +10,8 @@ What the real Meta platform does, checked on the test Page before S19. IDs, toke
 - **Page:** "ETA Support Test", a separate test Page. The tester messaged it from their personal Facebook account (app admin).
 - **Token:** a Page token from the Messenger API Settings, with no expiry. Data access renews when an admin uses the app within 90 days. Scopes: `pages_messaging`, `pages_manage_metadata`, `pages_read_engagement`, `pages_show_list`.
   - **Generate** only includes scopes the admin has approved in a Facebook login dialog. Adding a permission to the use case is not enough. To get the dialog, use the Graph API Explorer: pick the app, add the permissions, then **Generate Access Token**. Then generate the Page token again.
-- **Tunnel:** a Cloudflare quick tunnel (no account or domain) in a container on the `edge` network:
+- **Tunnel (since 2026-11-23):** the named tunnel `eta-test` on ETA's Cloudflare account, `https://hooks-test.etabets.com/webhooks/meta`, run by the `cloudflared` service with a token (design §3.3). The quick tunnel below was used before that; it died after a QUIC drop on 2026-11-21.
+- **Tunnel (until 2026-11-22):** a Cloudflare quick tunnel (no account or domain) in a container on the `edge` network:
   ```
   docker run -d --name eta-quick-tunnel --network eta-support_edge \
     cloudflare/cloudflared:2025.11.1 tunnel --no-autoupdate --url http://webhook:8001

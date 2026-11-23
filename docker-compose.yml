@@ -1,5 +1,4 @@
-# Design §3.2: the whole stack. The cloudflared tunnel is commented out until B1 provides
-# its credentials.
+# Design §3.2: the whole stack, including the cloudflared tunnel.
 name: eta-support
 
 x-app: &app
@@ -104,14 +103,18 @@ services:
     command: ["celery", "-A", "app.jobs.celery_app", "beat", "-s", "/tmp/celerybeat-schedule"]
     networks: [backend]  # only publishes to Redis
 
-  # The tunnel, after B1 provides the credentials (design §3.3, Docs/runbook.md install):
-  # cloudflared:
-  #   image: cloudflare/cloudflared:2025.11.1   # pin; update deliberately
-  #   restart: unless-stopped
-  #   command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
-  #   volumes: ["./deploy/cloudflared:/etc/cloudflared:ro"]
-  #   depends_on: [webhook]
-  #   networks: [edge, egress]
+  # The named tunnel (design §3.3): Meta reaches only /webhooks/meta on `webhook` through it.
+  # The hostname and path are set in Cloudflare (Zero Trust > Networks > Tunnels); the
+  # connector token is secrets/tunnel_token.txt. Outbound only: 7844 TCP/UDP, 443 fallback.
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1   # pin; update deliberately
+    restart: unless-stopped
+    # HTTP/2 over TCP: QUIC (UDP) kept dropping on the dev network, which also killed the
+    # quick tunnel (2026-11-22). Ports: 7844 TCP, 443 fallback.
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "run", "--token-file", "/run/secrets/tunnel_token"]
+    secrets: [tunnel_token]
+    depends_on: [webhook]
+    networks: [edge, egress]
 
   caddy:
     image: caddy:2.10   # pin; update deliberately
@@ -139,3 +142,4 @@ secrets:
   pg_password: { file: ./secrets/pg_password.txt }
   redis_password: { file: ./secrets/redis_password.txt }
   page_token_key: { file: ./secrets/page_token_key.txt }
+  tunnel_token: { file: ./secrets/tunnel_token.txt }   # from Cloudflare; never in git
