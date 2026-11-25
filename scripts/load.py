@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import tests.conftest  # noqa: E402, F401  (points settings at the test stack)
-from tests.acceptance.conftest import SPECS, busy, post, wait  # noqa: E402
+from tests.acceptance.conftest import GATEWAY, SPECS, busy, post, wait  # noqa: E402
 from tests.support import flow  # noqa: E402
 from tests.support import webhook as wh  # noqa: E402
 from tests.support.flow import PAGE, sql  # noqa: E402
@@ -28,14 +28,24 @@ def p95(values: list[float]) -> float:
     return statistics.quantiles(values, n=20)[-1] if len(values) > 1 else values[0]
 
 
-def run(per_minute: int, seconds: int) -> dict:
+def run(per_minute: int, seconds: int, ai_delay: float = 0) -> dict:
     total = max(1, per_minute * seconds // 60)
     gap = 60 / per_minute
     stamp = int(time.time())
+    text = "plain please"  # a rule match: no AI call
+    if ai_delay:
+        # Free text the rules miss, so every turn asks the fake AI, which takes ai_delay
+        # seconds and picks T_MODEL (like acceptance T03).
+        text = "how do I begin with this game please"
+        sql("INSERT INTO model_prices VALUES ('test-v1', 'test-model', 1000000, 4000000, "
+            "now()) ON CONFLICT DO NOTHING")  # fmt: skip
+        GATEWAY.reset()
+        answer = {"language": "en", "suitability": "high", "choice": "T_MODEL"}
+        GATEWAY.script(*[{**answer, "delay": ai_delay}] * total)
 
     def send(n: int) -> float:
         started = start + n * gap  # the scheduled time: a wait for a free thread counts
-        response = post(wh.text(f"load-{stamp}-{n}", "plain please"))
+        response = post(wh.text(f"load-{stamp}-{n}", text))
         if response.status_code != 200:
             raise RuntimeError(f"webhook answered {response.status_code}")
         return time.monotonic() - started
@@ -67,8 +77,15 @@ def run(per_minute: int, seconds: int) -> dict:
         "WHERE c.page_id = :p AND c.psid LIKE :like AND o.status = 'sent'",
         p=PAGE, like=f"load-{stamp}-%",
     ).one()  # fmt: skip
+    handed = sql(
+        "SELECT h.primary_reason, count(*) FROM handoffs h "
+        "JOIN conversations c ON c.id = h.conversation_id "
+        "WHERE c.page_id = :p AND c.psid LIKE :like GROUP BY 1",
+        p=PAGE, like=f"load-{stamp}-%",
+    ).all()  # fmt: skip
     return {
         "sent": total, "replied": len(replies),
+        "handed_off": dict(handed) or 0,
         "webhook_p50_ms": round(statistics.median(answers) * 1000),
         "webhook_p95_ms": round(p95(answers) * 1000),
         "reply_p50_s": round(statistics.median(replies), 2) if replies else None,
@@ -84,10 +101,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="scripts/load.py")
     parser.add_argument("--per-minute", type=int, default=135)
     parser.add_argument("--seconds", type=int, default=120)
+    # Seconds the fake AI takes per answer; 0 means rule replies only.
+    parser.add_argument("--ai-delay", type=float, default=0)
     args = parser.parse_args()
     with flow.cleaned():
         flow.make_catalog(SPECS)
-        result = run(args.per_minute, args.seconds)
+        result = run(args.per_minute, args.seconds, args.ai_delay)
     print(" ".join(f"{k}={v}" for k, v in result.items()))
     ok = (result["replied"] == result["sent"] and result["webhook_p95_ms"] < 1000
           and (result["reply_p95_s"] or 99) < 10)  # fmt: skip
