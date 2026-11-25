@@ -900,6 +900,14 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Docs:** design 1.37 → 1.38 (§3.3, §24), runbook 1.5 → 1.6 (install step 4, changing secrets), plan B1.5, `Docs/meta-feasibility.md`, `futurework.md` (domain item removed: done for testing), `CLAUDE.md`.
 - **Files:** `docker-compose.yml`, `Docs/*`, `futurework.md`, `CLAUDE.md`, `backlog.md`.
 
+### 60. Load test with a slow AI (chore/load-test-ai)
+
+- **Asked (2026-11-22):** "have we tested the system with 100s of users?", then "run the test now"; on 2026-11-25, "commit the changes left".
+- **Changed:** `scripts/load.py` has a new `--ai-delay` option. With it, every message is free text the rules miss, so each one asks the fake AI, which waits that many seconds. The result also counts handoffs by reason.
+- **Results (test stack, 2 minutes each):** rule replies at 135 a minute: p95 1.59 s, PASS. AI at 2.5 s and 45 a minute: p95 4.13 s, PASS. AI at 2.5 s and 135 a minute: all 270 replied with no handoffs, but p50 31.1 s and p95 54.8 s, FAIL.
+- **Finding:** 4 fast workers can make about 96 AI choices a minute when each takes 2.5 s. Real Jev answers in about 0.5 s (about 480 a minute), so real traffic is fine. Raising worker-fast from 4 to 8 would double the headroom. That is offered to the user and not done yet.
+- **Files:** `scripts/load.py`, `backlog.md`.
+
 ---
 
 ## Current state
@@ -920,4 +928,5 @@ Follow `Docs/implementation-plan.md`:
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
-4. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.
+4. **Optional:** let the bot work on 8 replies at once instead of 4 (worker-fast `-c 8`), then rerun the slow-AI load test.
+5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.
