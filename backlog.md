@@ -910,6 +910,15 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 ---
 
+### 61. Website policies for Meta App Review (docs/website-policies)
+
+- **Asked (2026-11-27):** "write me a privacy policy + Term and services + User data deletion policy document as a word file". Earlier the user said ETA has no BR, Olee AI cannot own the app, and the app may sit under another registered business the user runs.
+- **Changed:** new `Docs/website-policies.docx`: privacy policy, terms of service, and data deletion policy, written to match guide Part 6 and how the bot really handles data. The business name, address, BR number, contact details, dates, working hours, minimum age, and how long data is kept are highlighted placeholders.
+- **Assumed:** data kept for 12 months (a placeholder; `futurework.md` still says "keep everything" until decided), deletion within 30 days, Sri Lankan law. Product-neutral wording.
+- **Files:** `Docs/website-policies.docx`, `backlog.md`.
+
+---
+
 ## Current state
 
 | Item | Version | Path |
