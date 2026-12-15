@@ -857,6 +857,24 @@ def test_the_language_detector_choice(monkeypatch):
     assert "AI when the word lists are unsure" in signed_in("rep").get(url).text
 
 
+def test_the_default_language_choice():
+    c = signed_in("admin")
+    url = f"/pages/{demo.PAGE}"
+    assert "Default language" in c.get(url).text
+    row = page_row()
+    form = {"csrf_token": token(c), "name": row.name, "languages": list(row.languages),
+            "model_languages": list(row.model_languages), "human_label": row.menu_human_label,
+            "start_message_key": row.start_message_key or "", "default_language": "en"}  # fmt: skip
+    try:
+        assert c.post(url, data=form).status_code == 200
+        assert page_row().default_language == "en"
+        refused = c.post(url, data={**form, "default_language": "xx"})
+        assert refused.status_code == 400 and "default language" in refused.text
+    finally:
+        assert c.post(url, data={**form, "default_language": ""}).status_code == 200
+    assert page_row().default_language is None
+
+
 def test_a_language_found_by_the_ai_shows_on_the_review_and_conversation_screens():
     sql("UPDATE decisions SET language_reason = 'ai' WHERE conversation_id = :c",
         c=demo_conv("demo-1"))  # fmt: skip

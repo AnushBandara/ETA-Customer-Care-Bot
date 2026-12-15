@@ -965,3 +965,12 @@ Follow `Docs/implementation-plan.md`:
 - The Foundry Academy Page (1260317183837243) is connected on the Oracle test server with a never-expiring Page token that has all five Page permissions (made in Graph API Explorer; the first token from Messenger settings had only `pages_messaging`). Labels still need the Page's label terms accepted in Business Suite, then "Set up labels and menu".
 - New `seed/foundry-messages.yaml`: WELCOME (buttons to the others), COURSES, HOW_TO_JOIN, CONTACT, in en, si, and si-Latn. Imported switched off. Greetings hi/hello/hey stay with the user's own HELLO message.
 - Next: switch the four messages on, set WELCOME as the Page's start message, test from a personal account, then App Review.
+
+## 2026-12-15: Default language per Page (LANG-06, design §31)
+
+- Asked: a first "hi" on the Foundry Academy test Page went to staff with LANGUAGE_UNCLEAR. The user chose to add a default language for each Page ("yes add a default language for each page").
+- Changed: new `pages.default_language` (migration 0012). When a turn has no language at all (nothing clear, nothing remembered or chosen), the decide handler uses the Page's default for that turn only, with reason `default`; it is never remembered, and a known language always wins. The Page screen has a **Default language** choice (None keeps the old behavior). Saving refuses a default outside the Page's languages.
+- Docs: requirements v2.10 (LANG-02 note, new LANG-06, §13), design v1.40 (§9.4 resolution table, §24, new §31).
+- Tests: integration for decide (default used and not remembered, remembered wins, unused default ignored), Page update, and the Page screen; unit fake Page updated.
+- Files: migrations/versions/0012_default_language.py, app/db/models/pages.py, app/routing/decide.py, app/pages.py, app/dashboard/pages_ui.py, app/dashboard/templates/page.html, tests/integration/test_decide.py, tests/integration/test_pages.py, tests/integration/test_screens.py, tests/unit/test_decide.py, tests/support/flow.py, Docs/messenger-support-v1-requirements.md, Docs/technical-design.md.
+- Next: deploy to the Oracle server, set English (or another) as the Foundry Page's default, test "hi" again.

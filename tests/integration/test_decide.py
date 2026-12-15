@@ -340,6 +340,27 @@ def test_no_language_for_a_selected_message(catalog):
     handed_off("LANGUAGE_UNCLEAR")
 
 
+def test_the_pages_default_language_answers_an_unclear_first_message(catalog):
+    sql("UPDATE pages SET default_language = 'en' WHERE id = :p", p=PAGE)
+    say("link")  # no clear language and none remembered (§29.6)
+    d = selected("T_ANY", "en")
+    assert d.language_reason == "default"
+    assert conv().language is None  # the default is for this turn only
+
+
+def test_a_default_the_page_no_longer_uses_is_ignored(catalog):
+    sql("UPDATE pages SET default_language = 'ta' WHERE id = :p", p=PAGE)
+    say("link")
+    handed_off("LANGUAGE_UNCLEAR")
+
+
+def test_a_remembered_language_wins_over_the_default(catalog):
+    sql("UPDATE pages SET default_language = 'en' WHERE id = :p", p=PAGE)
+    new_conversation(language="si")
+    say("link")
+    assert selected("T_ANY", "si").language_reason == "context"
+
+
 def test_ambiguous_trigger(catalog):
     # The editor prevents this; the runtime is defensive anyway (design §9.3).
     sql(
