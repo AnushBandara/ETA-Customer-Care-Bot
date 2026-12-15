@@ -974,3 +974,4 @@ Follow `Docs/implementation-plan.md`:
 - Tests: integration for decide (default used and not remembered, remembered wins, unused default ignored), Page update, and the Page screen; unit fake Page updated.
 - Files: migrations/versions/0012_default_language.py, app/db/models/pages.py, app/routing/decide.py, app/pages.py, app/dashboard/pages_ui.py, app/dashboard/templates/page.html, tests/integration/test_decide.py, tests/integration/test_pages.py, tests/integration/test_screens.py, tests/unit/test_decide.py, tests/support/flow.py, Docs/messenger-support-v1-requirements.md, Docs/technical-design.md.
 - Next: deploy to the Oracle server, set English (or another) as the Foundry Page's default, test "hi" again.
+- 2026-12-15: default language merged into chore/oracle-a1 and deployed to the Oracle server (migration 0012 ran, all containers healthy). Next: the user picks a default language on the Foundry Page.
