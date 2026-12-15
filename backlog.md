@@ -920,8 +920,12 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 ### 62. Oracle Cloud A1 hosting option (chore/oracle-a1)
 
 - **Asked (2026-12-15):** "create a seperate branch, in which we will create a version of this that is compatible with the orecal always free tier server", because the app must be online while Meta reviews it.
-- **User's answers:** the server is not chosen yet (the first one offered was the wrong server, user 2026-12-15); dashboard through a web address with a Cloudflare Access login; the test Facebook setup first; start with an empty database.
+- **User's answers:** the `free-arm` server in the `ravanoratechnologies` Oracle account (2 OCPU, 12 GB, Ubuntu 24.04, London, `132.145.19.156`; the first server offered was the wrong one); dashboard through a web address with a Cloudflare Access login; the test Facebook setup first; start with an empty database.
 - **Changed:** `docker-compose.oracle.yml` (Caddy publishes no port and joins `edge`); `deploy/Caddyfile.oracle` (plain HTTP behind the tunnel, `X-Forwarded-Proto: https` for the login's Origin check, client address from `Cf-Connecting-Ip`, same headers); `scripts/oracle-deploy.sh` (sends `git archive HEAD` over SSH, builds on the server); two unit tests. Requirements 2.9, design 1.39 (§30), runbook 1.7 (§12).
+- **Deployed (2026-12-15):** Docker and Compose installed from Ubuntu's packages; `.env` (with `COMPOSE_FILE` and `DASHBOARD_HOST=support-test.etabets.com`, without `LAN_IP`) and the test tunnel token copied by `scp`; new database and Redis passwords and Page token key made on the server; `scripts/oracle-deploy.sh` built and started all services healthy. The bot uses about 0.9 GB of memory.
+- **Fix found on Linux:** a bind-mounted secret keeps its host owner and mode, so postgres (uid 999) and cloudflared could not read mode-600 files. The deploy script now sets the files to 644 inside a 700 `secrets/` folder.
+- **Checked:** the tunnel registers 4 connections (London); `https://hooks-test.etabets.com/webhooks/meta` answers 403 through it (up, nothing sent); through Caddy as the tunnel sends it, `/login` answers 200 with the security headers and no `Server` header, a login post with the right https Origin passes the origin check (wrong password, 400), another Origin is refused (403), the visitor address comes from `Cf-Connecting-Ip`, and `/healthz` is 404. The test login rows were deleted.
+- **Still to do (user):** in Cloudflare, add `support-test.etabets.com` to `http://caddy:80` and the Access email login (runbook §12.1); create the first admin and load the sensitive terms on the server (runbook §4 steps 6 and 10); connect the test Page on Pages. Keep the Mac stack stopped while the server runs (one tunnel connector).
 - **Files:** `docker-compose.oracle.yml`, `deploy/Caddyfile.oracle`, `scripts/oracle-deploy.sh`, `tests/unit/test_dashboard.py`, `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/runbook.md`, `backlog.md`, `futurework.md`.
 
 ---
@@ -941,7 +945,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-0. **Oracle server (branch `chore/oracle-a1`):** the user names the right Oracle account and server, then add the dashboard hostname and Access login in Cloudflare (runbook §12), then deploy.
+0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
