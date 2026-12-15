@@ -41,6 +41,7 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Fluent-speaker review of the Singlish and English word lists (`app/routing/data/singlish.txt`, 521 tokens; then rerun `scripts/make_english_list.py`) and of the language thresholds | Before the rules-only pilot (step 3). | Design §9.4, §25, S7 | 2026-11-09 |
 | Check that PostgreSQL and Redis can read the mode-600 secret files on the production host (Windows and WSL2). Loosen only if they cannot. On Linux (the Oracle server) they cannot: `scripts/oracle-deploy.sh` makes them 644 inside a 700 folder (2026-12-15). | S20 install | S0 code review | 2026-11-09 |
 | Hosted CI (for example GitHub Actions running `make ci`) | If the repository gets a remote. V1 uses local `make ci` and a pre-commit hook. | User testing rule, plan §0.4 | 2026-11-09 |
+| Cloudflare hostname `support-test.etabets.com` to `http://caddy:80` and the Access email login for the Oracle dashboard (runbook §12.1). Until then the dashboard opens only through an SSH link from the Mac (backlog 62). | When staff other than the developer need the dashboard. | User, 2026-12-15 | 2026-12-15 |
 | Off-server copy of the nightly backups on the Oracle server | Backups stay on the server for now (design §30.2). | Oracle hosting, backlog 62 | 2026-12-15 |
 
 ## Outside V1 scope (possible later versions)
