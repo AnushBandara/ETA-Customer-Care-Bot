@@ -976,3 +976,4 @@ Follow `Docs/implementation-plan.md`:
 - Next: deploy to the Oracle server, set English (or another) as the Foundry Page's default, test "hi" again.
 - 2026-12-15: default language merged into chore/oracle-a1 and deployed to the Oracle server (migration 0012 ran, all containers healthy). Next: the user picks a default language on the Foundry Page.
 - 2026-12-15: Oracle server: the first AI call opened LEDGER_DRIFT ("No price row for the configured model"): the fresh server database had no `model_prices` row. Added `jev-1.14.0-2026-11` for `typesafe-ai/jev-1.14.0` (42,000 micro-USD per million tokens in and out; output set equal to input to stay on the safe side) and cleared the blocker. A new install needs this row before the AI is switched on (add to the runbook's Oracle steps).
+- 2026-12-15: runbook 1.8: install step 11 "Add the AI price" (model_prices row; section 12.3 now points to steps 6, 10 and 11). Files: Docs/runbook.md, backlog.md.
