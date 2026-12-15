@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.7 · **Date** 15 December 2026 (1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.8 · **Date** 15 December 2026 (1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -175,7 +175,12 @@ The developer usually does this with you.
     docker compose exec dashboard python -m app.tools.messages import seed/messages.yaml --user you@example.com --page <Page ID>
     docker compose exec dashboard python -m app.tools.sensitive import seed/sensitive_terms.yaml --user you@example.com
     ```
-11. Log in to the dashboard. On **Spend**, set each Page's monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
+11. **Add the AI price.** The bot needs the price of the AI model to count what it spends. Without it, the first AI answer pauses every Page ("No price row for the configured model" on **Spend**). Use the values of `AI_PRICE_VERSION` and `AI_MODEL` from `.env`, and the model's price in millionths of a dollar per million tokens (the developer gives it; Jev: `42000` for $0.042):
+    ```
+    docker compose exec postgres psql -U eta -d eta -c "insert into model_prices (price_version, model, input_per_mtok, output_per_mtok, effective_from) values ('<AI_PRICE_VERSION>', '<AI_MODEL>', 42000, 42000, now())"
+    ```
+    If the output price is not known, use the input price again: it only makes the bot set aside a little more. Do the same for `TRANSLATE_…` and `DETECT_…` models if you switch those on.
+12. Log in to the dashboard. On **Spend**, set each Page's monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
 
 ---
 
@@ -376,7 +381,7 @@ Use this instead of a computer at the office. The bot runs on an Oracle Cloud se
 scripts/oracle-deploy.sh ubuntu@<server address>
 ```
 
-It sends only the saved code, builds it on the server, and starts it. The first time, also do steps 6 and 10 of section 4 (first administrator, first messages) on the server, inside `~/eta-support`.
+It sends only the saved code, builds it on the server, and starts it. The first time, also do steps 6, 10 and 11 of section 4 (first administrator, first messages, AI price) on the server, inside `~/eta-support`.
 
 ### 12.4 Good to know
 
