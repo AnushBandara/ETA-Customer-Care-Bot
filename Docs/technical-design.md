@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.39 draft · **Date** 15 December 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.9](messenger-support-v1-requirements.md)  
+**Version** 1.40 draft · **Date** 15 December 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.10](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -1000,6 +1000,7 @@ Resolution:
 | Unknown or affirmation, and the conversation has a language | conversation language | `context` |
 | Model needed, and the rules have a language (detection, menu, or the conversation's) | rule language | `detected`, `menu`, or `context` |
 | Model needed, and the rules have none | model's language if valid | `model` |
+| None available, and the Page has a default language (§31) | the default, for this turn only | `default` |
 | None available and a reply depends on it | hand off with `LANGUAGE_UNCLEAR` | |
 
 A confident detection that differs from `conversation.language` updates it immediately [LANG-02]. Thresholds are tuned on the evaluation set (§20) and stored in code with tests.
@@ -1787,6 +1788,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | No Gateway tags (v1.35) | S27.1 found that the Gateway bills each request tag ($0.000075 a tag; two tags cost about 8 times the model) and that the recorded `cost` left this out, so budgets under-counted. Requests now carry no tags (user, 2026-11-22), and the recorded cost is the Gateway's billed total with any surcharge (§10.1). |
 | Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
 | Dashboard sidebar and charts (v1.37) | A left sidebar replaces the top bar (a slide-in menu on phones), indigo colours, Overview tiles in one row, and two server-drawn per-day charts: Overview (messages, auto-replies, handoffs) and Spend (AI cost). No new route, library, or script exception. Tests cover the chart sizes and that both screens show their charts. |
+| Page default language (v1.40) | `pages.default_language`: a Page language used when a turn has no language at all, for that turn only (§31, LANG-06). |
 | Oracle Cloud A1 hosting (v1.39) | An optional host with no office network: the dashboard goes through the tunnel behind Cloudflare Access, and Caddy publishes no port (§30). |
 | Tunnel managed in Cloudflare (v1.38) | The client creates the named tunnel in its Cloudflare dashboard and gives a connector token (`secrets/tunnel_token.txt`), instead of a credentials file and a `config.yml` in the repository; the hostname and path rules live in Cloudflare. HTTP/2 instead of QUIC (UDP drops on the dev network). Test hostname `hooks-test.etabets.com` is live (2026-11-23). |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
@@ -2190,3 +2192,15 @@ An option, not the default (requirements v2.9). The whole stack runs on one Orac
 
 - Unit: the Oracle Compose file publishes no port and puts Caddy on `edge`. The Oracle Caddyfile proxies only the dashboard, sets the scheme and client address, and keeps the office Caddyfile's headers.
 - On the server, after each deploy: a smoke check (all services healthy, dashboard login through the tunnel, a test Page message answered).
+
+---
+
+## 31. Page default language (v1.40)
+
+Requirements LANG-06. Asked by the user on 2026-12-15, after a first "hi" on the Foundry Academy test Page went to staff with `LANGUAGE_UNCLEAR`.
+
+- **Schema.** `pages.default_language text NULL` (migration 0012). None means no default.
+- **Rule.** In `Turn.__init__` (`app/routing/decide.py`), after the usual resolution (§9.4, the AI detector of §29, the button rule): if the resolved language is still none and `default_language` is one of the Page's languages, the turn uses it with reason `default`. It is not stored on the conversation, so the next clear turn or a menu tap decides. A remembered, chosen, detected, or AI-found language always wins. A default the Page no longer uses is ignored.
+- **Model turns.** The default acts like any rule language: the model runs only if that language is in the Page's model languages, and the reply is in it.
+- **Dashboard.** On the Page screen, **Default language**: *None (staff answer)* or one of the Page's languages. Saving refuses a default that is not one of the Page's languages. The change is audited with the other Page settings.
+- **Tests.** Integration: an unclear first message gets the default and stays unremembered; a remembered language wins; a default the Page no longer uses hands off with `LANGUAGE_UNCLEAR`; saving refuses a default outside the Page's languages and clears it; the Page screen shows and saves the choice.

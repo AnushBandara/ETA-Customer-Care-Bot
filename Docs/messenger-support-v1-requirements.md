@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.9 draft · **Date** 15 December 2026  
+**Version** 2.10 draft · **Date** 15 December 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -114,13 +114,15 @@ Every handoff is silent. The customer receives no automated message saying a per
 
 **LANG-01 · Identify the current turn.** The built-in languages are `si` for Sinhala script, `si-Latn` for Singlish, and `en` for English. Languages added by an admin (LANG-04) use their own codes. Use `unknown` for a turn without sufficient evidence. Only the languages the Page uses count. Sinhala script is a strong signal when it carries the meaning of the message. English product names in Sinhala or Singlish sentences do not make those sentences English. For meaningful mixed messages, use the dominant language of the request when clear. An explicit request to switch languages takes precedence.
 
-**LANG-02 · Use recent context.** Remember the last clear customer language and the last successfully sent question or message ID. Reuse that language for “ok,” emoji-only text, or a similarly ambiguous turn. Reusing the language alone gives no authorization to send a reply. A meaningful question in a different language updates the remembered language immediately. If there is no reliable language and a reply depends on it, hand off. Store the detected language and the reason a different reply language was used. Guided buttons (§4.5) remove most of this ambiguity, because the customer taps an option instead of typing “hari.”
+**LANG-02 · Use recent context.** Remember the last clear customer language and the last successfully sent question or message ID. Reuse that language for “ok,” emoji-only text, or a similarly ambiguous turn. Reusing the language alone gives no authorization to send a reply. A meaningful question in a different language updates the remembered language immediately. If there is no reliable language and a reply depends on it, use the Page's default language (LANG-06), or hand off when the Page has none. Store the detected language and the reason a different reply language was used. Guided buttons (§4.5) remove most of this ambiguity, because the customer taps an option instead of typing “hari.”
 
 **LANG-03 · Let the customer choose.** Offer a language choice in the Page's persistent menu, one item per language the Page uses (by default සිංහල, Singlish, English). A tap sets the conversation language directly. It holds until the customer writes a clear request in another language.
 
 **LANG-04 · Add a language.** An administrator can add a language to the shared language list: a code, a name, a menu label, and, when the language has its own alphabet, that alphabet so the system can recognize it without the model. Each Page chooses which languages it uses; a new Page starts with Sinhala, Singlish, and English. After adding a language to a Page, admins write that language's variants and triggers. A new language starts with buttons and rules only. An administrator switches the model on for a Page's language only after an evaluation of that language meets EVAL-03. A language with no alphabet of its own, and that the model does not cover yet, is recognized only by the menu choice, button taps, and exact triggers.
 
 **LANG-05 · Choose the language detector.** An administrator chooses, per Page, how the language of a customer turn is found (LANG-01). **Word lists** (the default) uses only the local detector: letters, word lists, and alphabets, with nothing sent outside. **AI when unsure** asks a small, pinned AI model for the language only when the local detector has no confident answer; a confident local answer is used as it is. **AI for every message** asks the AI for every customer text turn. The AI only chooses among the Page's languages or `unknown`, and only sees the redacted text of the turn (§9), through the same AI Gateway key. Its answer is used when it names a Page language; `unknown`, a failure, a timeout (2 seconds), or no budget falls back to the local detector, and the reason is recorded. A menu language choice (LANG-03) still wins. Every AI detection request counts toward the Page's budget (BUD-03), and when the Page's budget is spent the local detector is used. The detection model is a setting; the choice between candidate models is made from an evaluation of language accuracy (EVAL-02). The decision records which detector found the language.
+
+**LANG-06 · Default language.** An administrator may choose, per Page, one of the Page's languages as its default. When a turn's language is not clear and the conversation has no remembered or chosen language (for example a first "hi"), the reply uses the default language instead of going to staff. The default is used for that turn only: it is not remembered, so the customer's next clear message, or a menu choice, decides. A remembered or chosen language always wins over the default. Without a default, such turns go to staff as before. The decision records that the default was used.
 
 | Example | Expected behavior |
 | --- | --- |
@@ -373,6 +375,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.10
+
+- Default language per Page (LANG-06): an optional Page language used when a new customer's language is not clear yet (for example a first "hi"), for that turn only, instead of going to staff. Without one, nothing changes (user, 2026-12-15, after a first "hi" on the Foundry Academy test Page went to staff).
 
 ### 2.9
 

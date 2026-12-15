@@ -241,6 +241,9 @@ class Turn:
                 resolution = Resolution(resolution.language, "button", False)
         elif resolution.remember:  # a clear turn in another language (LANG-02)
             conv.language, conv.language_reason = resolution.language, "detected"
+        if resolution.language is None and page.default_language in page.languages:
+            # Nothing known yet: the Page's default, for this turn only (§31, LANG-06).
+            resolution = Resolution(page.default_language, "default", False)
         self.resolution = resolution
 
     def payload(self, payload: str) -> str:

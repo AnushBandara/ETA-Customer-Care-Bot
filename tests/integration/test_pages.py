@@ -332,6 +332,21 @@ def test_a_start_message_must_be_enabled():
         )  # fmt: skip
 
 
+def test_a_default_language_must_be_one_of_the_pages_languages():
+    user = flow.flow_user()
+    common = {"name": "Shop IN", "model_languages": [], "human_label": "Talk",
+              "start_message_key": None}  # fmt: skip
+    with transaction() as session, pytest.raises(pages.PageError, match="default language"):
+        pages.update_page(session, P2, user, languages=["en"], default_language="si", **common)
+    with transaction() as session:
+        both = ["en", "si"]
+        pages.update_page(session, P2, user, languages=both, default_language="si", **common)
+    assert sql("SELECT default_language FROM pages WHERE id = :p", p=P2).scalar() == "si"
+    with transaction() as session:
+        pages.update_page(session, P2, user, languages=["en"], default_language="", **common)
+    assert sql("SELECT default_language FROM pages WHERE id = :p", p=P2).scalar() is None
+
+
 def test_a_replaced_token_closes_the_old_client():
     old = meta_graph.graph(P2)
     sql("UPDATE pages SET token_encrypted = :t WHERE id = :p", t=encrypt("tok-next"), p=P2)

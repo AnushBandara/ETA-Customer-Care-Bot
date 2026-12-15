@@ -213,10 +213,12 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
                 languages: list[str], model_languages: list[str], human_label: str,
                 start_message_key: str | None,
                 translate_languages: list[str] | None = None,
-                language_detector: str | None = None) -> None:  # fmt: skip
+                language_detector: str | None = None,
+                default_language: str | None = None) -> None:  # fmt: skip
     """Change a Page's name, languages, model and translation languages, language detector,
-    menu label, and start message. Without `translate_languages` the current ones stay (those
-    still under the model); without `language_detector` the current one stays."""
+    default language (None: no default), menu label, and start message. Without
+    `translate_languages` the current ones stay (those still under the model); without
+    `language_detector` the current one stays."""
     page = _page(session, page_id)
     known = {lang.code: lang for lang in session.scalars(select(Language))}
     languages = list(dict.fromkeys(languages))
@@ -253,6 +255,9 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
                 "AI language detection needs a price for the detection model "
                 "(DETECT_PRICE_VERSION, on the Spend screen)."
             )
+    default = (default_language or "").strip() or None
+    if default and default not in languages:
+        problems.append("The default language must be one of the Page's languages.")
     label = (human_label or "").strip()
     if not 1 <= len(label) <= MAX_MENU_LABEL:
         problems.append(f"'Talk to a person' label: 1-{MAX_MENU_LABEL} characters.")
@@ -271,12 +276,14 @@ def update_page(session: Session, page_id: str, user_id: int, *, name: str,
         raise PageError(" ".join(problems))
     before = {"languages": page.languages, "model_languages": page.model_languages,
               "translate_languages": page.translate_languages,
-              "language_detector": page.language_detector}  # fmt: skip
+              "language_detector": page.language_detector,
+              "default_language": page.default_language}  # fmt: skip
     page.name = name
     page.languages = languages
     page.model_languages = [c for c in languages if c in set(model_languages)]
     page.translate_languages = [c for c in page.model_languages if c in set(wanted)]
     page.language_detector = detector
+    page.default_language = default
     page.menu_human_label = label
     page.start_message_key = key
     _audit(session, user_id, "page_update", page.id, {"before": before})

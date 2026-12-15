@@ -155,6 +155,7 @@ async def change_page(request: Request, page_id: str, staff: Admin):
             model_languages=[str(c) for c in form.getlist("model_languages")],
             translate_languages=[str(c) for c in form.getlist("translate_languages")],
             language_detector=str(form.get("language_detector", "")) or None,
+            default_language=str(form.get("default_language", "")) or None,
             human_label=str(form.get("human_label", "")),
             start_message_key=str(form.get("start_message_key", "")),
         )  # fmt: skip
