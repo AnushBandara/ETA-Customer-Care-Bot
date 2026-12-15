@@ -1,10 +1,10 @@
 # Foundry Academy: App Review texts
 
-Ready-to-paste texts for Meta's App Review of the **Foundry Academy** app (the test run before ETA's own app). They follow `meta-verification-guide.md` Part 8, with ETA replaced by Foundry Academy. Fill in the three `[...]` places first.
+Ready-to-paste texts for Meta's App Review of the **Foundry Academy** app (the test run before ETA's own app). They follow `meta-verification-guide.md` Part 8, with ETA replaced by Foundry Academy. Filled in:
 
-- `[Page link]`: the Foundry Academy Page's address, for example `https://www.facebook.com/...`
-- `[legal name]`: Foundry Academy's legal business name, as in business verification.
-- `[server country]`: the country of the Oracle Cloud region the bot runs in.
+- Page link: `https://www.facebook.com/profile.php?id=61594183412181`
+- Legal name: `Foundry Academy (Private) Limited`
+- Server country: United Kingdom (Oracle Cloud region `uk-london-1`, checked on the server)
 
 ## 1. Permissions to request
 
@@ -17,8 +17,8 @@ In **App Review → Permissions and features**, click **Request advanced access*
 | Question (roughly) | Answer |
 | --- | --- |
 | Do you share Meta data with data processors or service providers? | **Yes.** Oracle Cloud hosts our server, where the messages are stored. Vercel AI Gateway passes the customer's message text, with names, phone numbers, bank details and links removed, to an AI model that only picks one of our ready-made replies. Cloudflare carries the messages securely from Meta to our server. Nothing else is shared. |
-| Which countries do they work from? | Oracle, Vercel and Cloudflare are United States companies. Our server is in `[server country]`. |
-| Who is responsible for the data? | `[legal name]` |
+| Which countries do they work from? | Oracle, Vercel and Cloudflare are United States companies. Our server is in the United Kingdom (London). |
+| Who is responsible for the data? | `Foundry Academy (Private) Limited` |
 | Requests from public authorities in the last year? | **No** (unless Foundry Academy has had one). |
 
 ## 3. Reviewer instructions
@@ -26,7 +26,7 @@ In **App Review → Permissions and features**, click **Request advanced access*
 "Do reviewers need to log in to use your app?": **No**. Then paste:
 
 > Our app answers customer messages on our Facebook Page with ready-made replies, and silently passes other chats to our staff.
-> 1. Open Messenger and send a message to our Page "Foundry Academy": [Page link].
+> 1. Open Messenger and send a message to our Page "Foundry Academy": https://www.facebook.com/profile.php?id=61594183412181.
 > 2. Send "hii". The app answers within a few seconds with a reply that starts with your first name, and shows three buttons.
 > 3. Tap any button, for example "Courses". The app sends the matching answer.
 > 4. Open the menu and tap "Talk to a person", or send "I want to talk to a person". The app does not reply. Our staff see the chat with the label "Human Needed" in Meta Business Suite and answer it there.
