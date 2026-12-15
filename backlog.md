@@ -952,3 +952,16 @@ Follow `Docs/implementation-plan.md`:
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
 4. **Optional:** let the bot work on 8 replies at once instead of 4 (worker-fast `-c 8`), then rerun the slow-AI load test.
 5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.
+
+## 2026-12-15: Oracle test server switched to the Foundry Academy Meta app
+
+- Asked: test the system with a new, business-verified app (Foundry Academy) and take it live before connecting ETA's real Pages.
+- Done: the user put Foundry's app ID and secret in `.env`; a new webhook verify token was made; the three values were copied to the Oracle server's `.env` (old copy saved there as `.env.bak-temp-app`) and the bot restarted. The public webhook check passes with the new token.
+- Next: verify the webhook in Foundry's Messenger settings, connect a Foundry Page in the dashboard, test a reply, then App Review (meta-verification-guide Part 8). The old test Page on "Temp ETA Support Bot" no longer works with this server.
+- Files: `.env` (local and server), backlog.md.
+
+## 2026-12-15: Foundry Academy Page connected, four test messages loaded
+
+- The Foundry Academy Page (1260317183837243) is connected on the Oracle test server with a never-expiring Page token that has all five Page permissions (made in Graph API Explorer; the first token from Messenger settings had only `pages_messaging`). Labels still need the Page's label terms accepted in Business Suite, then "Set up labels and menu".
+- New `seed/foundry-messages.yaml`: WELCOME (buttons to the others), COURSES, HOW_TO_JOIN, CONTACT, in en, si, and si-Latn. Imported switched off. Greetings hi/hello/hey stay with the user's own HELLO message.
+- Next: switch the four messages on, set WELCOME as the Page's start message, test from a personal account, then App Review.
