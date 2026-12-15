@@ -917,15 +917,23 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Assumed:** data kept for 12 months (a placeholder; `futurework.md` still says "keep everything" until decided), deletion within 30 days, Sri Lankan law. Product-neutral wording.
 - **Files:** `Docs/website-policies.docx`, `backlog.md`.
 
+### 62. Oracle Cloud A1 hosting option (chore/oracle-a1)
+
+- **Asked (2026-12-15):** "create a seperate branch, in which we will create a version of this that is compatible with the orecal always free tier server", because the app must be online while Meta reviews it.
+- **User's answers:** use the existing `free-arm` server (2 OCPU, 12 GB, Ubuntu 24.04, London); dashboard through a web address with a Cloudflare Access login; the test Facebook setup first; start with an empty database.
+- **Changed:** `docker-compose.oracle.yml` (Caddy publishes no port and joins `edge`); `deploy/Caddyfile.oracle` (plain HTTP behind the tunnel, `X-Forwarded-Proto: https` for the login's Origin check, client address from `Cf-Connecting-Ip`, same headers); `scripts/oracle-deploy.sh` (sends `git archive HEAD` over SSH, builds on the server); two unit tests. Requirements 2.9, design 1.39 (§30), runbook 1.7 (§12).
+- **Found:** `free-arm` already runs another project (a torrent client, Jellyfin, a file browser, and a Caddy on ports 80 and 443). Raised with the user before deploying.
+- **Files:** `docker-compose.oracle.yml`, `deploy/Caddyfile.oracle`, `scripts/oracle-deploy.sh`, `tests/unit/test_dashboard.py`, `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/runbook.md`, `backlog.md`, `futurework.md`.
+
 ---
 
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.38 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.6 | `Docs/runbook.md` |
+| Requirements | 2.9 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.39 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.7 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19, S21, S24 to S27 done (tags `stage-0` to `stage-19`, `stage-21`, `stage-24` to `stage-27`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
@@ -934,6 +942,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
+0. **Oracle server (branch `chore/oracle-a1`):** decide about the other services on `free-arm`, add the dashboard hostname and Access login in Cloudflare (runbook §12), then deploy.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.

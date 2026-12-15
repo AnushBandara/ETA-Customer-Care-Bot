@@ -1,0 +1,14 @@
+# Oracle Cloud A1 (ARM) server (design §30). Laid over docker-compose.yml: on the server,
+# .env sets COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml, so every usual
+# command (make up, upgrade.sh, the runbook) picks this up with no extra flags.
+#
+# There is no office network: staff reach the dashboard through the Cloudflare tunnel, behind
+# Cloudflare Access (an email login), and Caddy publishes no port on the server at all.
+services:
+  caddy:
+    ports: !reset []
+    volumes: !override
+      - ./deploy/Caddyfile.oracle:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    # edge: only cloudflared reaches Caddy there, as with the webhook.
+    networks: !override [backend, edge]

@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.8 draft · **Date** 22 November 2026  
+**Version** 2.9 draft · **Date** 15 December 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -11,7 +11,7 @@ Reduce repetitive support work for the business's Facebook Pages. One installati
 
 Guide customers with buttons and exact rules first. Use a model only to choose a predefined message for free text that rules cannot decide. The model never writes customer-facing text.
 
-**V1 includes** Messenger text and button actions, predefined messages with a `{first_name}` placeholder, dashboard management of those messages (add, edit, enable, disable), language switching, ad referral tracking where available, predefined Meta contact labels, silent human handoff, review of every sent automated reply, cost tracking, and offline model evaluations. Everything runs locally on one machine with Docker Compose: FastAPI, Celery workers, Celery beat, Redis, and PostgreSQL. Outbound connections go only to the Meta Graph API, the AI API (Vercel AI Gateway), and the Telegram Bot API for operator alerts that contain no customer data.
+**V1 includes** Messenger text and button actions, predefined messages with a `{first_name}` placeholder, dashboard management of those messages (add, edit, enable, disable), language switching, ad referral tracking where available, predefined Meta contact labels, silent human handoff, review of every sent automated reply, cost tracking, and offline model evaluations. Everything runs on one machine with Docker Compose (a local machine, or optionally an Oracle Cloud A1 server, §13 v2.9): FastAPI, Celery workers, Celery beat, Redis, and PostgreSQL. Outbound connections go only to the Meta Graph API, the AI API (Vercel AI Gateway), and the Telegram Bot API for operator alerts that contain no customer data.
 
 **V1 exclusions** Generated customer-facing text, messages telling the customer they were handed off, OCR, image classification, voice transcription, attachment downloads, outbound campaigns, proactive reminders, payments, automated eligibility or financial decisions, WhatsApp automation, and a custom agent inbox for sending messages (see `futurework.md`). Translating customer text to English before the model chooses a message is an option admins switch on per Page and language (RPL-05).
 
@@ -42,7 +42,7 @@ The Page addresses customers by name in 5,470 of its 14,341 text messages, acros
 | Customer reply channel | Messenger. Staff reply in Meta Business Suite. |
 | Model | Test a pinned Jev version through Vercel AI Gateway. Enable it live only after evaluation and privacy approval. |
 | Handoff ownership | Local state blocks the bot. The Meta label makes the conversation visible to staff. |
-| Hosting | Local Windows or macOS machine at the client site, running Docker Desktop. Development on macOS. Use a UPS and outage alerts (DEP-02). |
+| Hosting | Local Windows or macOS machine at the client site, running Docker Desktop. Development on macOS. Use a UPS and outage alerts (DEP-02). Option (v2.9): an Oracle Cloud Always Free A1 (ARM) server, with the dashboard behind a Cloudflare Access login. |
 
 ### Success targets
 
@@ -373,6 +373,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.9
+
+- Hosting option: the same stack can run on an Oracle Cloud Always Free A1 (ARM, 12 GB) server, so the bot can stay online while Meta reviews the app and before a host computer exists (user, 2026-12-15). There is no office network, so staff open the dashboard through the Cloudflare tunnel behind Cloudflare Access (an email login); the server opens no port. The local machine stays the default. Changes to §1 and the decisions table. Design §30.
 
 ### 2.8
 

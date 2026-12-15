@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.38 draft · **Date** 23 November 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.8](messenger-support-v1-requirements.md)  
+**Version** 1.39 draft · **Date** 15 December 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.9](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -1787,10 +1787,13 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | No Gateway tags (v1.35) | S27.1 found that the Gateway bills each request tag ($0.000075 a tag; two tags cost about 8 times the model) and that the recorded `cost` left this out, so budgets under-counted. Requests now carry no tags (user, 2026-11-22), and the recorded cost is the Gateway's billed total with any surcharge (§10.1). |
 | Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
 | Dashboard sidebar and charts (v1.37) | A left sidebar replaces the top bar (a slide-in menu on phones), indigo colours, Overview tiles in one row, and two server-drawn per-day charts: Overview (messages, auto-replies, handoffs) and Spend (AI cost). No new route, library, or script exception. Tests cover the chart sizes and that both screens show their charts. |
+| Oracle Cloud A1 hosting (v1.39) | An optional host with no office network: the dashboard goes through the tunnel behind Cloudflare Access, and Caddy publishes no port (§30). |
 | Tunnel managed in Cloudflare (v1.38) | The client creates the named tunnel in its Cloudflare dashboard and gives a connector token (`secrets/tunnel_token.txt`), instead of a credentials file and a `config.yml` in the repository; the hostname and path rules live in Cloudflare. HTTP/2 instead of QUIC (UDP drops on the dev network). Test hostname `hooks-test.etabets.com` is live (2026-11-23). |
 | v1.1 testing and CI/CD | User rule (9 Nov 2026): unit tests for every module, integration tests wherever possible, and CI/CD. Local pipeline (`make ci`, pre-commit hook, `make release`), because the repository has no remote. See §21.1. |
 | Verify in step 1 | Echo `metadata` returned for app sends. Custom label endpoints and permissions. Profile `first_name` access. Business Suite deep-link format. Conversation Routing: whether the app must be the default responder, and how return-to-bot checks it. Exact rate-limit error codes. Whether the opener is an ad template message. |
 | Verify in step 4 | Gateway endpoint choice (OpenAI-compatible versus TypeSafe). Cost fields in responses (`usage.cost` assumed). Tag field (`providerOptions.gateway.tags` assumed). Real token counts against the bound. Model ID and version string for Jev. |
+
+---
 
 ---
 
@@ -2161,3 +2164,29 @@ The detector receives only the redacted text of one turn, through the same Verce
 - Unit: the request bodies for both APIs (choices are the Page's languages plus `unknown`), the probability floor, answer parsing (out-of-list, refusal, malformed), the phase 0 skip rules.
 - Integration with the fake Gateway: each detector setting end to end; an AI language used and recorded; `unknown`, error, timeout, and no budget fall back; a retried job asks once; buttons, menu taps, and attachments never ask; the cost on the Page; `detect_eval` against `reply_language`.
 - Acceptance: T22 of the requirements.
+
+---
+
+## 30. Oracle Cloud A1 hosting (v1.39)
+
+An option, not the default (requirements v2.9). The whole stack runs on one Oracle Cloud Always Free A1 server (ARM, Ubuntu 24.04, 12 GB memory). Every image has an ARM build, and the app image is built on the server.
+
+### 30.1 What changes
+
+- `docker-compose.oracle.yml` is laid over `docker-compose.yml`. The server's `.env` sets `COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml`, so every usual command uses it.
+- Caddy publishes no port. It joins the `edge` network, and cloudflared reaches it there, like the webhook. The server opens no port for the bot.
+- `deploy/Caddyfile.oracle` serves plain HTTP for `DASHBOARD_HOST` only. Cloudflare ends HTTPS, so the `Secure` cookies still work. Caddy sets `X-Forwarded-Proto: https`, because the login's same-origin check compares the browser's `https` Origin with the request scheme. Caddy also sets `X-Forwarded-For` from Cloudflare's `Cf-Connecting-Ip`, for the login rate limit. The security headers and the upload limit are the same as in §3.4.
+- In Cloudflare, the tunnel gets a second public hostname (the dashboard host, to `http://caddy:80`). An Access application on that hostname asks for a one-time email code from allowed staff emails. The dashboard login stays as a second step.
+- `scripts/oracle-deploy.sh` sends `git archive HEAD` to the server over SSH, so it never sends `Data/`, `.env`, `secrets/`, or `backups/`. It then builds and starts the stack there. `.env` and the tunnel token are put on the server once, by hand. The other secrets are made on the server.
+
+### 30.2 Limits
+
+- One tunnel connector at a time. If the local stack and the server both run the same tunnel token, Cloudflare splits webhooks between them. Stop one first.
+- Oracle can reclaim an Always Free server that stays idle. A Pay As You Go account (the free allowance stays free) avoids that.
+- There is no uptime promise. Nightly backups stay on the server until an off-server copy is added (`futurework.md`).
+- The server must not run other public services next to customer data.
+
+### 30.3 Tests
+
+- Unit: the Oracle Compose file publishes no port and puts Caddy on `edge`. The Oracle Caddyfile proxies only the dashboard, sets the scheme and client address, and keeps the office Caddyfile's headers.
+- On the server, after each deploy: a smoke check (all services healthy, dashboard login through the tunnel, a test Page message answered).

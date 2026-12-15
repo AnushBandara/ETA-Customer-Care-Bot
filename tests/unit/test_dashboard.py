@@ -160,6 +160,46 @@ def test_compose_publishes_only_caddy():
     assert compose["networks"]["backend"] == {"internal": True}
 
 
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads Compose's merge tags: !reset and !override keep their plain value."""
+
+
+for _tag in ("!reset", "!override"):
+    _ComposeLoader.add_constructor(
+        _tag,
+        lambda loader, node: (
+            loader.construct_sequence(node)
+            if isinstance(node, yaml.SequenceNode)
+            else loader.construct_scalar(node)
+        ),
+    )
+
+
+def test_oracle_compose_publishes_nothing():
+    """Design §30: on the Oracle server Caddy has no port; the tunnel reaches it on edge."""
+    text = (ROOT / "docker-compose.oracle.yml").read_text()
+    oracle = yaml.load(text, _ComposeLoader)  # noqa: S506 (a SafeLoader subclass)
+    caddy = oracle["services"]["caddy"]
+    assert set(oracle["services"]) == {"caddy"}
+    assert caddy["ports"] == []
+    assert caddy["networks"] == ["backend", "edge"]
+    assert "./deploy/Caddyfile.oracle:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
+    assert "ports: !reset []" in text  # a plain list would add to the base ports, not replace
+
+
+def test_oracle_caddyfile_trusts_cloudflare_only_for_scheme_and_ip():
+    caddy = (ROOT / "deploy" / "Caddyfile.oracle").read_text()
+    base = (ROOT / "deploy" / "Caddyfile").read_text()
+    assert "auto_https off" in caddy and "tls internal" not in caddy
+    assert "reverse_proxy dashboard:8000" in caddy
+    assert "reverse_proxy webhook" not in caddy
+    assert "header_up X-Forwarded-Proto https" in caddy  # else the login's Origin check fails
+    assert "header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}" in caddy
+    # The same security headers and upload limit as the office Caddyfile.
+    assert base[base.index("\theader {") :] in caddy
+    assert "max_size 80MB" in caddy and "respond /healthz 404" in caddy
+
+
 @pytest.mark.parametrize(
     ("email", "name", "role", "password", "message"),
     [
