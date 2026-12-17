@@ -1,0 +1,31 @@
+# Dashboard on the Oracle server (design §30). Cloudflare ends HTTPS, Cloudflare Access asks
+# for an email login, and the tunnel brings the request here over the edge network. No port
+# is published, so nothing outside Docker reaches this. The webhook is never served here.
+{
+	auto_https off
+}
+
+http://{$DASHBOARD_HOST:support.local} {
+	# Health is for the host only (design §16.2).
+	respond /healthz 404
+	# Message files are up to 25 MB each (design §27.2); a save may carry several.
+	request_body {
+		max_size 80MB
+	}
+	reverse_proxy dashboard:8000 {
+		# Every request reached Cloudflare over HTTPS. The login's same-origin check compares
+		# the browser's https Origin with this scheme (app/dashboard/csrf.py).
+		header_up X-Forwarded-Proto https
+		# The visitor's address, set by Cloudflare, for the login rate limit and audit.
+		header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		# Not no-referrer: then browsers send Origin: null on the login post and the login check refuses it.
+		Referrer-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
+		-Server
+	}
+}

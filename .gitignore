@@ -22,3 +22,6 @@ htmlcov/
 
 # OS
 .DS_Store
+
+# Screen recordings for Meta review (Video A shows a token)
+/Docs/videos/

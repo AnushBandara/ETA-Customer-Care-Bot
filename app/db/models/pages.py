@@ -52,6 +52,8 @@ class Page(Base):
     translate_languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     # How a turn's language is found (§29): words, ai_unsure, or ai_always.
     language_detector: Mapped[str] = mapped_column(server_default="words")
+    # Used when a customer's language is not known yet (§29.6). None: those turns go to staff.
+    default_language: Mapped[str | None]
     menu_human_label: Mapped[str] = mapped_column(server_default=DEFAULT_HUMAN_LABEL)
     # [{"question": "...", "payload": "BTN:<id>" or "GET_STARTED"}]
     ice_breakers: Mapped[Any] = mapped_column(server_default=text("'[]'"))

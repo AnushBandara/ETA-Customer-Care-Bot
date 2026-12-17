@@ -56,6 +56,11 @@
       {% endfor %}
       <p class="muted">The word lists cost nothing and send nothing outside. The AI only sees the message without names, numbers, or links, picks one of this Page's languages, and its small cost counts toward this Page's budget. If it fails or takes over 2 seconds, the word lists answer.</p>
     </fieldset>
+    <label>Default language (used when a new customer's language is not clear yet, for example a first "hi")
+      <select name="default_language"><option value="">None (staff answer)</option>
+        {% for lang in languages if lang.code in own %}<option value="{{ lang.code }}"{% if lang.code == p.default_language %} selected{% endif %}>{{ lang.name }} ({{ lang.code }})</option>{% endfor %}
+      </select>
+    </label>
     <label>"Talk to a person" menu label <input name="human_label" value="{{ p.menu_human_label }}" maxlength="30" required></label>
     <label>Start message (sent when a customer taps Get Started)
       <select name="start_message_key"><option value="">None (staff answer)</option>
@@ -110,6 +115,7 @@
     <dt>AI chooses in</dt><dd>{{ p.model_languages|join(", ") or "None" }}</dd>
     <dt>Translated to English first</dt><dd>{{ p.translate_languages|join(", ") or "None" }}</dd>
     <dt>Language detection</dt><dd>{{ detectors[p.language_detector] }}</dd>
+    <dt>Default language</dt><dd>{{ p.default_language or "None" }}</dd>
     <dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>
   </dl>
 </section>

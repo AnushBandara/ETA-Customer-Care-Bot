@@ -1,0 +1,90 @@
+# Test messages for the Foundry Academy Page (test app before ETA's real Pages, 2026-12-15).
+# Simple, product-neutral texts. Edit them in the dashboard at any time.
+# Import (messages arrive switched off):
+#   python -m app.tools.messages import seed/foundry-messages.yaml --user <admin email> --page 1260317183837243
+
+messages:
+- key: WELCOME
+  name: Welcome
+  model_available: true
+  description: Greets a customer who says hi or hello, or starts the chat, and offers the main topics as buttons.
+  variants:
+    en:
+      text: "Hi {first_name}! 👋 Welcome to Foundry Academy. What would you like to know?"
+      text_no_name: "Hi! 👋 Welcome to Foundry Academy. What would you like to know?"
+    si:
+      text: "ආයුබෝවන් {first_name}! 👋 Foundry Academy වෙත සාදරයෙන් පිළිගනිමු. ඔබට දැනගන්න ඕනේ මොනවද?"
+      text_no_name: "ආයුබෝවන්! 👋 Foundry Academy වෙත සාදරයෙන් පිළිගනිමු. ඔබට දැනගන්න ඕනේ මොනවද?"
+    si-Latn:
+      text: "Hi {first_name}! 👋 Foundry Academy ekata welcome. Oyata danaganna ona monawada?"
+      text_no_name: "Hi! 👋 Foundry Academy ekata welcome. Oyata danaganna ona monawada?"
+  buttons:
+  - button_id: GO_COURSES
+    labels: {en: Courses, si: පාඨමාලා, si-Latn: Courses}
+    target_key: COURSES
+  - button_id: GO_JOIN
+    labels: {en: How to join, si: බැඳෙන්නේ කොහොමද, si-Latn: Join wenne kohomada}
+    target_key: HOW_TO_JOIN
+  - button_id: GO_CONTACT
+    labels: {en: Contact us, si: අපව අමතන්න, si-Latn: Contact karanna}
+    target_key: CONTACT
+  triggers:
+  - {phrase: hii}
+  - {phrase: හායි}
+  - {phrase: ආයුබෝවන්}
+
+- key: COURSES
+  name: Courses
+  model_available: true
+  description: For a customer who asks what courses or classes Foundry Academy offers.
+  variants:
+    en:
+      text: "Foundry Academy runs practical training courses. Tell us what you would like to learn, and our team will send you the course list and the next start dates."
+    si:
+      text: "Foundry Academy එකේ ප්‍රායෝගික පුහුණු පාඨමාලා තියෙනවා. ඔබට ඉගෙනගන්න ඕනේ මොනවද කියලා කියන්න, අපේ කණ්ඩායම පාඨමාලා ලැයිස්තුව සහ ඊළඟ ආරම්භක දින එවයි."
+    si-Latn:
+      text: "Foundry Academy eke practical training courses thiyenawa. Oyata igena ganna ona monawada kiyala kiyanna, api course list eka saha ilanga start dates ewannam."
+  buttons:
+  - button_id: COURSES_JOIN
+    labels: {en: How to join, si: බැඳෙන්නේ කොහොමද, si-Latn: Join wenne kohomada}
+    target_key: HOW_TO_JOIN
+  triggers:
+  - {phrase: courses}
+  - {phrase: course}
+  - {phrase: what courses do you have}
+  - {phrase: course list}
+  - {phrase: පාඨමාලා}
+
+- key: HOW_TO_JOIN
+  name: How to join
+  model_available: true
+  description: For a customer who asks how to join, register, or sign up for a course.
+  variants:
+    en:
+      text: "Joining is easy 😊 Send us your name, your phone number, and the course you are interested in. Our team will contact you with the next steps."
+    si:
+      text: "බැඳෙන එක ලේසියි 😊 ඔබේ නම, දුරකථන අංකය සහ කැමති පාඨමාලාව අපට එවන්න. ඊළඟ පියවර ගැන අපේ කණ්ඩායම ඔබව අමතයි."
+    si-Latn:
+      text: "Join wena eka lesi 😊 Oyage nama, phone number eka saha kamathi course eka apita ewanna. Ilanga steps gana api oyawa contact karannam."
+  triggers:
+  - {phrase: how to join}
+  - {phrase: join}
+  - {phrase: register}
+  - {phrase: how to register}
+  - {phrase: join wenne kohomada}
+
+- key: CONTACT
+  name: Contact us
+  model_available: true
+  description: For a customer who asks how to contact Foundry Academy or wants to speak with the team.
+  variants:
+    en:
+      text: "You can talk to the Foundry Academy team right here on Messenger. Tap \"Talk to a person\" in the menu, and someone from our team will reply."
+    si:
+      text: "ඔබට මෙතනම Messenger එකෙන් Foundry Academy කණ්ඩායම සමඟ කතා කරන්න පුළුවන්. මෙනුවේ \"Talk to a person\" ඔබන්න, අපේ කණ්ඩායමේ කෙනෙක් පිළිතුරු දෙයි."
+    si-Latn:
+      text: "Oyata methanama Messenger eken Foundry Academy team ekka katha karanna puluwan. Menu eke \"Talk to a person\" press karanna, api reply karannam."
+  triggers:
+  - {phrase: contact}
+  - {phrase: contact us}
+  - {phrase: contact number}

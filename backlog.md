@@ -917,15 +917,27 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 - **Assumed:** data kept for 12 months (a placeholder; `futurework.md` still says "keep everything" until decided), deletion within 30 days, Sri Lankan law. Product-neutral wording.
 - **Files:** `Docs/website-policies.docx`, `backlog.md`.
 
+### 62. Oracle Cloud A1 hosting option (chore/oracle-a1)
+
+- **Asked (2026-12-15):** "create a seperate branch, in which we will create a version of this that is compatible with the orecal always free tier server", because the app must be online while Meta reviews it.
+- **User's answers:** the `free-arm` server in the `ravanoratechnologies` Oracle account (2 OCPU, 12 GB, Ubuntu 24.04, London, `132.145.19.156`; the first server offered was the wrong one); dashboard through a web address with a Cloudflare Access login; the test Facebook setup first; start with an empty database.
+- **Changed:** `docker-compose.oracle.yml` (Caddy publishes no port and joins `edge`); `deploy/Caddyfile.oracle` (plain HTTP behind the tunnel, `X-Forwarded-Proto: https` for the login's Origin check, client address from `Cf-Connecting-Ip`, same headers); `scripts/oracle-deploy.sh` (sends `git archive HEAD` over SSH, builds on the server); two unit tests. Requirements 2.9, design 1.39 (§30), runbook 1.7 (§12).
+- **Deployed (2026-12-15):** Docker and Compose installed from Ubuntu's packages; `.env` (with `COMPOSE_FILE` and `DASHBOARD_HOST=support-test.etabets.com`, without `LAN_IP`) and the test tunnel token copied by `scp`; new database and Redis passwords and Page token key made on the server; `scripts/oracle-deploy.sh` built and started all services healthy. The bot uses about 0.9 GB of memory.
+- **Fix found on Linux:** a bind-mounted secret keeps its host owner and mode, so postgres (uid 999) and cloudflared could not read mode-600 files. The deploy script now sets the files to 644 inside a 700 `secrets/` folder.
+- **Checked:** the tunnel registers 4 connections (London); `https://hooks-test.etabets.com/webhooks/meta` answers 403 through it (up, nothing sent); through Caddy as the tunnel sends it, `/login` answers 200 with the security headers and no `Server` header, a login post with the right https Origin passes the origin check (wrong password, 400), another Origin is refused (403), the visitor address comes from `Cf-Connecting-Ip`, and `/healthz` is 404. The test login rows were deleted.
+- **Deferred (user, 2026-12-15):** the Cloudflare dashboard hostname and Access login, moved to `futurework.md`. Meanwhile the dashboard opens through an SSH link to the dashboard container (`http://localhost:8080` in Chrome; tested: login page 200, same-origin login post passes the origin check).
+- **Still to do (user):** later, in Cloudflare, add `support-test.etabets.com` to `http://caddy:80` and the Access email login (runbook §12.1); create the first admin and load the sensitive terms on the server (runbook §4 steps 6 and 10); connect the test Page on Pages. Keep the Mac stack stopped while the server runs (one tunnel connector).
+- **Files:** `docker-compose.oracle.yml`, `deploy/Caddyfile.oracle`, `scripts/oracle-deploy.sh`, `tests/unit/test_dashboard.py`, `Docs/messenger-support-v1-requirements.md`, `Docs/technical-design.md`, `Docs/runbook.md`, `backlog.md`, `futurework.md`.
+
 ---
 
 ## Current state
 
 | Item | Version | Path |
 | --- | --- | --- |
-| Requirements | 2.8 draft | `Docs/messenger-support-v1-requirements.md` |
-| Technical design | 1.38 draft | `Docs/technical-design.md` |
-| Operator runbook | 1.6 | `Docs/runbook.md` |
+| Requirements | 2.9 draft | `Docs/messenger-support-v1-requirements.md` |
+| Technical design | 1.39 draft | `Docs/technical-design.md` |
+| Operator runbook | 1.7 | `Docs/runbook.md` |
 | Implementation plan | 1.6 | `Docs/implementation-plan.md` |
 | Old versions (backups) | requirements 1.0, 1.1, 2.4, 2.5, 2.6, 2.7; design 1.28, 1.31, 1.32, 1.33; plan 1.2, 1.3, 1.4, 1.5; model evaluation 1.0 | `Docs/*.v1.0-original.md`, `Docs/*.v1.1.md`, `Docs/*.v2.4.md`, `Docs/technical-design.v1.28.md`, `Docs/implementation-plan.v1.2.md` |
 | Application code | S0 to S19, S21, S24 to S27 done (tags `stage-0` to `stage-19`, `stage-21`, `stage-24` to `stage-27`, `stage-b3`), client message templates | `app/`, `migrations/`, `tests/` |
@@ -934,8 +946,41 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
+0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
 3. **S20: the real ETA Pages.** Needs, from you: Meta business verification and App Review, the live tunnel `eta-prod` (`hooks.etabets.com`, same steps as `eta-test`), the host computer, and a separate live Vercel key. Then the rules-only pilot, shadow mode (S22), and live AI (S23) at 90% or better.
 4. **Optional:** let the bot work on 8 replies at once instead of 4 (worker-fast `-c 8`), then rerun the slow-AI load test.
 5. Later, for you: the persistent menu on a phone; the Sinhala and Singlish wording; fluent labels for the detector's unclear turns.
+
+## 2026-12-15: Oracle test server switched to the Foundry Academy Meta app
+
+- Asked: test the system with a new, business-verified app (Foundry Academy) and take it live before connecting ETA's real Pages.
+- Done: the user put Foundry's app ID and secret in `.env`; a new webhook verify token was made; the three values were copied to the Oracle server's `.env` (old copy saved there as `.env.bak-temp-app`) and the bot restarted. The public webhook check passes with the new token.
+- Next: verify the webhook in Foundry's Messenger settings, connect a Foundry Page in the dashboard, test a reply, then App Review (meta-verification-guide Part 8). The old test Page on "Temp ETA Support Bot" no longer works with this server.
+- Files: `.env` (local and server), backlog.md.
+
+## 2026-12-15: Foundry Academy Page connected, four test messages loaded
+
+- The Foundry Academy Page (1260317183837243) is connected on the Oracle test server with a never-expiring Page token that has all five Page permissions (made in Graph API Explorer; the first token from Messenger settings had only `pages_messaging`). Labels still need the Page's label terms accepted in Business Suite, then "Set up labels and menu".
+- New `seed/foundry-messages.yaml`: WELCOME (buttons to the others), COURSES, HOW_TO_JOIN, CONTACT, in en, si, and si-Latn. Imported switched off. Greetings hi/hello/hey stay with the user's own HELLO message.
+- Next: switch the four messages on, set WELCOME as the Page's start message, test from a personal account, then App Review.
+
+## 2026-12-15: Default language per Page (LANG-06, design §31)
+
+- Asked: a first "hi" on the Foundry Academy test Page went to staff with LANGUAGE_UNCLEAR. The user chose to add a default language for each Page ("yes add a default language for each page").
+- Changed: new `pages.default_language` (migration 0012). When a turn has no language at all (nothing clear, nothing remembered or chosen), the decide handler uses the Page's default for that turn only, with reason `default`; it is never remembered, and a known language always wins. The Page screen has a **Default language** choice (None keeps the old behavior). Saving refuses a default outside the Page's languages.
+- Docs: requirements v2.10 (LANG-02 note, new LANG-06, §13), design v1.40 (§9.4 resolution table, §24, new §31).
+- Tests: integration for decide (default used and not remembered, remembered wins, unused default ignored), Page update, and the Page screen; unit fake Page updated.
+- Files: migrations/versions/0012_default_language.py, app/db/models/pages.py, app/routing/decide.py, app/pages.py, app/dashboard/pages_ui.py, app/dashboard/templates/page.html, tests/integration/test_decide.py, tests/integration/test_pages.py, tests/integration/test_screens.py, tests/unit/test_decide.py, tests/support/flow.py, Docs/messenger-support-v1-requirements.md, Docs/technical-design.md.
+- Next: deploy to the Oracle server, set English (or another) as the Foundry Page's default, test "hi" again.
+- 2026-12-15: default language merged into chore/oracle-a1 and deployed to the Oracle server (migration 0012 ran, all containers healthy). Next: the user picks a default language on the Foundry Page.
+- 2026-12-15: Oracle server: the first AI call opened LEDGER_DRIFT ("No price row for the configured model"): the fresh server database had no `model_prices` row. Added `jev-1.14.0-2026-11` for `typesafe-ai/jev-1.14.0` (42,000 micro-USD per million tokens in and out; output set equal to input to stay on the safe side) and cleared the blocker. A new install needs this row before the AI is switched on (add to the runbook's Oracle steps).
+- 2026-12-15: runbook 1.8: install step 11 "Add the AI price" (model_prices row; section 12.3 now points to steps 6, 10 and 11). Files: Docs/runbook.md, backlog.md.
+- 2026-12-15: Foundry Academy App Review: videos A, B and C recorded; the Page was removed and connected again (labels and menu set up again). Labels needed the Page to create a new label in Business Suite before Meta accepted the terms. New Docs/foundry-app-review-texts.md: the guide's Part 8 texts for Foundry Academy (permissions, data answers, reviewer steps, one description per item). Files: Docs/foundry-app-review-texts.md, backlog.md.
+- 2026-12-15: Foundry Academy privacy policy draft (Docs/foundry-privacy-policy.md) for the App Review form's Privacy Policy URL; the user publishes it as a Google Doc (no Google Drive connector in this chat). Email and phone left as [placeholders].
+
+## 2026-12-16: Foundry Page token renewed
+- The Page token from Video A was short-lived and expired (META_AUTH 190/463). Exchanged a fresh user token for a long-lived one, took the never-expiring Page token from me/accounts (debug_token: expires_at 0, 6 scopes), saved it with replace_token on the Oracle server, and resolved the META_AUTH blocker. Removed META_USER_TOKEN from the local .env.
+- Lesson: a Page token made in the Graph API Explorer from a short-lived user token expires within hours; always exchange it first.
+- Files: backlog.md (server DB only otherwise).

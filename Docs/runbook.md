@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.6 · **Date** 23 November 2026 (1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.8 · **Date** 15 December 2026 (1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -175,7 +175,12 @@ The developer usually does this with you.
     docker compose exec dashboard python -m app.tools.messages import seed/messages.yaml --user you@example.com --page <Page ID>
     docker compose exec dashboard python -m app.tools.sensitive import seed/sensitive_terms.yaml --user you@example.com
     ```
-11. Log in to the dashboard. On **Spend**, set each Page's monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
+11. **Add the AI price.** The bot needs the price of the AI model to count what it spends. Without it, the first AI answer pauses every Page ("No price row for the configured model" on **Spend**). Use the values of `AI_PRICE_VERSION` and `AI_MODEL` from `.env`, and the model's price in millionths of a dollar per million tokens (the developer gives it; Jev: `42000` for $0.042):
+    ```
+    docker compose exec postgres psql -U eta -d eta -c "insert into model_prices (price_version, model, input_per_mtok, output_per_mtok, effective_from) values ('<AI_PRICE_VERSION>', '<AI_MODEL>', 42000, 42000, now())"
+    ```
+    If the output price is not known, use the input price again: it only makes the bot set aside a little more. Do the same for `TRANSLATE_…` and `DETECT_…` models if you switch those on.
+12. Log in to the dashboard. On **Spend**, set each Page's monthly budget cap. On **Messages**, put in the real download link, check the wording, and switch the messages on. The bot does not reply to anyone until a cap is set.
 
 ---
 
@@ -351,3 +356,34 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 - `make release` runs the full local CI, then tags `release-<YYYYMMDD>-<n>` on a clean `main`.
 - Give the operator `git bundle create eta.bundle --all` and the tag name, then section 7 applies.
 - Migrations stay compatible with the previous release, so a rollback to the previous tag works without undoing the database.
+
+---
+
+## 12. Oracle cloud server (optional)
+
+Use this instead of a computer at the office. The bot runs on an Oracle Cloud server (design §30). Staff open the dashboard with a web address and an email code.
+
+### 12.1 Once, in Cloudflare
+
+1. Zero Trust > Networks > Tunnels > the tunnel > Public hostnames > Add. Hostname: the dashboard address (for example `support-test.etabets.com`). Service: `HTTP`, `caddy:80`.
+2. Zero Trust > Access > Applications > Add > Self-hosted. Use the same address. Add a policy: Allow, Emails, and list each staff email. Login method: One-time PIN.
+
+### 12.2 Once, on the server
+
+1. Copy `.env` to `~/eta-support/.env` on the server. In it, set `DASHBOARD_HOST` to the dashboard address, remove `LAN_IP`, and add this line:
+   `COMPOSE_FILE=docker-compose.yml:docker-compose.oracle.yml`
+2. Copy `secrets/tunnel_token.txt` to `~/eta-support/secrets/tunnel_token.txt`.
+3. **Stop the bot on any other computer that uses the same tunnel.** Two copies would share the messages.
+
+### 12.3 Deploy or upgrade (from the developer's Mac)
+
+```
+scripts/oracle-deploy.sh ubuntu@<server address>
+```
+
+It sends only the saved code, builds it on the server, and starts it. The first time, also do steps 6, 10 and 11 of section 4 (first administrator, first messages, AI price) on the server, inside `~/eta-support`.
+
+### 12.4 Good to know
+
+- Backups are made every night in `~/eta-support/backups` on the server. Copy them somewhere else from time to time.
+- Use a Pay As You Go Oracle account, so Oracle does not take back a quiet free server. The free allowance stays free.

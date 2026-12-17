@@ -38,7 +38,9 @@ def test_handler_is_registered_for_every_worker():
     assert "app.routing.decide" in celery.conf.include
 
 
-PAGE = SimpleNamespace(id="p1", languages=["si", "si-Latn", "en"], model_languages=[])
+PAGE = SimpleNamespace(
+    id="p1", languages=["si", "si-Latn", "en"], model_languages=[], default_language=None
+)
 
 
 def turn(kind, text, language=None, reason=None, page=PAGE, ai=None, ai_status=None):
