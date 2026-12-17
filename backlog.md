@@ -979,3 +979,8 @@ Follow `Docs/implementation-plan.md`:
 - 2026-12-15: runbook 1.8: install step 11 "Add the AI price" (model_prices row; section 12.3 now points to steps 6, 10 and 11). Files: Docs/runbook.md, backlog.md.
 - 2026-12-15: Foundry Academy App Review: videos A, B and C recorded; the Page was removed and connected again (labels and menu set up again). Labels needed the Page to create a new label in Business Suite before Meta accepted the terms. New Docs/foundry-app-review-texts.md: the guide's Part 8 texts for Foundry Academy (permissions, data answers, reviewer steps, one description per item). Files: Docs/foundry-app-review-texts.md, backlog.md.
 - 2026-12-15: Foundry Academy privacy policy draft (Docs/foundry-privacy-policy.md) for the App Review form's Privacy Policy URL; the user publishes it as a Google Doc (no Google Drive connector in this chat). Email and phone left as [placeholders].
+
+## 2026-12-16: Foundry Page token renewed
+- The Page token from Video A was short-lived and expired (META_AUTH 190/463). Exchanged a fresh user token for a long-lived one, took the never-expiring Page token from me/accounts (debug_token: expires_at 0, 6 scopes), saved it with replace_token on the Oracle server, and resolved the META_AUTH blocker. Removed META_USER_TOKEN from the local .env.
+- Lesson: a Page token made in the Graph API Explorer from a short-lived user token expires within hours; always exchange it first.
+- Files: backlog.md (server DB only otherwise).
