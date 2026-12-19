@@ -994,3 +994,12 @@ Follow `Docs/implementation-plan.md`:
 - Decisions with defaults (no user change needed): a separate customer bot, apart from the alerts bot; an admin approves each connection, because anyone could connect the public bot; handoff stays silent, with answered chats marked read so handed-off chats stay unread for staff; buttons only if the first test shows taps arrive; plain text only; pictures over 10 MB refused on Telegram Pages; Telegram Pages have no labels, menu, ice breakers, start message, or referrals.
 - Changed: requirements v2.11 (new §3.2, TG-01 to TG-08, step 1a, T23, and related lines); technical design v1.41 (new §32, plus §1, §2, §3.1, §3.3, §5, §7.1, §16, §24); implementation plan v1.7 (B4, S28, S29, three risks); `CLAUDE.md` (stage line, outbound services, document versions). Backups: `Docs/messenger-support-v1-requirements.v2.10.md`, `Docs/technical-design.v1.40.md`, `Docs/implementation-plan.v1.6.md`.
 - Files: Docs/messenger-support-v1-requirements.md, Docs/technical-design.md, Docs/implementation-plan.md, the three backups, CLAUDE.md, backlog.md.
+
+## 2026-12-19: Telegram check: connecting a bot without Premium (docs/telegram-premium-check)
+
+- Asked: test whether a Telegram account can connect a business bot without paying, before building. The user's macOS app (13.3) shows Telegram Business only behind Premium ($4.99 a month) and has no "Chat Automation" menu.
+- Done: the user made a test bot `@eta_test_support_bot` in BotFather (Business Mode is now called **Secretary Mode** there) and a my.telegram.org app. A throwaway script outside the repo (scratchpad, Telethon) signed in to the user's own account with a login code typed by the user in their own Terminal, and asked Telegram to connect the bot with reply and read rights, managing one chosen chat; then disconnected it and signed out. Nothing was saved; the private file with the keys was deleted afterwards.
+- Result: **Telegram accepted the connection on an account without Premium.** The bot received the `business_connection` update (`getMe` shows `can_connect_to_business: true`). A connection that manages no chats is refused (`BUSINESS_RECIPIENTS_EMPTY`). Still open for S28.1: how an owner connects without Premium in the app itself (the menu may only be in newer apps), replying, staff messages, buttons, mark as read.
+- Note: the bot's first token appeared in a screenshot; the user was asked to revoke it in BotFather.
+- Changed: design §32.2 check 1. Files: Docs/technical-design.md, backlog.md.
+

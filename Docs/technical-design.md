@@ -2267,7 +2267,7 @@ The documentation leaves these open. S28.1 tests them on a test account with a s
 
 | # | Question | If the answer is no |
 | --- | --- | --- |
-| 1 | Connecting and replying work without Premium. | Stop and ask the user (Premium becomes a cost). |
+| 1 | Connecting and replying work without Premium. **Connecting: passed 2026-12-19** on the user's own account without Premium (the macOS app still shows Telegram Business behind Premium, so the connection was made through Telegram's client API; the bot got the `business_connection` update). Telegram refuses a connection that manages no chats (`BUSINESS_RECIPIENTS_EMPTY`). In the app the free path may not show yet, so S28.1 also finds how an owner connects without Premium. Replying still to check. | Stop and ask the user (Premium becomes a cost). |
 | 2 | A message typed by the owner in the Telegram app arrives as a `business_message` with `from.id` equal to the connection's `user.id`. | Staff takeover cannot be seen. Stop and ask the user: options are a **Take over** button in the dashboard, or staff using a short code word. |
 | 3 | The bot's own sends come back as `business_message` with `sender_business_bot`. | Fine: nothing to ignore. Uncertain sends then always go to staff (§32.6). |
 | 4 | A tap on an inline callback button under a business message reaches the bot as `callback_query`, and answering it in the webhook response stops the spinner. | Telegram replies are sent without buttons (TG-06). |
