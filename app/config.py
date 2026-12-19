@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str = ""
     telegram_base_url: str = "https://api.telegram.org"  # tests point it at the fake Telegram
+    # The Telegram customer bot (design §32.3), separate from the alerts bot above. Secret files
+    # only; with either one empty, Telegram Business is off.
+    telegram_customer_bot_token: SecretStr | None = None
+    telegram_webhook_secret: SecretStr | None = None
 
     backup_age_recipient: str = ""
     backup_dir: str = "/backups"  # bind-mounted from ./backups on the host
@@ -125,6 +129,13 @@ class Settings(BaseSettings):
                 + ", ".join(missing)
             )
         return self
+
+    @property
+    def telegram_customer_on(self) -> bool:
+        """Telegram Business runs only with the customer bot's token and webhook secret."""
+        return not (
+            _is_empty(self.telegram_customer_bot_token) or _is_empty(self.telegram_webhook_secret)
+        )
 
     @property
     def database_dsn(self) -> str:

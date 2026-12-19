@@ -33,7 +33,7 @@ BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
 # For one Page, these resolve only while its period has budget left (plan S11.5).
 NEEDS_HEADROOM = frozenset({"BUDGET", "MANUAL_PAUSE"})
 # Blockers that always belong to one Page (§26.6). The rest may cover every Page.
-PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION"})
+PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION", "TG_AUTH", "TG_DISCONNECTED"})
 ACTIVE = AutomationBlocker.resolved_at.is_(None)
 
 

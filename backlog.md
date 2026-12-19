@@ -1013,3 +1013,11 @@ Follow `Docs/implementation-plan.md`:
 - Files: scripts/tg_probe.py, Docs/telegram-feasibility.md, Docs/technical-design.md (§32.2, §32.5, §32.6), Docs/messenger-support-v1-requirements.md (TG-06), CLAUDE.md, futurework.md, backlog.md.
 - Next: S28.2 (migration 0013, config, log scrub).
 - 2026-12-19, decision (user): for testing, the bot is connected with the one-time Terminal step; for ETA's real number, ETA takes Telegram Premium and connects the bot in the app. Removed from `futurework.md`; plan B4.2 and S29 step 2, design §32.2, and `Docs/telegram-feasibility.md` updated.
+
+## 2026-12-19: S28.2 Telegram schema, settings, and secrets (stage/s28-telegram)
+
+- Asked: "yes continue with s28.2".
+- Done: migration `0013_telegram` adds `pages.channel` (`messenger` or `telegram`, default `messenger`), the `telegram_connections` table (Telegram's connection ID as a text key, user ID, account name, rights, status `waiting`, `approved`, or `ignored`, linked Page), and the job kind `tg_read`. Models match. Blocker kinds `TG_AUTH` and `TG_DISCONNECTED` stop only their own Page. Two new secrets, `telegram_customer_bot_token` and `telegram_webhook_secret` (Compose secrets; `scripts/dev-secrets.sh` makes the webhook secret and an empty token file). Telegram Business stays off until both are set (`settings.telegram_customer_on`). Log scrubbing already hides bot tokens; new tests prove it for the token and the webhook secret.
+- Checks: 1,994 unit and integration tests pass, including the migration down and up and the models-match-migrations test.
+- Files: migrations/versions/0013_telegram.py, app/db/models/pages.py, app/db/models/jobs.py, app/db/models/budget.py, app/budget/blockers.py, app/config.py, docker-compose.yml, scripts/dev-secrets.sh, tests/unit/test_config.py, tests/unit/test_dev_secrets.py, tests/unit/test_env_example.py, tests/unit/test_logging.py (new), tests/unit/test_db_models.py, tests/integration/test_schema.py, backlog.md.
+- Next: S28.3 (the Telegram webhook, reading updates, and a fake Telegram for tests).

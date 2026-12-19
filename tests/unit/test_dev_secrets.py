@@ -60,3 +60,23 @@ def test_replaces_only_empty_file(tmp_path):
     out = run(tmp_path)
     assert "pg_password.txt" in out and "redis_password.txt" not in out
     assert (tmp_path / "secrets" / "redis_password.txt").read_text() == "keep-me"
+
+
+def test_telegram_secrets(tmp_path):
+    """A random webhook secret Telegram accepts, and an empty customer bot token (feature off)
+    that an operator fills in later and the script then leaves alone (design §32.3)."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(SCRIPT, tmp_path / "scripts")
+
+    out = run(tmp_path)
+    secret = tmp_path / "secrets" / "telegram_webhook_secret.txt"
+    token = tmp_path / "secrets" / "telegram_customer_bot_token.txt"
+    assert "telegram_webhook_secret.txt" in out and "telegram_customer_bot_token.txt" in out
+    assert len(secret.read_text()) == 64 and int(secret.read_text(), 16) >= 0
+    assert token.read_text() == ""
+    assert stat.S_IMODE(secret.stat().st_mode) == 0o600
+    assert stat.S_IMODE(token.stat().st_mode) == 0o600
+
+    token.write_text("123:abc")
+    assert "telegram" not in run(tmp_path)
+    assert token.read_text() == "123:abc"

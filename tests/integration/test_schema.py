@@ -221,6 +221,11 @@ def test_trigger_phrase_unique_per_message_language_and_context(db, user, messag
     assert violates(db, sql, lang="si-Latn", m=message, after=other)
 
 
+def test_tg_read_job_kind_allowed(db):
+    sql = "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('tg_read', 's', 'tg_read:1')"
+    assert not violates(db, sql)
+
+
 def test_job_idempotency_key_unique(db):
     sql = "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('decide', 'inbound', 'decide:1')"
     assert not violates(db, sql)
@@ -234,6 +239,9 @@ def test_job_idempotency_key_unique(db):
         f"INSERT INTO conversations (page_id, psid, ownership) VALUES ('{P}', 'x', 'robot')",  # noqa: S608
         "INSERT INTO conversations (page_id, psid) VALUES ('not-a-page', 'x')",
         "INSERT INTO pages (id, name, status) VALUES ('p9', 'P', 'paused')",
+        "INSERT INTO pages (id, name, channel) VALUES ('p9', 'P', 'whatsapp')",
+        "INSERT INTO telegram_connections (id, user_id, account_name, is_enabled, status) "
+        "VALUES ('c1', 1, 'A', true, 'maybe')",
         "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('other', 'q', 'k')",
         "INSERT INTO users (email, name, role, password_hash) VALUES ('b@x', 'B', 'boss', 'x')",
         "INSERT INTO eval.runs (route) VALUES ('magic')",
