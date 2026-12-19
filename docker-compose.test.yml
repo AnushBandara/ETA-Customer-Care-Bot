@@ -82,6 +82,9 @@ services:
       TELEGRAM_BASE_URL: http://fake-telegram:8000
       TELEGRAM_BOT_TOKEN: "123456:test-telegram-token"
       TELEGRAM_CHAT_ID: "-100"
+      # The customer bot (design §32.3): the same fake values as tests/support/telegram.py.
+      TELEGRAM_CUSTOMER_BOT_TOKEN: "1234567:test-customer-bot-token"
+      TELEGRAM_WEBHOOK_SECRET: test-telegram-webhook-secret
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

@@ -1080,3 +1080,11 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 9 new unit tests pass; the full unit suite passes in the commit hook.
 - Files: app/tools/telegram.py, tests/unit/test_tool_telegram.py (new), Docs/runbook.md, Docs/runbook.v1.8.md.
 - Next: S28.9 (the T23 acceptance test, then a scripted session on the test Telegram account).
+
+## 2026-12-19: S28.9 part 1, acceptance T23 (stage/s28-telegram)
+
+- Asked: "yes continue with s28.9".
+- Done: `tests/acceptance/test_telegram.py` runs T23 against the whole app in Compose with the fake Telegram: a connection waits and saves nothing until approved, then starts paused (NO_CAP); a wrong secret saves nothing; a text gets its reply as the account with the first name from the message and buttons, then the chat is marked read; a button tap sends its message; an image, a voice note, a sticker, or a request for a person goes to staff with nothing sent and no read; staff typing in Telegram takes over, the bot's own message never does; a second reply sends files by `file_id`; a disconnect pauses only that account while the Facebook Page still answers; the customer bot token and webhook secret never appear in the logs. The 10 MB rule is in the dashboard integration tests. The test stack now sets the fake customer bot token and webhook secret.
+- Checks: `make acceptance`: 33 passed.
+- Files: tests/acceptance/test_telegram.py (new), docker-compose.test.yml.
+- Next: `make ci`, then the scripted session on the test Telegram account with the user.
