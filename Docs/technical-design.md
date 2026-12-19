@@ -2265,6 +2265,8 @@ Telegram facts this relies on, from the Bot API documentation (checked 2026-12-1
 
 The documentation leaves these open. S28.1 tests them on a test account with a spare number and a test bot, without Premium, and records the answers in `Docs/telegram-feasibility.md`. §32 is adjusted before the build goes on.
 
+**Results (2026-12-19, `Docs/telegram-feasibility.md`):** 1, 2, 4, 5, 6, 8, and 9 passed. 3: the bot's own sends do not come back (uncertain sends go to staff, as planned). 7: a disconnect arrives as `business_connection` with `is_enabled: false`, and later sends and reads answer 400 `BUSINESS_CONNECTION_INVALID`; the owner's per-chat pause could not be reached without Premium screens. MP3 and M4A both play with `sendVoice`. Buttons are on. Still open for S29: how ETA's account connects without the Premium screens (`futurework.md`).
+
 | # | Question | If the answer is no |
 | --- | --- | --- |
 | 1 | Connecting and replying work without Premium. **Connecting: passed 2026-12-19** on the user's own account without Premium (the macOS app still shows Telegram Business behind Premium, so the connection was made through Telegram's client API; the bot got the `business_connection` update). Telegram refuses a connection that manages no chats (`BUSINESS_RECIPIENTS_EMPTY`). In the app the free path may not show yet, so S28.1 also finds how an owner connects without Premium. Replying still to check. | Stop and ask the user (Premium becomes a cost). |
@@ -2338,7 +2340,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | From the customer, `text` only | `text` | yes |
 | From the customer, with `photo`, `video`, `voice`, `audio`, `document`, `sticker`, `animation`, `video_note`, `location`, `contact`, `poll`, or any other content (caption or not) | `attachment` (types listed) | yes (handoff) |
 | `sender_business_bot` set (the customer bot sent it) | `echo_bot` | no |
-| `from.id` equals the connection's `user_id`, no `sender_business_bot` (staff typed it) | `echo_staff` | no (takeover, §7.3) |
+| `from.id` equals the connection's `user_id`, no `sender_business_bot` (staff typed it; a customer's own messages have `from.id == chat.id`, S28.1) | `echo_staff` | no (takeover, §7.3) |
 | A service message with no content | ignored | no |
 
 - `meta_ts` is the message `date` (seconds). The lateness rule of §7.3 is unchanged.
@@ -2355,8 +2357,8 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | JPEG or PNG picture | `sendPhoto` |
 | GIF | `sendAnimation` |
 | MP4 video | `sendVideo` |
-| MP3 or M4A recording | `sendVoice` (or `sendAudio`, from S28.1 check 6) |
-| Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Left out if S28.1 check 4 failed. |
+| MP3 or M4A recording | `sendVoice` (both play as voice notes, S28.1) |
+| Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Taps arrive as `callback_query` (S28.1). |
 
 - **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). The `media_upload` warm-up job does the same for Telegram Pages.
 - **Pictures over 10 MB.** The editor refuses a picture over 10 MB on a message of a Telegram Page, and copying a message to a Telegram Page refuses it too (TG-06).
@@ -2367,7 +2369,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | `ok: true` | `ok`; the message id is `result.message_id` |
 | 429 | `retryable` (`rate_limit`), waiting at least `parameters.retry_after` seconds. A later bubble waits and retries once if `retry_after` is 5 s or less; otherwise it stops and hands off, as in §27.4. |
 | 401 | `auth`: `TG_AUTH` blocker for the Page, alert. |
-| 403, or 400 that names the business connection or a missing right | `permission`: `TG_DISCONNECTED` blocker for the Page, alert. |
+| 403, or 400 that names the business connection or a missing right (seen: `BUSINESS_CONNECTION_INVALID` after a disconnect) | `permission`: `TG_DISCONNECTED` blocker for the Page, alert. |
 | Other 400 (chat not found, message too long, and so on) | `permanent`: `SEND_FAILED`. |
 | 5xx, timeout, connection lost after sending | `uncertain` |
 

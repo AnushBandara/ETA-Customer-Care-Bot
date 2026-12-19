@@ -1003,3 +1003,13 @@ Follow `Docs/implementation-plan.md`:
 - Note: the bot's first token appeared in a screenshot; the user was asked to revoke it in BotFather.
 - Changed: design §32.2 check 1. Files: Docs/technical-design.md, backlog.md.
 
+## 2026-12-19: S28.1 Telegram feasibility on a test account (stage/s28-telegram)
+
+- Asked: "start s28". Task 28.1 first: check the open points of design §32.2 on a real account before building.
+- Done: `scripts/tg_probe.py` (standard library, long polling, prints no text, names, or token). The user connected `@eta_test_support_bot` to their own account (no Premium) for one test person, through the Telethon step in their own Terminal; then we ran eight steps together and disconnected.
+- Results (`Docs/telegram-feasibility.md`): connecting and replying work without Premium; a connection must manage at least one chat; staff messages arrive with `from.id` = the account; the bot's own sends do not come back; inline button taps arrive as `callback_query`; mark as read clears the unread badge on Mac and phone and shows read ticks; MP3 and M4A play as voice notes; `file_id` reuse works; the first name is present; customer photo, sticker, and voice arrive as their kinds; after a disconnect, sends answer 400 `BUSINESS_CONNECTION_INVALID`.
+- Decisions: buttons are on for Telegram (requirements TG-06 updated); `BUSINESS_CONNECTION_INVALID` maps to `TG_DISCONNECTED`. Open for S29 (futurework): how ETA's account connects without the Premium screens.
+- Private test files (keys, state, field shapes) deleted after the test.
+- Files: scripts/tg_probe.py, Docs/telegram-feasibility.md, Docs/technical-design.md (§32.2, §32.5, §32.6), Docs/messenger-support-v1-requirements.md (TG-06), CLAUDE.md, futurework.md, backlog.md.
+- Next: S28.2 (migration 0013, config, log scrub).
+

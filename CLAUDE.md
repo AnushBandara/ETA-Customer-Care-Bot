@@ -14,6 +14,7 @@ A bot for the Messenger inboxes of one or more Facebook Pages (each with its own
 | [Docs/runbook.md](Docs/runbook.md) | Operator runbook: install, backups, restore, upgrade, outages, alerts, secrets. Written for a non-developer. |
 | [Docs/meta-feasibility.md](Docs/meta-feasibility.md) | B3 results: what the real Meta platform does on the test Page (token permissions, labels, echoes, deep link, open items). |
 | [Docs/meta-verification-guide.md](Docs/meta-verification-guide.md) | Step-by-step guide for ETA: business portfolio, Pages, domain, business verification, the production app in ETA's portfolio, website privacy pages, and App Review (B1.4). |
+| [Docs/telegram-feasibility.md](Docs/telegram-feasibility.md) | S28.1 results: what Telegram Business does on a test account (no Premium needed, staff messages, buttons, mark as read, voice formats, disconnect). |
 | [Docs/model-evaluation.md](Docs/model-evaluation.md) | S21 model evaluation: how it was measured (silver labels), results for rules, Jev, and a challenger, and what is next. |
 | [backlog.md](backlog.md) | Log of everything done so far, newest last, plus next steps. |
 | [futurework.md](futurework.md) | Ideas and decisions deferred to later. |
