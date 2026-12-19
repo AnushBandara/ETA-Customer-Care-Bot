@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.40 draft · **Date** 15 December 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.10](messenger-support-v1-requirements.md)  
+**Version** 1.41 draft · **Date** 19 December 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.11](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -10,7 +10,7 @@ Requirement IDs in brackets, such as [MSG-02], point to the requirements documen
 
 ## 1. Summary
 
-The system answers Facebook Messenger customers of one or more Pages with predefined messages, in Sinhala, Singlish, or English, or in a language an admin adds. Each Page has its own messages, languages, and budget (§26). It hands everything else silently to human staff, and puts every automated reply into a review queue. It runs on one local machine (Windows or macOS) as a Docker Compose stack:
+The system answers Facebook Messenger customers of one or more Pages with predefined messages, in Sinhala, Singlish, or English, or in a language an admin adds. Each Page has its own messages, languages, and budget (§26). A Telegram business account, connected through Telegram Business, is one more Page of channel `telegram` (§32). It hands everything else silently to human staff, and puts every automated reply into a review queue. It runs on one local machine (Windows or macOS) as a Docker Compose stack:
 
 - **FastAPI** for two apps: a public webhook and a private staff dashboard.
 - **Celery** workers and Celery beat for all background work.
@@ -19,7 +19,7 @@ The system answers Facebook Messenger customers of one or more Pages with predef
 - **Cloudflare Tunnel** to bring Meta's webhook to the machine without opening ports.
 - **Caddy** to serve the dashboard over HTTPS on the local network.
 
-Outbound traffic goes only to the Meta Graph API, the Vercel AI Gateway, and the Telegram Bot API (alerts, no customer data).
+Outbound traffic goes only to the Meta Graph API, the Vercel AI Gateway, and the Telegram Bot API (alerts with no customer data through the alerts bot; Telegram customer conversations through the separate customer bot, §32).
 
 Core design rules:
 
@@ -56,9 +56,14 @@ flowchart LR
   STAFF[Staff browsers<br/>local network] --> CD --> DS
   STAFF -->|reply to customers| BS[Meta Business Suite]
   BS --> META
+  TC[Customer<br/>Telegram] -->|messages to the business number| TGB[Telegram Business account]
+  TGB -->|business updates| TG
+  TG -->|webhook POST| CF
+  WK -->|replies as the account, mark read| TG
+  STAFF -->|reply in the Telegram app| TGB
 ```
 
-Staff never send customer messages from the dashboard. They reply in Meta Business Suite, and the system sees those replies as echoes [§1 exclusions, HND-02].
+Staff never send customer messages from the dashboard. They reply in Meta Business Suite, or in the Telegram app on the business account, and the system sees those replies as echoes or staff business messages [§1 exclusions, HND-02, §32].
 
 ---
 
@@ -71,7 +76,7 @@ Staff never send customer messages from the dashboard. They reply in Meta Busine
 | `postgres` | `postgres:17` | `backend` | none | System of record. Named volume `pgdata`. |
 | `redis` | `redis:7` | `backend` | none | Celery broker. AOF on, password required. Named volume `redisdata`. |
 | `migrate` | app | `backend` | none | One-off `alembic upgrade head`. Runs before app services start. |
-| `webhook` | app | `backend`, `edge`, `egress` | none | FastAPI app with only `GET/POST /webhooks/meta`. Port 8001. |
+| `webhook` | app | `backend`, `edge`, `egress` | none | FastAPI app with only `GET/POST /webhooks/meta` and `POST /webhooks/telegram` (§32.5). Port 8001. |
 | `dashboard` | app | `backend`, `egress` | none | FastAPI dashboard. Port 8000. Also runs the watchdog loop (§17.4). |
 | `worker-fast` | app | `backend`, `egress` | none | Celery: queues `inbound`, `send`. Concurrency 4. |
 | `worker-bg` | app | `backend`, `egress` | none | Celery: queues `labels`, `profile`, `maintenance`. Concurrency 2. |
@@ -213,15 +218,16 @@ A named tunnel managed in Cloudflare (v1.38). The client creates it in Zero Trus
 | Hostname | Path | Service |
 | --- | --- | --- |
 | `hooks-test.<domain>` (tunnel `eta-test`), later `hooks.<domain>` (tunnel `eta-prod`, S20) | `/webhooks/meta` | `http://webhook:8001` |
+| same hostname (v1.41) | `/webhooks/telegram` | `http://webhook:8001` |
 | anything else | | 404 |
 
 The `cloudflared` service runs `tunnel --no-autoupdate --protocol http2 run --token-file /run/secrets/tunnel_token`. HTTP/2 over TCP, because QUIC (UDP) kept dropping on the development network. It needs outbound 7844 TCP (443 as a fallback) and no inbound port. A redirect rule for the client's zone must not cover the hook hostname (a whole-zone redirect sent everything elsewhere on the first try).
 
 Defense in depth against exposing the dashboard:
 
-1. Ingress allows only the exact webhook path.
+1. Ingress allows only the exact webhook paths.
 2. `cloudflared` sits on the `edge` network, which contains only `webhook`.
-3. The `webhook` app registers only `/webhooks/meta`, with `docs_url`, `redoc_url`, and `openapi_url` set to `None`.
+3. The `webhook` app registers only `/webhooks/meta` and `/webhooks/telegram`, with `docs_url`, `redoc_url`, and `openapi_url` set to `None`.
 
 ### 3.4 Dashboard access
 
@@ -313,8 +319,13 @@ eta-support/
       celery_app.py  tasks.py  claims.py  sweeper.py  locks.py
     alerts/
       health.py  telegram.py  watchdog.py
+    telegram/                 # v1.41, §32
+      parse.py                # business updates -> NormalizedEvent, connection updates
+      client.py               # Bot API calls on behalf of a business connection
+      errors.py               # Bot API result -> errors.Outcome
+      connections.py          # approve, ignore, rights, TG_DISCONNECTED
     webhook/
-      main.py                 # FastAPI app: /webhooks/meta only
+      main.py                 # FastAPI app: /webhooks/meta and /webhooks/telegram only
     dashboard/
       main.py  auth.py  csrf.py  routes/*.py  templates/  static/
   migrations/
@@ -735,6 +746,8 @@ Evaluation data lives in a separate PostgreSQL schema, `eval`, that the live cod
 8. After the commits, publishes Celery tasks for the new jobs. A Redis failure here is logged and ignored, because the sweeper picks up the jobs within about ten seconds (§8.4).
 
 No Graph API or model calls happen on this path [REL-03].
+
+`POST /webhooks/telegram` (v1.41) follows the same steps for Telegram Business updates, with Telegram's secret-token header instead of the signature (§32.5).
 
 ### 7.2 Event normalization
 
@@ -1481,7 +1494,11 @@ The queue page refreshes its list every 10 s with `hx-trigger="every 10s"` on th
 
 **Sidebar and charts (v1.37).** The tabs moved from a top bar into a left sidebar, in two groups (Daily work, Setup), with the counts, the Page switcher, the automation light, and the account menu at its foot. On screens under 1024 px a slim top bar with a menu button slides the sidebar in (`theme.js`; Escape, the shade, or a link closes it). The Page switcher sends its form as soon as a Page is picked; its button stays for keyboards. The colour is indigo. Overview shows its numbers as one row of tiles and adds a per-day chart; Spend adds an AI-cost-per-day chart (§16.4). Routes, form fields, and roles are unchanged.
 
+Telegram (v1.41, §32.9): `POST /telegram/connections/{id}/approve` and `.../ignore` (admin); a Telegram Page uses the Pages routes of §26.7, without the token, menu, ice breaker, start message, profile, and label routes.
+
 ### 16.3 Business Suite link
+
+For a Telegram Page there is no link: the conversation page says to open the chat in the Telegram app on the business account, where it is unread (§32.7).
 
 B3 found no stable deep link from a PSID (the inbox address uses an ID the webhook never provides; `Docs/meta-feasibility.md`). So the conversation page shows the customer's name and the `Human Needed` label, so staff can find the chat in the labeled Business Suite inbox [HND-02].
 
@@ -1788,6 +1805,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | No Gateway tags (v1.35) | S27.1 found that the Gateway bills each request tag ($0.000075 a tag; two tags cost about 8 times the model) and that the recorded `cost` left this out, so budgets under-counted. Requests now carry no tags (user, 2026-11-22), and the recorded cost is the Gateway's billed total with any surcharge (§10.1). |
 | Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
 | Dashboard sidebar and charts (v1.37) | A left sidebar replaces the top bar (a slide-in menu on phones), indigo colours, Overview tiles in one row, and two server-drawn per-day charts: Overview (messages, auto-replies, handoffs) and Spend (AI cost). No new route, library, or script exception. Tests cover the chart sizes and that both screens show their charts. |
+| Telegram Business (v1.41, requirements v2.11) | Customers write to the business's Telegram number; a second, customer bot connected through Telegram Business replies on behalf of that account (no Premium). Each approved connection is a Page with `channel = 'telegram'` and the id `tg:<account user id>`, so messages, languages, budgets, decisions, sends, handoffs, and review are reused unchanged. New: `pages.channel`, `telegram_connections`, the `/webhooks/telegram` path with a secret-token header, `app/telegram/`, job kind `tg_read` (mark read so handed-off chats stay unread), blocker kinds `TG_AUTH` and `TG_DISCONNECTED`. Labels, Messenger profile, menu, ice breakers, start message, and referrals do not apply. Buttons and staff-message detection depend on the S28.1 check. See §32. |
 | Page default language (v1.40) | `pages.default_language`: a Page language used when a turn has no language at all, for that turn only (§31, LANG-06). |
 | Oracle Cloud A1 hosting (v1.39) | An optional host with no office network: the dashboard goes through the tunnel behind Cloudflare Access, and Caddy publishes no port (§30). |
 | Tunnel managed in Cloudflare (v1.38) | The client creates the named tunnel in its Cloudflare dashboard and gives a connector token (`secrets/tunnel_token.txt`), instead of a credentials file and a `config.yml` in the repository; the hostname and path rules live in Cloudflare. HTTP/2 instead of QUIC (UDP drops on the dev network). Test hostname `hooks-test.etabets.com` is live (2026-11-23). |
@@ -2204,3 +2222,199 @@ Requirements LANG-06. Asked by the user on 2026-12-15, after a first "hi" on the
 - **Model turns.** The default acts like any rule language: the model runs only if that language is in the Page's model languages, and the reply is in it.
 - **Dashboard.** On the Page screen, **Default language**: *None (staff answer)* or one of the Page's languages. Saving refuses a default that is not one of the Page's languages. The change is audited with the other Page settings.
 - **Tests.** Integration: an unclear first message gets the default and stays unremembered; a remembered language wins; a default the Page no longer uses hands off with `LANGUAGE_UNCLEAR`; saving refuses a default outside the Page's languages and clears it; the Page screen shows and saves the choice.
+
+---
+
+## 32. Telegram Business (v1.41)
+
+Requirements §3.2 (TG-01 to TG-08) and T23. Asked by the user on 2026-12-19: customers write to the business's Telegram phone number, and the bot answers for that account; staff reply from the Telegram app. Each account works like its own Page, and Telegram may go live before Facebook (user, 2026-12-19).
+
+The idea is to reuse everything that is keyed by a Page. A connected Telegram account becomes a row in `pages` with `channel = 'telegram'`. Conversations, events, decisions, sends, handoffs, review, messages, languages, and budgets work as they are. Only three things are new: receiving Telegram updates, sending through the Bot API, and the unread signal that replaces labels.
+
+### 32.1 How it works
+
+```mermaid
+sequenceDiagram
+  participant C as Customer (Telegram)
+  participant A as ETA business account
+  participant T as Telegram Bot API
+  participant W as webhook app
+  participant K as workers
+  C->>A: message to the business number
+  A-->>T: business_message (via the connected customer bot)
+  T->>W: POST /webhooks/telegram (secret token)
+  W->>W: save event, create decide job, 200
+  K->>K: decide (rules, model) as for Messenger
+  K->>T: sendMessage with business_connection_id
+  T->>C: reply shown as sent by the business account
+  K->>T: readBusinessMessage (chat now read)
+  Note over A: a handed-off chat gets no reply and no read, so it stays unread for staff
+```
+
+Telegram facts this relies on, from the Bot API documentation (checked 2026-12-19):
+
+- Updates `business_connection`, `business_message`, `edited_business_message`, and `deleted_business_messages`. A bot is connected with `BusinessConnection` (`id`, `user`, `user_chat_id`, `date`, `rights`, `is_enabled`).
+- `BusinessBotRights.can_reply`: the bot "can send and edit messages in the private chats that had incoming messages in the last 24 hours". `can_read_messages`: it can mark incoming private messages as read, with `readBusinessMessage` (the chat must have been active in the last 24 hours).
+- `sendMessage`, `sendPhoto`, `sendVideo`, `sendVoice`, `sendAnimation`, `sendMediaGroup`, and `sendChatAction` take `business_connection_id`.
+- `Message.sender_business_bot` is set on outgoing messages that a bot sent for the account.
+- Reply keyboards are not supported on business messages; inline keyboards are not forbidden, and the MTProto documentation says business-bot messages may carry callback buttons.
+- Connecting a business bot does not need Telegram Premium. One business bot per account; one bot can serve several accounts.
+- Limits: text 4,096 characters, caption 1,024, photo 10 MB, video and voice 50 MB by upload. `callback_data` 1–64 bytes. The webhook secret is 1–256 characters of `A-Z a-z 0-9 _ -`, sent in `X-Telegram-Bot-Api-Secret-Token`.
+
+### 32.2 Checked first (S28.1)
+
+The documentation leaves these open. S28.1 tests them on a test account with a spare number and a test bot, without Premium, and records the answers in `Docs/telegram-feasibility.md`. §32 is adjusted before the build goes on.
+
+| # | Question | If the answer is no |
+| --- | --- | --- |
+| 1 | Connecting and replying work without Premium. | Stop and ask the user (Premium becomes a cost). |
+| 2 | A message typed by the owner in the Telegram app arrives as a `business_message` with `from.id` equal to the connection's `user.id`. | Staff takeover cannot be seen. Stop and ask the user: options are a **Take over** button in the dashboard, or staff using a short code word. |
+| 3 | The bot's own sends come back as `business_message` with `sender_business_bot`. | Fine: nothing to ignore. Uncertain sends then always go to staff (§32.6). |
+| 4 | A tap on an inline callback button under a business message reaches the bot as `callback_query`, and answering it in the webhook response stops the spinner. | Telegram replies are sent without buttons (TG-06). |
+| 5 | `readBusinessMessage` makes the chat show as read in the owner's app on phone and desktop. | Stop and ask the user: the unread signal is the staff workflow (TG-05). |
+| 6 | `sendVoice` plays MP3 and M4A as a voice note for the customer. | Send those with `sendAudio` instead. |
+| 7 | What a reply returns when the owner has paused the bot in a chat, turned it off, or removed `can_reply`. | Record the codes; §32.6 treats unknown 4xx as a failed send to staff. |
+| 8 | The customer's `from.first_name` is present on business messages. | Use the no-name version always. |
+| 9 | Business updates arrive through the webhook with `allowed_updates` listing them. | Fix the list. |
+
+### 32.3 The customer bot and its secrets
+
+- A second bot, made in BotFather for customers only, separate from the alerts bot (§17.5), so alerts and customer messages never share a bot. The business owns it in BotFather (B4), with **Business Mode** turned on there, which Telegram requires before an account can connect a bot.
+- Its token is `TELEGRAM_CUSTOMER_BOT_TOKEN`, read from `secrets/telegram_customer_bot_token.txt`. The webhook secret is `TELEGRAM_WEBHOOK_SECRET`, 64 random characters, from `secrets/telegram_webhook_secret.txt`. Neither goes in the database, a backup, the dashboard, or a log. With no customer bot token, the Telegram path answers 404 and nothing Telegram-related runs.
+- `python -m app.tools.telegram set-webhook --url https://<hook host>/webhooks/telegram` calls `setWebhook` with the secret, `allowed_updates = ["business_connection", "business_message", "edited_business_message", "deleted_business_messages", "callback_query"]`, and `max_connections = 10`. `... info` shows `getWebhookInfo` (pending updates, last error) without the token. It runs at install and after a hostname or secret change.
+- `TELEGRAM_BASE_URL` (already used by alerts) points both bots at the fake Telegram in tests.
+- The Bot API puts the token in the request address (`/bot<token>/...`). `httpx` logging is already `WARNING` (§17.1); the log scrub also redacts any `bot<digits>:<token>` text, and Telegram errors are logged by code only.
+
+### 32.4 Schema
+
+One migration (0013):
+
+```sql
+ALTER TABLE pages ADD COLUMN channel text NOT NULL DEFAULT 'messenger'
+  CHECK (channel IN ('messenger','telegram'));
+-- A Telegram Page: id = 'tg:' || the business account's Telegram user id. token_encrypted stays null.
+
+CREATE TABLE telegram_connections (
+  id            text PRIMARY KEY,          -- BusinessConnection.id
+  user_id       bigint NOT NULL,           -- the business account (not a customer)
+  account_name  text NOT NULL,             -- its first and last name, shown to admins
+  username      text,
+  rights        jsonb NOT NULL DEFAULT '{}',   -- BusinessBotRights as sent
+  is_enabled    boolean NOT NULL,
+  status        text NOT NULL DEFAULT 'waiting'
+                CHECK (status IN ('waiting','approved','ignored')),
+  page_id       text REFERENCES pages(id),     -- set when approved
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX telegram_connections_page ON telegram_connections (page_id);
+```
+
+| Table | Change |
+| --- | --- |
+| `jobs` | `kind` also allows `tg_read` (queue `labels`, §32.7). |
+| `automation_blockers` | Kinds `TG_AUTH` (the bot token was refused) and `TG_DISCONNECTED` (the connection is off or cannot reply). Both are Page-only, like `META_AUTH`. |
+| `conversations` | Unchanged. For a Telegram Page, `psid` holds the customer's Telegram user id as text (in a private chat the chat id is the user id). |
+| `events` | Unchanged. `source_key` is `tg:<chat id>:<message id>`, or `tg:cb:<callback query id>` for a button tap. `mid` holds the Telegram message id. `app_id` stays null. |
+| `outbound_messages` | Unchanged. `meta_mid` and `part_mids` hold Telegram message ids. |
+| `page_media` | Unchanged. `attachment_id` holds Telegram's `file_id` for the customer bot. |
+
+Messenger Pages get `channel = 'messenger'` by the default, so nothing about them changes.
+
+### 32.5 Webhook intake
+
+`POST /webhooks/telegram` on the `webhook` app:
+
+1. 404 if no customer bot is configured. Body limit 1 MB (413), as §7.1.
+2. Compare `X-Telegram-Bot-Api-Secret-Token` with `TELEGRAM_WEBHOOK_SECRET` using `hmac.compare_digest`. Missing or wrong: 401, nothing saved.
+3. Parse the one update in the body with Pydantic (`app/telegram/parse.py`).
+4. `business_connection`: upsert `telegram_connections` (rights, `is_enabled`, names) in one transaction; a new id starts `waiting`. For an approved connection, if `is_enabled` is false or `rights.can_reply` is missing, open `TG_DISCONNECTED` for its Page (§32.8). Return 200.
+5. `business_message`: find its `business_connection_id` among approved connections (an in-memory set reloaded like the Page set, §26.3). Not approved, unknown, or `chat.type != 'private'`: 200, nothing saved. Otherwise normalize it (table below) and call `ingest_batch([event])` as for Meta, with the same 200 and 503 rules (§7.1). Telegram resends an update until it gets a 2xx, and the `source_key` makes a resend harmless.
+6. `callback_query` whose `message.business_connection_id` is approved: a `quick_reply` event with `payload = data`. The response body is `{"method": "answerCallbackQuery", "callback_query_id": "<id>"}`, which Telegram runs for us, so the webhook still makes no outbound call [REL-03].
+7. `edited_business_message`, `deleted_business_messages`, and anything else: 200, nothing saved.
+
+| Business message | `kind` | Actionable |
+| --- | --- | --- |
+| From the customer, `text` only | `text` | yes |
+| From the customer, with `photo`, `video`, `voice`, `audio`, `document`, `sticker`, `animation`, `video_note`, `location`, `contact`, `poll`, or any other content (caption or not) | `attachment` (types listed) | yes (handoff) |
+| `sender_business_bot` set (the customer bot sent it) | `echo_bot` | no |
+| `from.id` equals the connection's `user_id`, no `sender_business_bot` (staff typed it) | `echo_staff` | no (takeover, §7.3) |
+| A service message with no content | ignored | no |
+
+- `meta_ts` is the message `date` (seconds). The lateness rule of §7.3 is unchanged.
+- Every customer message also sets `conversations.first_name` and `first_name_at` from `from.first_name` in the ingest transaction. No `profile_fetch` job is made for a Telegram Page, and **Refresh name** is hidden.
+- `echo_bot` cannot match an uncertain send, because Telegram has no `metadata` field (§32.6). It is saved for the record only.
+
+### 32.6 Sending
+
+`app/telegram/client.py` has the methods the send handler calls on a Graph client: `send_message`, `send_attachment`, and `upload_attachment`. The handler picks the client by the Page's channel: `graph(page_id)` for Messenger, `telegram.client(page_id)` for Telegram (it reads the Page's approved, enabled connection id). Everything else in §12 and §27 is unchanged: authorization, gates, bubbles, results, and review.
+
+| Part | Bot API call |
+| --- | --- |
+| Text | `sendMessage` with `business_connection_id`, `chat_id` (the psid), `text`, no `parse_mode` (plain text, so nothing in a message is read as formatting) |
+| JPEG or PNG picture | `sendPhoto` |
+| GIF | `sendAnimation` |
+| MP4 video | `sendVideo` |
+| MP3 or M4A recording | `sendVoice` (or `sendAudio`, from S28.1 check 6) |
+| Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Left out if S28.1 check 4 failed. |
+
+- **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). The `media_upload` warm-up job does the same for Telegram Pages.
+- **Pictures over 10 MB.** The editor refuses a picture over 10 MB on a message of a Telegram Page, and copying a message to a Telegram Page refuses it too (TG-06).
+- **Results** (`app/telegram/errors.py` returns the same `Outcome` kinds as `app/meta/errors.py`, so §12.4 applies as written):
+
+| Bot API answer | Outcome |
+| --- | --- |
+| `ok: true` | `ok`; the message id is `result.message_id` |
+| 429 | `retryable` (`rate_limit`), waiting at least `parameters.retry_after` seconds. A later bubble waits and retries once if `retry_after` is 5 s or less; otherwise it stops and hands off, as in §27.4. |
+| 401 | `auth`: `TG_AUTH` blocker for the Page, alert. |
+| 403, or 400 that names the business connection or a missing right | `permission`: `TG_DISCONNECTED` blocker for the Page, alert. |
+| Other 400 (chat not found, message too long, and so on) | `permanent`: `SEND_FAILED`. |
+| 5xx, timeout, connection lost after sending | `uncertain` |
+
+The send handler maps `auth` and `permission` to the blocker of the Page's channel (`META_*` for Messenger, `TG_*` for Telegram). Only Telegram's numeric `error_code` and a short reason are stored, never the description text.
+
+- **Uncertain sends.** There is no `metadata` to match an echo to, so an uncertain Telegram send always goes to staff with `SEND_UNCERTAIN` after the grace time (§12.5). It is never resent.
+- **24 hours.** The send gate's 24-hour rule (§12.2) matches Telegram's `can_reply` window. Telegram refusing a reply in an older chat is a `permanent` result and goes to staff.
+
+### 32.7 Handoff and the unread signal
+
+- `open_handoff` is unchanged. `set_label` already does nothing for a Page with no label mapping (§13.3), and a Telegram Page has none, so no label job is made.
+- When a send is marked `sent` (the first accepted bubble), the same transaction adds a `tg_read` job for the conversation, keyed `tg_read:<outbound id>`. The handler calls `readBusinessMessage` for the trigger event's message id (Telegram then shows the chat as read up to that message). It does nothing when the Page has no `can_read_messages` right, when staff now own the conversation, or when a newer customer message arrived after the trigger: that message is unanswered and must stay unread. A failed call retries with backoff for 10 minutes, then gives up quietly.
+- So a chat the bot answered is read; a chat handed to staff is never marked read and stays unread for staff in the Telegram app.
+- A message staff type on the account is an `echo_staff` event and opens a `STAFF_TAKEOVER` handoff (§7.3), as for Business Suite. **Return to bot** in the dashboard is unchanged.
+- Staff must not use Telegram's own pause for the bot inside a chat; the dashboard is where the bot is handed back. If they do, the reply fails and goes to staff (S28.1 check 7).
+
+### 32.8 Connections
+
+`app/telegram/connections.py`:
+
+- **Approve** (admin): only a `waiting` or `ignored` connection that is enabled and has `can_reply`. One transaction: create or reuse the Page `tg:<user_id>` (`channel = 'telegram'`, the account name, the built-in languages, this month's period with cap 0, a `NO_CAP` blocker), set the connection `approved` with that `page_id`, audit `page_add` and `tg_approve`. A removed Page with the same id comes back, as for Meta (§26.3). The webhook's approved set reloads at once.
+- **Ignore** (admin): status `ignored`; its updates keep being dropped. Audited.
+- **Changes from Telegram** (§32.5 step 4): a connection that turns off or loses `can_reply` opens `TG_DISCONNECTED` for its Page, which pauses it and alerts (`Telegram account disconnected`, with the Page name only). The connection coming back does not resume by itself: an admin resolves the blocker on Spend, which checks the connection is enabled with `can_reply` first. A new connection id for the same account (the owner removed and added the bot) replaces the old one on the Page when approved.
+- **Remove** the Page: as in §26.3, and the connection goes back to `ignored`. The dashboard reminds the admin to disconnect the bot in the Telegram app too.
+
+### 32.9 Dashboard
+
+- **Pages:** each Page shows its channel. A **Telegram accounts waiting** list shows the account name, username, rights, and time, with **Approve** and **Ignore**. A Telegram Page's screen hides the token, menu, ice breakers, start message, Messenger profile push, and label setup, and shows the connection: on or off, *can reply*, *can mark as read* (a warning when it is missing, TG-02). Languages, model, translation, detector, and default language work as for any Page.
+- **Messages:** the editor refuses pictures over 10 MB on a Telegram Page. Copy a message from a Facebook Page as today (§26.7).
+- **Queue and conversation:** a Telegram mark next to the Page name. The conversation page shows *Open this chat in the Telegram app on the business account; it is unread there* instead of the Business Suite hint (§16.3). Label status is hidden for Telegram.
+- **Spend:** `TG_AUTH` and `TG_DISCONNECTED` explained in words, like the other blockers (§15.6, v1.28).
+
+### 32.10 What does not apply to a Telegram Page
+
+Labels and milestones in Meta (milestones are still recorded locally), the Messenger profile (menu, Get Started, ice breakers), the start message, `MENU:*` and `GET_STARTED` payloads, ad referrals, profile lookups, and the Business Suite link. The routing code needs no change for these: those events never arrive. The model, translation, and detection prompts keep their text (they mention Messenger), so the S21 and S27 results stay valid; ponytail: name the channel in the prompts only if Telegram review shows it matters, with a new evaluation run.
+
+### 32.11 Privacy and security
+
+- Customer messages to the business account pass through Telegram by nature; the system receives them only through the customer bot's webhook, protected by the secret token. The tunnel routes only the two webhook paths (§3.3).
+- Only approved connections are processed. The bot's username is public, so anyone could connect it; their messages are dropped without being saved.
+- Alerts still go through the alerts bot and carry no customer data. A Page name in an alert is not customer data (§26.7).
+- Redaction (§10.3) already removes long numbers, which covers Telegram user ids.
+- Delete customer data and the retention purge work by conversation, so they cover Telegram conversations unchanged.
+
+### 32.12 Tests
+
+- **Fake Telegram** (`tests/fakes`) gains `setWebhook`, `getWebhookInfo`, `sendMessage`, `sendPhoto`, `sendVideo`, `sendVoice`, `sendAudio`, `sendAnimation`, and `readBusinessMessage` with `business_connection_id`, multipart uploads that return a `file_id`, and switches for 429 with `retry_after`, 400, 401, 403, 5xx, and timeouts. A helper posts business updates to the webhook with the secret header.
+- **Unit:** parsing each update and message type; staff versus customer versus bot messages; the secret check; the callback answer in the response; request bodies for each part type with and without buttons; `callback_data` length; error classification; the token scrub in logs; the 10 MB picture rule; the `tg_read` skip rules.
+- **Integration:** a text reply end to end with the name and a `tg_read`; media and a request for a person hand off with no `tg_read`; a staff message takes over; a bot echo does nothing; a button tap sends its message; an unapproved or ignored connection saves nothing; approval creates a paused Page with `NO_CAP`; disconnect and lost rights open `TG_DISCONNECTED` and alert; a 401 opens `TG_AUTH`; a second reply reuses the `file_id`; a refused `file_id` is uploaded again once; an uncertain send hands off; a Messenger Page on the same install is unchanged; budgets of a Telegram and a Messenger Page are separate.
+- **Acceptance:** T23 of the requirements, in the full test stack against the fakes. Then the S28.9 scripted session on the test account.

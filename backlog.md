@@ -946,6 +946,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
+- **Telegram Business (new, 2026-12-19):** first B4.1 from you (a spare SIM with a test Telegram account, a second phone as the customer, and a test customer bot in BotFather with Business Mode on). Then S28: its first task tests the open points on that account before any building. Then S29, the Telegram pilot, which may go live before Facebook.
 0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
 2. **For ETA, now:** follow `Docs/meta-verification-guide.md` (business verification and App Review). Olee AI drafts the website privacy pages and joins Parts 5, 8, and 9.
@@ -984,3 +985,12 @@ Follow `Docs/implementation-plan.md`:
 - The Page token from Video A was short-lived and expired (META_AUTH 190/463). Exchanged a fresh user token for a long-lived one, took the never-expiring Page token from me/accounts (debug_token: expires_at 0, 6 scopes), saved it with replace_token on the Oracle server, and resolved the META_AUTH blocker. Removed META_USER_TOKEN from the local .env.
 - Lesson: a Page token made in the Graph API Explorer from a short-lived user token expires within hours; always exchange it first.
 - Files: backlog.md (server DB only otherwise).
+
+## 2026-12-19: Telegram Business planned (docs/telegram-business)
+
+- Asked: a way to reply to customers on Telegram. After talking it through, the user chose Telegram Business (customers write to a phone number; the bot replies on behalf of that account; staff reply in the Telegram app), and asked to update the design documents and make an implementation plan.
+- Found (Telegram's documentation, 2026-12-19): connecting a business bot does not need Premium (Bot API 10.0, 8 May 2026); the bot can reply only in chats with a customer message in the last 24 hours; it can mark messages read (`readBusinessMessage`); reply keyboards are not supported on business messages, and inline button taps are not clearly documented; the documentation does not say whether staff-typed messages reach the bot.
+- User's answers: each Telegram account works like its own Page (own messages, languages, budget); Telegram may go live before Facebook.
+- Decisions with defaults (no user change needed): a separate customer bot, apart from the alerts bot; an admin approves each connection, because anyone could connect the public bot; handoff stays silent, with answered chats marked read so handed-off chats stay unread for staff; buttons only if the first test shows taps arrive; plain text only; pictures over 10 MB refused on Telegram Pages; Telegram Pages have no labels, menu, ice breakers, start message, or referrals.
+- Changed: requirements v2.11 (new §3.2, TG-01 to TG-08, step 1a, T23, and related lines); technical design v1.41 (new §32, plus §1, §2, §3.1, §3.3, §5, §7.1, §16, §24); implementation plan v1.7 (B4, S28, S29, three risks); `CLAUDE.md` (stage line, outbound services, document versions). Backups: `Docs/messenger-support-v1-requirements.v2.10.md`, `Docs/technical-design.v1.40.md`, `Docs/implementation-plan.v1.6.md`.
+- Files: Docs/messenger-support-v1-requirements.md, Docs/technical-design.md, Docs/implementation-plan.md, the three backups, CLAUDE.md, backlog.md.
