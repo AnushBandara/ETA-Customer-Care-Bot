@@ -61,8 +61,8 @@ def catalog(variant: dict, files_first: bool = False, buttons: bool = True) -> N
     )
 
 
-def post(text: str = "show me", customer: int = CUSTOMER) -> None:
-    body = tg.message(customer, text=text)
+def post(text: str = "show me", customer: int = CUSTOMER, message_id: int | None = None) -> None:
+    body = tg.message(customer, text=text, message_id=message_id)
     assert webhook.post(TELEGRAM_PATH, json=body, headers=tg.headers()).status_code == 200
 
 
@@ -266,3 +266,91 @@ def test_no_connection_that_is_on_pauses_the_page(fake):
     assert sends(fake) == []
     assert (outbound().status, outbound().error_code) == ("failed", "no_connection")
     assert blockers() == ["TG_DISCONNECTED"]
+
+
+# --- marking answered chats read (§32.7, S28.6) ----------------------------------------------
+
+
+def answered(message_id: int = 4242) -> None:
+    catalog({"text": "Hello"}, buttons=False)
+    post(message_id=message_id)
+    flow.run_jobs("decide", "send", pages=(PAGE,))
+    assert outbound().status == "sent"
+
+
+def reads(fake) -> list[dict]:
+    return [c["body"] for c in fake.calls("/readBusinessMessage")]
+
+
+def read_jobs() -> list[str]:
+    return list(sql("SELECT status FROM jobs WHERE kind = 'tg_read' ORDER BY id").scalars())
+
+
+def test_an_answered_chat_is_marked_read_up_to_the_answered_message(fake):
+    answered(4242)
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert reads(fake) == [
+        {"business_connection_id": tg.CONNECTION, "chat_id": str(CUSTOMER), "message_id": 4242}
+    ]
+    assert read_jobs() == ["done"]
+
+
+def test_a_chat_handed_to_staff_stays_unread(fake):
+    catalog({"text": "Hello"}, buttons=False)
+    post(text="something nobody wrote a message for")
+    flow.run_jobs("decide", "send", "tg_read", pages=(PAGE,))
+    assert handoffs() != []
+    assert read_jobs() == [] and reads(fake) == []
+
+
+def test_staff_taking_over_before_the_read_keeps_it_unread(fake):
+    answered()
+    sql("UPDATE conversations SET ownership = 'human' WHERE page_id = :p", p=PAGE)
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert reads(fake) == [] and read_jobs() == ["done"]
+
+
+def test_a_newer_customer_message_keeps_the_chat_unread(fake):
+    answered()
+    post(text="and another thing")
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert reads(fake) == []
+
+
+def test_no_right_to_mark_read_means_no_call(fake):
+    sql("UPDATE telegram_connections SET rights = '{\"can_reply\": true}'")
+    answered()
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert reads(fake) == [] and read_jobs() == ["done"]
+
+
+def test_a_failed_read_retries_then_gives_up_quietly(fake):
+    answered()
+    fake.script({"path": "readBusinessMessage", "status": 500})
+    flow.run_jobs("tg_read", pages=(PAGE,), now=False)
+    assert read_jobs() == ["pending"]
+    sql("UPDATE jobs SET created_at = now() - interval '11 minutes' WHERE kind = 'tg_read'")
+    fake.script({"path": "readBusinessMessage", "status": 500})
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert read_jobs() == ["done"]
+    assert len(reads(fake)) == 2
+    assert handoffs() == []  # never a handoff: the reply went out
+
+
+def test_a_bad_token_does_not_retry_the_read(fake):
+    answered()
+    fake.script({"path": "readBusinessMessage", "status": 401})
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert read_jobs() == ["done"] and len(reads(fake)) == 1
+
+
+def test_a_reply_to_a_button_tap_marks_nothing(fake):
+    catalog({"text": "Hello"})
+    say()  # the language comes from the customer's text
+    body = tg.callback(CUSTOMER, "BTN:T_NEXT")
+    assert webhook.post(TELEGRAM_PATH, json=body, headers=tg.headers()).status_code == 200
+    flow.run_jobs("decide", "send", pages=(PAGE,))
+    assert [c["body"]["text"] for c in sends(fake)] == ["Hello", "Plain"]
+    sql("DELETE FROM jobs WHERE kind = 'tg_read' AND ref_id < :o", o=outbound().id)
+    flow.run_jobs("tg_read", pages=(PAGE,))
+    assert reads(fake) == [] and read_jobs() == ["done"]

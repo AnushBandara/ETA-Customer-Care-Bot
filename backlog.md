@@ -1051,3 +1051,11 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 2,072 unit and integration tests pass; coverage 98%.
 - Files: app/telegram/client.py, app/telegram/errors.py (new), app/sending/dispatch.py, app/sending/authorize.py, app/sending/media_upload.py, app/meta/errors.py, tests/integration/test_telegram_sending.py, tests/unit/test_telegram_send.py (new), tests/support/flow.py, Docs/technical-design.md, Docs/implementation-plan.md.
 - Next: S28.6 (mark answered chats as read, so only chats for staff stay unread).
+
+## 2026-12-19: S28.6 Mark answered Telegram chats read (stage/s28-telegram)
+
+- Asked: "yes continue with s28.6".
+- Done: `app/telegram/read.py`. When a Telegram reply is marked sent, the same transaction queues a `tg_read` job (`tg_read:<outbound id>`, `labels` queue). The job calls `readBusinessMessage` for the customer message that was answered, so the chat shows as read in the Telegram app. It does nothing when staff own the chat, when a newer customer message arrived (that one still needs an answer), when the account gave no right to mark as read, or when the reply answered a button tap. A failure retries with backoff for 10 minutes, then stops quietly; a bad token stops at once. Chats handed to staff are never marked read, so they stay unread for staff.
+- Checks: 2,081 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/read.py (new), app/telegram/client.py, app/sending/reconcile.py, app/jobs/celery_app.py, tests/integration/test_telegram_sending.py, tests/integration/test_media.py, Docs/technical-design.md.
+- Next: S28.7 (dashboard: Telegram accounts waiting with Approve and Ignore, the Telegram Page screen, the conversation hint, the 10 MB picture rule).

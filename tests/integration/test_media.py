@@ -99,6 +99,7 @@ def test_text_then_files_in_order_with_buttons_on_the_last(meta, files):
     assert sql("SELECT count(*) FROM review_items WHERE outbound_id = :o", o=o.id).scalar() == 1
     assert decisions()[-1].status == "sent"
     assert conv().ownership == "bot"
+    assert sql("SELECT count(*) FROM jobs WHERE kind = 'tg_read'").scalar() == 0  # Meta: none
 
 
 def test_a_second_reply_reuses_the_saved_copies(meta, files):

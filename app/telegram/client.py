@@ -72,6 +72,15 @@ class Telegram:
         response = self.http.post(f"/{method}", data=form, files=files, timeout=UPLOAD_TIMEOUT)
         return response, field
 
+    def read_message(self, chat_id: str, message_id: str) -> httpx.Response:
+        """Mark the chat read up to this customer message (§32.7)."""
+        body = {
+            "business_connection_id": self.connection_id,
+            "chat_id": chat_id,
+            "message_id": int(message_id),
+        }
+        return self.http.post("/readBusinessMessage", json=body, timeout=SEND_TIMEOUT)
+
 
 def keyboard(quick_replies: list[dict]) -> dict:
     """Messenger-style buttons as an inline keyboard, one per row; the payload is
