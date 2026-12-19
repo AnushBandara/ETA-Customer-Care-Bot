@@ -16,6 +16,7 @@ from app.db.models.handoffs import Handoff
 from app.db.models.users import User
 from app.db.session import transaction
 from app.handoff.handoff import claim_handoff, resolve_handoff
+from app.telegram.parse import is_telegram_page
 
 MESSAGING_WINDOW = timedelta(hours=24)  # Meta's standard reply window
 OWNERS = ("all", "me", "unclaimed")
@@ -55,6 +56,7 @@ def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all",
                 "conversation_id": conv.id,
                 "name": conv.first_name,
                 "page": names.get(conv.page_id),
+                "telegram": is_telegram_page(conv.page_id),
                 "reason": handoff.primary_reason,
                 "reasons": handoff.reasons,
                 "assignee": assignee_name,

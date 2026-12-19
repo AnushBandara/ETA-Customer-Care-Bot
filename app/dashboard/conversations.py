@@ -26,6 +26,7 @@ from app.jobs.locks import conversation_lock
 from app.jobs.tasks import publish_after_commit
 from app.messages import media
 from app.ops.purge import forget
+from app.telegram.parse import is_telegram_page
 
 LIST_LIMIT = 50
 MAX_EVIDENCE = 500
@@ -139,6 +140,7 @@ def conversation_page(request: Request, conversation_id: int, staff: Rep):
             "conv": conv, "handoff": handoff, "labels": labels, "window": window,
             "items": items, "kinds": milestone_kinds(session),
             "page_name": page_names(session).get(conv.page_id),
+            "telegram": is_telegram_page(conv.page_id),
         }  # fmt: skip
     return page(request, "conversation.html", staff, **context)
 
@@ -194,6 +196,8 @@ def refresh_name(conversation_id: int, staff: Rep):
         conv = session.get(Conversation, conversation_id)
         if conv is None:
             raise HTTPException(404, "No such conversation.")
+        if is_telegram_page(conv.page_id):
+            raise HTTPException(400, "Telegram gives the name with each message.")
         conv.first_name_at = None  # due now; a failed lookup still keeps the stored name
         stamp = int(now(session).timestamp())
         key = f"profile:{conversation_id}:staff:{stamp}"

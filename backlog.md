@@ -1059,3 +1059,15 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 2,081 unit and integration tests pass; coverage 98%.
 - Files: app/telegram/read.py (new), app/telegram/client.py, app/sending/reconcile.py, app/jobs/celery_app.py, tests/integration/test_telegram_sending.py, tests/integration/test_media.py, Docs/technical-design.md.
 - Next: S28.7 (dashboard: Telegram accounts waiting with Approve and Ignore, the Telegram Page screen, the conversation hint, the 10 MB picture rule).
+
+## 2026-12-19: S28.7 Dashboard for Telegram accounts (stage/s28-telegram)
+
+- Asked: "yes continue with s28.7".
+- Done:
+  - **Pages:** a Channel column (Facebook or Telegram); "Labels set up" shows "Not used" for Telegram. A **Telegram accounts waiting** list shows waiting and ignored accounts with name, username, bot on, may reply, may mark as read, and last change. Admins get **Approve** (waiting or ignored) and **Ignore** (waiting); reps only see the list. New routes `POST /telegram/connections/{id}/approve` and `/ignore`.
+  - **Telegram Page screen:** shows the bot on or off, may reply, and may mark as read (with a warning when missing). Hides the token, menu, ice breakers, start message, and "Set up labels and menu" (that route answers 404 for Telegram). Removal skips Meta and reminds the admin to remove the bot in the Telegram app.
+  - **Conversation and queue:** a Telegram mark; the conversation says to open the chat in the Telegram app, where it is unread; labels and "Refresh name from Meta" are hidden, and the refresh route answers 400 for Telegram.
+  - **Messages:** saving or copying a message on a Telegram Page refuses JPEG or PNG pictures over 10 MB (TG-06).
+- Checks: 2,092 unit and integration tests pass; coverage 98%.
+- Files: app/dashboard/pages_ui.py, app/dashboard/queue.py, app/dashboard/conversations.py, app/dashboard/templates/pages.html, page.html, conversation.html, queue.html, queue_rows.html, app/messages/versions.py, tests/integration/test_telegram_dashboard.py (new).
+- Next: S28.8 (a tool to point Telegram at the webhook and check it, and the runbook).

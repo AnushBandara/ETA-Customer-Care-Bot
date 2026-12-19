@@ -15,7 +15,7 @@ from app.dashboard.auth import Admin, Rep, Staff
 from app.dashboard.common import PAGE_COOKIE, audit, back, page, safe_next
 from app.db.models.eval import EvalRun
 from app.db.models.messages import Message
-from app.db.models.pages import Language, Page, PageLabel
+from app.db.models.pages import Language, Page, PageLabel, TelegramConnection
 from app.db.session import transaction
 from app.evaluation import detect_eval
 from app.pages import (
@@ -36,6 +36,8 @@ from app.pages import (
     update_page,
 )
 from app.routing.language import SCRIPTS
+from app.telegram import connections
+from app.telegram.parse import is_telegram_page
 from app.tools.messenger_profile import MAX_ICE_BREAKERS
 
 router = APIRouter()
@@ -72,8 +74,16 @@ def _list_view(session) -> dict:
         ).all()
     )
     paused = {b.page_id for b in active_blockers(session) if b.kind == "MANUAL_PAUSE"}
+    # Telegram accounts that connected the customer bot and wait for an admin (§32.9).
+    waiting = list(
+        session.scalars(
+            select(TelegramConnection)
+            .where(TelegramConnection.status.in_(("waiting", "ignored")))
+            .order_by(TelegramConnection.status.desc(), TelegramConnection.updated_at.desc())
+        )
+    )
     return {"pages": pages, "mapped": mapped, "tested": tested, "paused": paused,
-            "languages": _languages(session), "scripts": SCRIPTS}  # fmt: skip
+            "languages": _languages(session), "scripts": SCRIPTS, "waiting": waiting}  # fmt: skip
 
 
 def _pages_page(request: Request, staff: Staff, notice=None, error=None, status=200):
@@ -122,11 +132,19 @@ def _page_view(request, page_id: str, staff, notice=None, error=None, status=200
         tested = translation_tested(session, page_id)
         baseline = translation_tested(session, page_id, translate=False)
         detection = detect_eval.latest(session, page_id)
+        connection = session.scalar(
+            select(TelegramConnection).where(
+                TelegramConnection.page_id == page_id, TelegramConnection.status == "approved"
+            )
+        )
+        if connection is not None:
+            session.expunge(connection)
         session.expunge(found)
     return page(request, "page.html", staff, status, p=found, languages=languages, own=own,
                 keys=keys, mapped=mapped, paused=paused, notice=notice, error=error,
                 max_ice_breakers=MAX_ICE_BREAKERS, tested=tested,
-                baseline=baseline, detectors=DETECTORS, detection=detection)  # fmt: skip
+                baseline=baseline, detectors=DETECTORS, detection=detection,
+                telegram=is_telegram_page(page_id), connection=connection)  # fmt: skip
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)
@@ -212,8 +230,8 @@ def setup(request: Request, page_id: str, staff: Admin):
     """Set up the Page's labels and push its menu again (after a fix or a change)."""
     with transaction() as session:
         found = session.get(Page, page_id)
-        if found is None or found.status != "active":
-            raise HTTPException(404, "No such connected Page.")
+        if found is None or found.status != "active" or is_telegram_page(page_id):
+            raise HTTPException(404, "No such connected Facebook Page.")
     problems = setup_page(page_id)
     with transaction() as session:
         audit(session, staff.id, "page_setup", "page", page_id, {"problems": len(problems)})
@@ -232,7 +250,7 @@ def remove(request: Request, page_id: str, staff: Admin,
     with transaction() as session:
         found = session.get(Page, page_id)
         connected = found is not None and found.status == "active"
-    if connected:
+    if connected and not is_telegram_page(page_id):
         unsubscribe_quietly(page_id)  # while the token is still there
     try:
         with transaction() as session:
@@ -240,6 +258,28 @@ def remove(request: Request, page_id: str, staff: Admin,
     except PageError as exc:
         return _page_view(request, page_id, staff, error=str(exc), status=400)
     return back("/pages", "/pages")
+
+
+@router.post("/telegram/connections/{connection_id}/approve")
+def approve_connection(request: Request, connection_id: str, staff: Admin):
+    """Answer this Telegram account's customers (§32.8). Its Page stays quiet until a cap."""
+    try:
+        with transaction() as session:
+            page_id = connections.approve(session, connection_id, staff.id)
+    except PageError as exc:
+        return _pages_page(request, staff, error=str(exc), status=400)
+    notice = "Approved. The account stays quiet until you set its monthly cap on Spend."
+    return _page_view(request, page_id, staff, notice=notice)
+
+
+@router.post("/telegram/connections/{connection_id}/ignore")
+def ignore_connection(request: Request, connection_id: str, staff: Admin):
+    try:
+        with transaction() as session:
+            connections.ignore(session, connection_id, staff.id)
+    except PageError as exc:
+        return _pages_page(request, staff, error=str(exc), status=400)
+    return _pages_page(request, staff, notice="Ignored. Its messages are not saved.")
 
 
 @router.post("/languages")

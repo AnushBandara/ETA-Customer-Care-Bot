@@ -3,30 +3,63 @@
 {% block title %}Pages · ETA Support{% endblock %}
 {% block content %}
 {% set admin = staff.role == "admin" %}
-{{ page_head("Pages and languages", "The Facebook Pages the bot answers. Each Page has its own messages, languages, budget, and pause.") }}
+{{ page_head("Pages and languages", "The Facebook Pages and Telegram accounts the bot answers. Each has its own messages, languages, budget, and pause.") }}
 {% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
 {% if notice %}{% call alert("ok", "status") %}{{ notice }}{% endcall %}{% endif %}
 
 <section class="card">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Page</th><th>Status</th><th>Languages</th><th>AI chooses in</th><th>Labels set up</th><th>Last AI test</th></tr></thead>
+      <thead><tr><th>Page</th><th>Channel</th><th>Status</th><th>Languages</th><th>AI chooses in</th><th>Labels set up</th><th>Last AI test</th></tr></thead>
       <tbody>
         {% for p in pages %}
         <tr>
           <td><a href="/pages/{{ p.id }}"><strong>{{ p.name }}</strong></a><br><span class="muted">{{ p.id }}</span></td>
+          <td>{{ "Telegram" if p.channel == "telegram" else "Facebook" }}</td>
           <td>{% if p.status == "removed" %}{{ chip("Removed") }}{% elif p.id in paused %}{{ chip("Paused", "warn") }}{% else %}{{ chip("Connected", "ok") }}{% endif %}</td>
           <td>{{ p.languages|join(", ") }}</td>
           <td>{{ p.model_languages|join(", ") if p.model_languages else "None (buttons and rules only)" }}</td>
-          <td>{{ chip("Yes", "ok") if mapped.get(p.id) else chip("No", "warn") }}</td>
+          <td>{% if p.channel == "telegram" %}<span class="muted">Not used</span>{% else %}{{ chip("Yes", "ok") if mapped.get(p.id) else chip("No", "warn") }}{% endif %}</td>
           <td>{{ tested[p.id]|local if tested.get(p.id) else "Never" }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="6">{{ empty("No Page yet", "Connect one below.", "layers") }}</td></tr>
+        <tr><td colspan="7">{{ empty("No Page yet", "Connect one below.", "layers") }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="card" id="telegram">
+  <h2>Telegram accounts waiting</h2>
+  <p class="muted">A Telegram account appears here when its owner adds the customer bot under Telegram Business, Chatbots. Anyone can add the bot, so only approve accounts you know. Approving makes the account a Page here; it stays quiet until you set its monthly cap on Spend. Messages from accounts that are waiting or ignored are not saved.</p>
+  {% if waiting %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Account</th><th>Status</th><th>Bot is on</th><th>May reply</th><th>May mark as read</th><th>Last change</th>{% if admin %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for c in waiting %}
+        <tr>
+          <td><strong>{{ c.account_name }}</strong>{% if c.username %}<br><span class="muted">@{{ c.username }}</span>{% endif %}</td>
+          <td>{{ chip("Waiting", "warn") if c.status == "waiting" else chip("Ignored") }}</td>
+          <td>{{ chip("Yes", "ok") if c.is_enabled else chip("No", "bad") }}</td>
+          <td>{{ chip("Yes", "ok") if c.rights.get("can_reply") else chip("No", "bad") }}</td>
+          <td>{{ chip("Yes", "ok") if c.rights.get("can_read_messages") else chip("No", "warn") }}</td>
+          <td>{{ c.updated_at|local }}</td>
+          {% if admin %}
+          <td>
+            <form method="post" action="/telegram/connections/{{ c.id }}/approve" class="inline">{{ csrf() }}<button type="submit" class="small">Approve</button></form>
+            {% if c.status == "waiting" %}<form method="post" action="/telegram/connections/{{ c.id }}/ignore" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Ignore</button></form>{% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>None.</p>
+  {% endif %}
 </section>
 
 {% if admin %}
