@@ -41,5 +41,5 @@ Message kinds seen from the customer: `text`, `photo`, `sticker`, `voice`. Field
 
 ## Still open
 
-- **How ETA's account connects the bot without Premium.** The macOS app shows it only with Premium. Options, for the user to decide before S29: a newer phone app that offers the free path, the same client-API step used here (run once by the account owner), or one month of Premium for the setup. Recorded in `futurework.md`.
+- **How an account connects the bot.** Decided (user, 2026-12-19): for testing, the one-time Terminal step used here; for ETA's real number, ETA takes Telegram Premium and connects the bot in the app (Settings → Telegram Business → Chatbots).
 - Telegram's per-chat pause by the owner (only reachable with the Business screens).

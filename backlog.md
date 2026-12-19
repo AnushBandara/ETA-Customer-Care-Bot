@@ -1012,4 +1012,4 @@ Follow `Docs/implementation-plan.md`:
 - Private test files (keys, state, field shapes) deleted after the test.
 - Files: scripts/tg_probe.py, Docs/telegram-feasibility.md, Docs/technical-design.md (§32.2, §32.5, §32.6), Docs/messenger-support-v1-requirements.md (TG-06), CLAUDE.md, futurework.md, backlog.md.
 - Next: S28.2 (migration 0013, config, log scrub).
-
+- 2026-12-19, decision (user): for testing, the bot is connected with the one-time Terminal step; for ETA's real number, ETA takes Telegram Premium and connects the bot in the app. Removed from `futurework.md`; plan B4.2 and S29 step 2, design §32.2, and `Docs/telegram-feasibility.md` updated.

@@ -2265,7 +2265,7 @@ Telegram facts this relies on, from the Bot API documentation (checked 2026-12-1
 
 The documentation leaves these open. S28.1 tests them on a test account with a spare number and a test bot, without Premium, and records the answers in `Docs/telegram-feasibility.md`. §32 is adjusted before the build goes on.
 
-**Results (2026-12-19, `Docs/telegram-feasibility.md`):** 1, 2, 4, 5, 6, 8, and 9 passed. 3: the bot's own sends do not come back (uncertain sends go to staff, as planned). 7: a disconnect arrives as `business_connection` with `is_enabled: false`, and later sends and reads answer 400 `BUSINESS_CONNECTION_INVALID`; the owner's per-chat pause could not be reached without Premium screens. MP3 and M4A both play with `sendVoice`. Buttons are on. Still open for S29: how ETA's account connects without the Premium screens (`futurework.md`).
+**Results (2026-12-19, `Docs/telegram-feasibility.md`):** 1, 2, 4, 5, 6, 8, and 9 passed. 3: the bot's own sends do not come back (uncertain sends go to staff, as planned). 7: a disconnect arrives as `business_connection` with `is_enabled: false`, and later sends and reads answer 400 `BUSINESS_CONNECTION_INVALID`; the owner's per-chat pause could not be reached without Premium screens. MP3 and M4A both play with `sendVoice`. Buttons are on. Connecting (user, 2026-12-19): test accounts use the one-time Terminal step of S28.1; ETA's real account takes Telegram Premium and connects the bot in the app.
 
 | # | Question | If the answer is no |
 | --- | --- | --- |

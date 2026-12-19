@@ -573,7 +573,7 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 | # | Task | Gives | Notes |
 | --- | --- | --- | --- |
 | B4.1 | **For testing:** a spare SIM and a test Telegram account on it (no Premium), and a second phone or account to act as the customer. In @BotFather, a **test customer bot** (not the alerts bot); in its settings, turn on **Business Mode**. | Test bot token in `secrets/telegram_customer_bot_token.txt` | Needed for S28.1, before any build work. |
-| B4.2 | **For live:** ETA chooses the Telegram number and account customers will write to (best: a number kept for support only), accepts Telegram's Business terms, and creates the **live customer bot** in @BotFather with Business Mode on, owned by an ETA account. ETA decides which staff sign in to the business account on their phones or computers. | Live bot token on the live machine | Needed for S29. Separate from the test bot, like the Meta test and live apps. |
+| B4.2 | **For live:** ETA chooses the Telegram number and account customers will write to (best: a number kept for support only), takes Telegram Premium on it (user, 2026-12-19), accepts Telegram's Business terms, and creates the **live customer bot** in @BotFather with Business Mode on, owned by an ETA account. ETA decides which staff sign in to the business account on their phones or computers. | Live bot token on the live machine | Needed for S29. Separate from the test bot, like the Meta test and live apps. |
 | B4.3 | Cloudflare: add the path `webhooks/telegram` to the tunnel's public hostname, service `http://webhook:8001` (test tunnel for S28, the live one for S29). | Route | Same screen as B1.5. |
 
 **Done when:** B4.1 is ready for S28 and B4.2 and B4.3 for S29, and the backlog lists which are done, without values.
@@ -707,7 +707,7 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 **Prerequisites:** S28 done, B4.2 and B4.3, a running install (the host, or the Oracle server of design §30) with the live customer bot's token and webhook secret, and a live Vercel key with a cap if the model is used later. Does not wait for S20 (user, 2026-12-19).
 
 1. `python -m app.tools.telegram set-webhook` with the live hostname. Check `info` shows no errors.
-2. ETA connects the live customer bot to its Telegram account (Telegram Business → Chatbots), with reply and read rights, and chooses the chats it manages. An admin approves the connection in the dashboard.
+2. ETA takes Telegram Premium on its account (user, 2026-12-19: the app shows the Business screens only with Premium) and connects the live customer bot (Settings → Telegram Business → Chatbots), with reply and read rights, and chooses the chats it manages. An admin approves the connection in the dashboard.
 3. Copy the messages from the Facebook test Page (or import the CSV) to the Telegram Page, check them in the editor, enable them, set a cap, and use `MODE=rules_only`.
 4. Send test messages from a staff phone, then watch the first hours with the user: queue, unread chats in the app, reviews, alerts.
 5. Daily for 1–2 weeks: review all replies, fix triggers and messages, and add review findings to the evaluation set.
