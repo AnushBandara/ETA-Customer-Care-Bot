@@ -1040,3 +1040,14 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 2,038 unit and integration tests pass; coverage 98%.
 - Files: app/telegram/connections.py, app/pages.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, tests/support/flow.py, tests/unit/test_screens.py, tests/integration/test_telegram_connections.py (new), backlog.md.
 - Next: S28.5 (sending replies through Telegram: text, buttons, pictures, videos, voice notes, and error handling).
+
+## 2026-12-19: S28.5 Telegram sending (stage/s28-telegram)
+
+- Asked: "yes continue with s28.5".
+- Done: `app/telegram/client.py` sends as the business account (`business_connection_id`): plain text with `sendMessage` (no formatting), buttons as an inline keyboard (one per row, `BTN:<id>`), pictures with `sendPhoto`, GIFs with `sendAnimation`, videos with `sendVideo`, MP3 and M4A with `sendVoice`. `app/telegram/errors.py` turns Telegram's answers into the same results as Meta's: 429 waits at least `retry_after`; 401 pauses the account (`TG_AUTH`); 403 or a lost business connection pauses it (`TG_DISCONNECTED`); a refused `file_id` uploads the file again once; other 400s go to staff; 5xx or a timeout is unknown and never resent. Only Telegram's number and a short reason are stored.
+- The send handler picks Meta or Telegram by the Page. A file is uploaded with its first send and its `file_id` kept for later replies. A later bubble waits once for a 429 of 5 seconds or less. No name lookup on Telegram (the name comes with each message).
+- Design correction (§32.6, plan 28.5): Telegram cannot upload a file without sending it, so there is no warm-up job for a Telegram Page.
+- Test helper fix: `flow.cleaned()` now deletes saved file copies before the Pages they belong to.
+- Checks: 2,072 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/client.py, app/telegram/errors.py (new), app/sending/dispatch.py, app/sending/authorize.py, app/sending/media_upload.py, app/meta/errors.py, tests/integration/test_telegram_sending.py, tests/unit/test_telegram_send.py (new), tests/support/flow.py, Docs/technical-design.md, Docs/implementation-plan.md.
+- Next: S28.6 (mark answered chats as read, so only chats for staff stay unread).

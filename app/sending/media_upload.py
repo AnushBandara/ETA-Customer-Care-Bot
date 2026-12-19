@@ -24,6 +24,7 @@ from app.messages.media import all_files
 from app.meta import errors
 from app.meta import graph as meta_graph
 from app.meta.tokens import TokenKeyError
+from app.telegram.parse import is_telegram_page
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ def ensure(page_id: str, media_ids: list[int]) -> dict[int, str]:
     """Upload any of these files the Page has no usable copy of. Raises UploadFailed."""
     with transaction() as session:
         have = fresh(session, page_id, media_ids)
+    if is_telegram_page(page_id):
+        return have  # Telegram has no upload without a send: the first send uploads (§32.6)
     for media_id in media_ids:
         if media_id not in have:
             have[media_id] = upload(page_id, media_id)
@@ -95,9 +98,16 @@ def upload(page_id: str, media_id: int) -> str:
         if outcome.kind in (errors.OK, errors.UNCERTAIN):
             outcome = errors.Outcome(errors.RETRYABLE, outcome.reason, outcome.code)
         raise UploadFailed(outcome)
+    save(page_id, media_id, str(attachment_id))
+    log.info("uploaded media %s to page %s", media_id, page_id)
+    return str(attachment_id)
+
+
+def save(page_id: str, media_id: int, attachment_id: str) -> None:
+    """Keep the Page's copy of a file: Meta's attachment id, or Telegram's file_id."""
     with transaction() as session:
         statement = insert(PageMedia).values(
-            page_id=page_id, media_id=media_id, attachment_id=str(attachment_id),
+            page_id=page_id, media_id=media_id, attachment_id=attachment_id,
             uploaded_at=func.now(),
         )  # fmt: skip
         session.execute(
@@ -109,8 +119,6 @@ def upload(page_id: str, media_id: int) -> str:
                 },
             )  # fmt: skip
         )
-    log.info("uploaded media %s to page %s", media_id, page_id)
-    return str(attachment_id)
 
 
 def forget(session: Session, page_id: str, media_id: int) -> None:
@@ -126,6 +134,8 @@ def warm(session: Session, message: Message) -> None:
     version = session.get(MessageVersion, message.current_version_id or 0)
     if message.status != "enabled" or version is None or not all_files(version.variants):
         return
+    if is_telegram_page(message.page_id):
+        return  # nothing to warm: Telegram uploads with the first send
     # The day is in the key, so enabling the same version again on a later day warms again.
     key = f"media:{message.id}:{version.id}:{date.today().isoformat()}"
     job_id = create_job(session, "media_upload", QUEUE, key, ref_id=message.id)

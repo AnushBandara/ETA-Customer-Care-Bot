@@ -2360,7 +2360,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | MP3 or M4A recording | `sendVoice` (both play as voice notes, S28.1) |
 | Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Taps arrive as `callback_query` (S28.1). |
 
-- **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). The `media_upload` warm-up job does the same for Telegram Pages.
+- **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). Telegram has no upload without a send, so a Telegram Page has no `media_upload` warm-up: the first reply with a file uploads it (S28.5). A Telegram Page also has no profile lookup: the first name comes with each message.
 - **Pictures over 10 MB.** The editor refuses a picture over 10 MB on a message of a Telegram Page, and copying a message to a Telegram Page refuses it too (TG-06).
 - **Results** (`app/telegram/errors.py` returns the same `Outcome` kinds as `app/meta/errors.py`, so §12.4 applies as written):
 
