@@ -1088,3 +1088,11 @@ Follow `Docs/implementation-plan.md`:
 - Checks: `make acceptance`: 33 passed.
 - Files: tests/acceptance/test_telegram.py (new), docker-compose.test.yml.
 - Next: `make ci`, then the scripted session on the test Telegram account with the user.
+
+## 2026-12-19: S28.9 part 2, scripted session on the test account (stage/s28-telegram)
+
+- Asked: "yes start it on my mac and lets test it" (the user chose a local run with a quick tunnel instead of the shared tunnel or the Oracle server).
+- Done: the app ran on the Mac without the shared `cloudflared`, with a quick tunnel to the webhook; `set-webhook` pointed the test bot there; the user connected the bot with the Terminal step (one test person's chat) and approved the account in the dashboard. Steps A to I all passed (results in `Docs/telegram-feasibility.md`): greeting with name and buttons, buttons, both voice formats, a language switch, a customer photo and a request for a person handed off silently and stayed unread, a staff reply took over, Return to bot, a picture and a recording, and a disconnect that paused the account and resumed after approving the new connection. 7 replies, 7 read marks, no errors, no token in logs.
+- Fixed from the session: turned-off connections are no longer listed under Telegram accounts waiting; the Spend refusal and the runbook say that a reconnected account must be approved again.
+- Files: app/dashboard/pages_ui.py, app/budget/blockers.py, tests/integration/test_telegram_dashboard.py, tests/integration/test_telegram_connections.py, Docs/runbook.md, Docs/telegram-feasibility.md.
+- Next: clean up the local test (disconnect the bot, remove its webhook, stop the local app and the quick tunnel, delete the private file), then the stage gate (code review, merge into main, tag `stage-28`).

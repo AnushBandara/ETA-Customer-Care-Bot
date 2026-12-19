@@ -84,6 +84,11 @@ def test_an_account_that_may_not_reply_cannot_be_approved():
     assert sql("SELECT count(*) FROM pages WHERE id = :p", p=PAGE).scalar() == 0
 
 
+def test_a_turned_off_connection_is_not_listed():
+    waiting(enabled=False)
+    assert "Shop Owner" not in signed_in().get("/pages").text
+
+
 def test_ignore():
     waiting()
     c = signed_in()

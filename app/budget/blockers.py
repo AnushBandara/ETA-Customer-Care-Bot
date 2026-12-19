@@ -143,7 +143,8 @@ def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | No
 
         if not connected(session, page_id):
             raise CannotResolve(
-                "The Telegram account has not turned the bot back on with the right to reply."
+                "The Telegram account has not turned the bot back on with the right to reply. "
+                "If it did, approve it again on Pages under Telegram accounts waiting, then resume."
             )
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id

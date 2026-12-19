@@ -78,7 +78,10 @@ def _list_view(session) -> dict:
     waiting = list(
         session.scalars(
             select(TelegramConnection)
-            .where(TelegramConnection.status.in_(("waiting", "ignored")))
+            .where(  # a turned-off connection is dead: reconnecting makes a new one
+                TelegramConnection.status.in_(("waiting", "ignored")),
+                TelegramConnection.is_enabled.is_(True),
+            )
             .order_by(TelegramConnection.status.desc(), TelegramConnection.updated_at.desc())
         )
     )

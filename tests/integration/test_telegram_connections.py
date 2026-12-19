@@ -96,7 +96,10 @@ def test_disconnect_pauses_the_page_until_reconnected_and_resolved(clean):
     approve(clean)
     post(tg.connection(enabled=False))
     assert "TG_DISCONNECTED" in blockers()
-    with transaction() as session, pytest.raises(CannotResolve, match="turned the bot back on"):
+    with (
+        transaction() as session,
+        pytest.raises(CannotResolve, match="turned the bot back on.*approve it again on Pages"),
+    ):
         resolve_blocker(session, "TG_DISCONNECTED", clean, tg.PAGE_ID)
     post(tg.connection())  # turned back on: the pause stays until an admin resolves it
     assert "TG_DISCONNECTED" in blockers()

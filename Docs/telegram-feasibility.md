@@ -43,3 +43,26 @@ Message kinds seen from the customer: `text`, `photo`, `sticker`, `voice`. Field
 
 - **How an account connects the bot.** Decided (user, 2026-12-19): for testing, the one-time Terminal step used here; for ETA's real number, ETA takes Telegram Premium and connects the bot in the app (Settings → Telegram Business → Chatbots).
 - Telegram's per-chat pause by the owner (only reachable with the Business screens).
+
+## S28.9: scripted session with the real system (2026-12-19)
+
+The system ran on the developer's Mac with a temporary Cloudflare quick tunnel (the shared `eta-test` tunnel serves the Oracle server). The customer bot's webhook was set with `app.tools.telegram set-webhook`, the bot was connected to the test account for one test person's chat with the Terminal step, and the account was approved in the dashboard with a $5 cap. Four test messages were added (a greeting with two buttons in English, Singlish, and Sinhala; a picture reply; a voice reply, MP3 in English and M4A in Singlish; a picture with a recording).
+
+| Step | Result |
+| --- | --- |
+| A. "hi" | Reply from the account's name with the customer's first name and two buttons; the chat showed as read. Pass. |
+| B. Tap "Show a picture" | Text and picture arrived; no stuck spinner (the callback is answered in the webhook response). Pass. |
+| C. Tap "Voice note" (older message) | MP3 arrived and played as a voice message. Pass. |
+| D. "kohomada" | Singlish reply and Singlish buttons; the M4A voice note played. Pass. |
+| E. Customer sends a photo | No reply; the chat stayed unread; it showed in the Queue with the Telegram mark. Pass. |
+| F. Staff reply typed in Telegram | Nothing sent by the bot; recorded as a staff message (`STAFF_TAKEOVER`). Pass. |
+| G. Return to bot, then "picture and voice" | Text, picture, and recording arrived; the chat showed as read. Pass. |
+| H. "I want to talk to a person" | No reply; the chat stayed unread; it showed in the Queue. Pass. |
+| I. Bot turned off, then on again | The account paused (`TG_DISCONNECTED`) and Spend showed it. Reconnecting made a **new** connection id, which waited for approval; after Approve, Resume worked and "hi" was answered again. Pass. |
+
+Totals: 7 replies sent, 7 chats marked read, no errors in the logs, the bot token in no log line.
+
+Found and fixed:
+
+- A turned-off connection stayed in "Telegram accounts waiting" with an Approve button that could only fail. Turned-off connections are no longer listed.
+- The resume refusal on Spend did not say that a reconnected account must be approved again. It now does, and the runbook says so.

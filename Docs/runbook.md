@@ -129,7 +129,7 @@ Customers write to the business's Telegram number, and the bot answers in that a
 4. Add its messages: copy them from a Facebook Page (open a message, then **Copy to Page**) or import a spreadsheet. Pictures over 10 MB are refused on Telegram.
 5. Send a test message from another Telegram account and check the reply.
 
-If the owner turns the bot off or takes away its right to reply, the account pauses and an alert says so. After they turn it back on, an administrator resumes it on **Spend**. To stop for good, **Remove** it on its Page screen, and also remove the bot in the Telegram app.
+If the owner turns the bot off or takes away its right to reply, the account pauses and an alert says so. After they turn it back on, the account appears again under **Telegram accounts waiting** (Telegram treats it as a new connection): an administrator presses **Approve** there, then resumes it on **Spend**. To stop for good, **Remove** it on its Page screen, and also remove the bot in the Telegram app.
 
 ### What staff do with Telegram chats
 
