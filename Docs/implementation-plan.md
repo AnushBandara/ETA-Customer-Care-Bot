@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.6 · **Date** 22 November 2026  
+**Version** 1.7 · **Date** 19 December 2026  
+**Changes in 1.7:** new stage S28 (Telegram Business, design v1.41 §32, requirements v2.11), new human task B4 (Telegram accounts), and new go-live stage S29 (Telegram rules-only pilot), which may run before S20.  
 **Changes in 1.6:** new stage S27 (language detector, design v1.34 §29, requirements v2.8), built before S20.  
 **Changes in 1.5:** new stage S26 (translate first, design v1.33 §28, requirements v2.7), built before S20.  
 **Changes in 1.4:** new stage S25 (files in messages, design v1.32 §27, requirements v2.6), built before S20.  
@@ -47,6 +48,9 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S25 | Files in messages | M | S24 | done |
 | S26 | Translate first | M | S21, S24 | done (off by default; comparison in `Docs/model-evaluation.md`) |
 | S27 | Language detector | M | S26 | done |
+| B4 | **[HUMAN]** Telegram accounts and bots | | none | todo |
+| S28 | Telegram Business | L | S27, B4.1 | todo |
+| S29 | Telegram rules-only pilot | S | S28, B4.2 | todo |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
@@ -72,7 +76,10 @@ flowchart LR
   B1 & S9-->B3
   S18 & B3-->S19-->S20-->S21-->S22-->S23
   S19-->S24-->S25-->S26-->S27-->S20
+  S27 & B4-->S28-->S29
 ```
+
+S29 does not wait for S20: a Telegram Page needs no Meta verification, so it may go live first (user, 2026-12-19).
 
 Track B runs in parallel. Start **B1 now**, because Meta App Review can take days to weeks (§B1).
 
@@ -559,6 +566,18 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 
 **Done when:** every item is resolved or has a documented workaround.
 
+### B4. Telegram accounts and bots [HUMAN]
+
+Values go into `secrets/` on the machines, never into chat or git (design §32.3). Claude can guide each step live.
+
+| # | Task | Gives | Notes |
+| --- | --- | --- | --- |
+| B4.1 | **For testing:** a spare SIM and a test Telegram account on it (no Premium), and a second phone or account to act as the customer. In @BotFather, a **test customer bot** (not the alerts bot); in its settings, turn on **Business Mode**. | Test bot token in `secrets/telegram_customer_bot_token.txt` | Needed for S28.1, before any build work. |
+| B4.2 | **For live:** ETA chooses the Telegram number and account customers will write to (best: a number kept for support only), accepts Telegram's Business terms, and creates the **live customer bot** in @BotFather with Business Mode on, owned by an ETA account. ETA decides which staff sign in to the business account on their phones or computers. | Live bot token on the live machine | Needed for S29. Separate from the test bot, like the Meta test and live apps. |
+| B4.3 | Cloudflare: add the path `webhooks/telegram` to the tunnel's public hostname, service `http://webhook:8001` (test tunnel for S28, the live one for S29). | Route | Same screen as B1.5. |
+
+**Done when:** B4.1 is ready for S28 and B4.2 and B4.3 for S29, and the backlog lists which are done, without values.
+
 ---
 
 ## Track C: Go-live
@@ -649,6 +668,27 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 **Done when:** T22 passes, the comparison is shown to the user and the model pinned, and the gate passes.  
 **Tag:** `stage-27`.
 
+### S28. Telegram Business
+
+**Goal:** customers who write to the business's Telegram number get the same automated replies as on Messenger, sent by the customer bot on behalf of that account. Handed-off chats stay unread for staff in the Telegram app. Each approved Telegram account is a Page of channel `telegram`.  
+**Read:** requirements §3.2 (TG-01 to TG-08), T23, step 1a of §12; design §32, and §7, §12, §26, §27 for the parts it reuses.  
+**Prerequisite:** B4.1.
+
+| # | Task | Output |
+| --- | --- | --- |
+| 28.1 | **On the test account first:** a throwaway script (`scripts/tg_probe.py`, standard library only, not shipped) sets the test bot's webhook to the test tunnel, connects the bot to the test account, and checks the nine questions of design §32.2 with real messages: no Premium, staff messages, bot echoes, button taps, mark as read on phone and desktop, voice formats, the owner's per-chat pause, the customer's first name, `allowed_updates`. Record raw shapes with IDs and names removed. **Stop and ask the user** if check 1, 2, or 5 fails. Adjust §32 for any other difference. | `Docs/telegram-feasibility.md` |
+| 28.2 | Migration 0013: `pages.channel`, `telegram_connections`, job kind `tg_read`, blocker kinds `TG_AUTH` and `TG_DISCONNECTED` (Page-only). Config: `TELEGRAM_CUSTOMER_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` from secret files. Log scrub for `bot<digits>:<token>`. Test the migration on a copy of the dev database: Messenger Pages unchanged. | migration, config |
+| 28.3 | `app/telegram/parse.py` and `POST /webhooks/telegram`: secret check, one update per request, connection upserts, approved-connection set (reloaded like the Page set), message kinds of §32.5, first name on ingest with no profile job, callback answer in the response body. Fake Telegram gains business updates and the send methods. | |
+| 28.4 | `app/telegram/connections.py`: approve, ignore, remove, `TG_DISCONNECTED` on disconnect or lost right, resolve only when connected with `can_reply`. Alert wording for `TG_AUTH` and `TG_DISCONNECTED`. | |
+| 28.5 | `app/telegram/client.py` and `errors.py`: `send_message`, `send_attachment`, `upload_attachment` with `business_connection_id`; plain text; inline buttons (if 28.1 check 4 passed); the result table of §32.6 mapped to `Outcome`; channel-aware blockers in the send handler. Files by `file_id` in `page_media`, refused `file_id` uploaded again once, `media_upload` warm-up for Telegram Pages; a later bubble waits once on a short 429. | |
+| 28.6 | `tg_read` job: made with the sent mark, the skip rules of §32.7, retries for 10 minutes. | |
+| 28.7 | Dashboard: channel on Pages and lists; **Telegram accounts waiting** with Approve and Ignore; the Telegram Page screen (connection, rights, warning; Messenger-only settings hidden); the Telegram hint on the conversation page; no label status or Refresh name for Telegram; the 10 MB picture rule in the editor and in copy. | |
+| 28.8 | `app/tools/telegram.py` (`set-webhook`, `info`). Runbook: connect a Telegram account (BotFather Business Mode, Telegram Business → Chatbots with reply and read rights, chats to manage, approve in the dashboard), the tunnel path, the two secrets and how to rotate them, and what staff do (unread chats, never the in-chat pause, return to bot in the dashboard). | runbook section |
+| 28.9 | Tests per design §32.12, acceptance T23. Then a scripted session on the test account (like S19): a greeting with the name, buttons, a language switch, an image, a voice note, a request for a person, a staff reply in the Telegram app, return to bot, a reply with a picture and a voice recording, disconnecting the bot and resuming, the unread and read states on a phone. Fix issues with regression tests. | backlog results |
+
+**Done when:** T23 passes, the scripted session passes on the test account, Messenger behaviour is unchanged (the full suite and the test Page), and the gate passes.  
+**Tag:** `stage-28`.
+
 ### S20. Production install and rules-only pilot
 
 **Prerequisites:** B1.4 (App Review approved), B1.8 (host ready), B2 approved, S19 and S24 to S27 done.
@@ -661,6 +701,18 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 6. Daily for 1–2 weeks: review all replies, fix triggers and messages, export review findings to the evaluation set, run a backup-and-restore drill once on a separate machine.
 
 **Done when:** the pilot meets the first-response and quality targets (requirements §1) or the user decides what to change. The coverage baseline is recorded.
+
+### S29. Telegram rules-only pilot
+
+**Prerequisites:** S28 done, B4.2 and B4.3, a running install (the host, or the Oracle server of design §30) with the live customer bot's token and webhook secret, and a live Vercel key with a cap if the model is used later. Does not wait for S20 (user, 2026-12-19).
+
+1. `python -m app.tools.telegram set-webhook` with the live hostname. Check `info` shows no errors.
+2. ETA connects the live customer bot to its Telegram account (Telegram Business → Chatbots), with reply and read rights, and chooses the chats it manages. An admin approves the connection in the dashboard.
+3. Copy the messages from the Facebook test Page (or import the CSV) to the Telegram Page, check them in the editor, enable them, set a cap, and use `MODE=rules_only`.
+4. Send test messages from a staff phone, then watch the first hours with the user: queue, unread chats in the app, reviews, alerts.
+5. Daily for 1–2 weeks: review all replies, fix triggers and messages, and add review findings to the evaluation set.
+
+**Done when:** the pilot meets the first-response and quality targets (requirements §1) on Telegram, or the user decides what to change.
 
 ### S21. Model verification
 
@@ -700,3 +752,6 @@ Start immediately. Claude can guide each step live. Values go into `.env` or `se
 | Host machine sleeps, updates, or loses power | Missed messages | Host settings (§3.5), UPS, watchdog alerts, runbook checklist. |
 | Review workload too high | Backlog grows | Sample mode switch (futurework item). |
 | Context limits across long builds | Lost thread between sessions | One task per commit, backlog entry per stage, the start prompt in §0.2. |
+| Telegram Business behaves differently from its documentation (staff messages not delivered, button taps not delivered, mark as read not shown) | Staff takeover or the unread signal fails | S28.1 checks every open point on a test account before building, and stops for the user on the ones the workflow depends on. |
+| Telegram changes Business rules or puts bots back behind Premium | A monthly cost, or the feature stops | Premium is small and optional to add; the Page pauses with an alert if the connection drops (TG-02). |
+| Several staff share one Telegram account | Two people answer the same chat, or nobody does | The dashboard queue shows claims; the runbook says to claim before replying. |
