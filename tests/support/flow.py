@@ -94,6 +94,7 @@ def cleaned() -> Iterator[None]:
         sql("DELETE FROM messages WHERE key LIKE 'T\\_%'")
         sql("DELETE FROM allowed_link_domains WHERE domain LIKE '%.test'")
         sql("DELETE FROM page_labels WHERE page_id = ANY(:p)", p=added)
+        sql("DELETE FROM telegram_connections")
         sql("DELETE FROM pages WHERE id = ANY(:p)", p=added)
         sql("DELETE FROM languages WHERE NOT builtin")
         sql(

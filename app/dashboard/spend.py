@@ -51,8 +51,12 @@ BLOCKER_HELP = {
     "META_AUTH": "Meta refused the Page token. Replace it on the Pages screen, then resolve.",
     "META_PERMISSION": "A Meta permission is missing. Fix it, run Sync labels, then resolve.",
     "RESTORED": "The database was restored. Finish the reconciliation checklist, then resolve.",
+    "TG_AUTH": "Telegram refused the customer bot's token. Put the right token in "
+    "secrets/telegram_customer_bot_token.txt, restart, then resolve.",
+    "TG_DISCONNECTED": "The Telegram account turned the bot off or took away its right to "
+    "reply. Turn it back on in Telegram (Business, Chatbots), then resolve.",
 }
-OPERATIONAL = frozenset({"META_AUTH", "META_PERMISSION", "RESTORED"})
+OPERATIONAL = frozenset({"META_AUTH", "META_PERMISSION", "RESTORED", "TG_AUTH", "TG_DISCONNECTED"})
 
 router = APIRouter()
 

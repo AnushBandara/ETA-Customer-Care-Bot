@@ -92,6 +92,8 @@ BLOCKER_WORDS = {
     "LEDGER_DRIFT": "the AI usage totals do not agree",
     "META_AUTH": "Facebook refused the Page token",
     "META_PERMISSION": "a Facebook permission is missing",
+    "TG_AUTH": "Telegram refused the customer bot's token",
+    "TG_DISCONNECTED": "the Telegram account disconnected the bot",
     "RESTORED": "the database was just restored",
 }
 

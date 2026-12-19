@@ -138,6 +138,13 @@ def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | No
         raise CannotResolve("Set a monthly cap above 0 first.")
     if period is not None and kind in NEEDS_HEADROOM and headroom(period) <= 0:
         raise CannotResolve("No budget left this month. Raise the cap or reconcile first.")
+    if kind == "TG_DISCONNECTED":
+        from app.telegram.connections import connected  # it opens blockers: imported late
+
+        if not connected(session, page_id):
+            raise CannotResolve(
+                "The Telegram account has not turned the bot back on with the right to reply."
+            )
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id
     _audit(session, user_id, "blocker_resolve", blocker.id, kind, page_id)

@@ -1031,3 +1031,12 @@ Follow `Docs/implementation-plan.md`:
 - Files: app/telegram/__init__.py, app/telegram/parse.py, app/telegram/connections.py (new), app/webhook/main.py, app/meta/parse.py, app/intake/ingest.py, tests/fakes/telegram.py, tests/support/telegram.py (new), tests/conftest.py, tests/unit/test_telegram_parse.py (new), tests/unit/test_fakes.py, tests/integration/test_telegram_webhook.py (new), Docs/technical-design.md, backlog.md.
 - Still to check on the real account (S28.9): that answering a button tap inside the webhook response works.
 - Next: S28.4 (approve, ignore, remove a connection; pause the account when it disconnects).
+
+## 2026-12-19: S28.4 Telegram connections: approve, ignore, disconnect (stage/s28-telegram)
+
+- Asked: "yes continue with s28.4".
+- Done (`app/telegram/connections.py`): **Approve** a waiting or ignored connection that is on and may reply. It makes the Telegram Page `tg:<account id>` (or brings a removed one back) with the built-in languages and a cap of 0 (`NO_CAP`), links the connection, and audits `page_add` and `tg_approve`. A newer connection of the same account replaces the old one on the same Page. **Ignore** a waiting connection: its messages stay unsaved, even when Telegram reports it again. **Removing** a Telegram Page sets its connection back to ignored. A connection that turns off or loses the right to reply opens `TG_DISCONNECTED` for its Page (paused, and the health alert names it). Turning the bot back on does not resume by itself: an admin resolves it on Spend, which first checks the account is connected with the right to reply.
+- Wording: alerts and the Spend page explain `TG_AUTH` and `TG_DISCONNECTED`; both count as operational issues.
+- Checks: 2,038 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/connections.py, app/pages.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, tests/support/flow.py, tests/unit/test_screens.py, tests/integration/test_telegram_connections.py (new), backlog.md.
+- Next: S28.5 (sending replies through Telegram: text, buttons, pictures, videos, voice notes, and error handling).

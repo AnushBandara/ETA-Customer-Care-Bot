@@ -20,7 +20,7 @@ from app.budget.periods import current_period
 from app.config import get_settings
 from app.db.models.budget import AutomationBlocker, ModelPrice
 from app.db.models.messages import Message
-from app.db.models.pages import BUILTIN_LANGUAGES, Language, Page
+from app.db.models.pages import BUILTIN_LANGUAGES, Language, Page, TelegramConnection
 from app.db.models.system import AuditLog
 from app.db.session import transaction
 from app.meta import errors
@@ -323,6 +323,12 @@ def remove_page(session: Session, page_id: str, user_id: int) -> None:
         update(AutomationBlocker)
         .where(AutomationBlocker.page_id == page.id, AutomationBlocker.resolved_at.is_(None))
         .values(resolved_at=func.now(), resolved_by=user_id)
+    )
+    # A Telegram account's connection goes back to ignored; approving it again restores the Page.
+    session.execute(
+        update(TelegramConnection)
+        .where(TelegramConnection.page_id == page.id, TelegramConnection.status == "approved")
+        .values(status="ignored", updated_at=func.now())
     )
     _audit(session, user_id, "page_remove", page.id, {})
     forget_connected()
