@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.8 · **Date** 15 December 2026 (1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.9 · **Date** 19 December 2026 (1.9: Telegram accounts; 1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -104,6 +104,38 @@ An administrator does this in the dashboard. No restart is needed.
 5. Open the Page on **Pages** to choose its languages, its start message, and the languages where the AI may choose a message. Leave the AI off for a language until it has passed a test.
 
 To add a **language** (for example Tamil), use **Add a language** on the **Pages** screen, then tick it on the Page and write that language's version of each message. To pause one Page, open it and press **Pause this Page**. **Remove** stops a Page for good; its history stays.
+
+### Add a Telegram account
+
+Customers write to the business's Telegram number, and the bot answers in that account's name. Each Telegram account works like a Page here: its own messages, languages, budget, and pause.
+
+**Once per install** (the developer or the person who installed the bot):
+
+1. In Telegram, open **@BotFather** and make a new bot for customers (`/newbot`). Do not reuse the alerts bot. Then `/mybots` → the bot → **Bot Settings** → **Business Mode** (it may be called **Secretary Mode**) → turn it on.
+2. Put the bot's token, alone on one line, in `secrets/telegram_customer_bot_token.txt`. `secrets/telegram_webhook_secret.txt` already holds a random secret (made at install); keep it.
+3. In Cloudflare, on the tunnel's public hostname, add a second path: `webhooks/telegram`, service `HTTP`, URL `webhook:8001` (the same as `webhooks/meta`).
+4. Run `docker compose up -d --force-recreate`, then:
+
+        docker compose exec webhook python -m app.tools.telegram set-webhook --url https://hooks.<your domain>/webhooks/telegram
+        docker compose exec webhook python -m app.tools.telegram info
+
+   `info` should show that address and `waiting updates: 0`. A **last error** line means Telegram cannot reach the bot: check the tunnel path.
+
+**For each Telegram account:**
+
+1. The account owner connects the bot in the Telegram app: **Settings → Telegram Business → Chatbots**, enter the bot's username, and choose **All chats** (excluding contacts if they like). Give it the right to **reply** and to **mark messages as read**. Telegram may ask for Premium for this screen; for ETA's live account, ETA takes Premium for this step.
+2. In the dashboard, open **Pages**. The account appears under **Telegram accounts waiting**. Check it is the account you expect (anyone can add the bot), then press **Approve**. Press **Ignore** for an account you do not know; its messages are never saved.
+3. The account stays quiet until it has a budget: on **Spend**, set its monthly cap.
+4. Add its messages: copy them from a Facebook Page (open a message, then **Copy to Page**) or import a spreadsheet. Pictures over 10 MB are refused on Telegram.
+5. Send a test message from another Telegram account and check the reply.
+
+If the owner turns the bot off or takes away its right to reply, the account pauses and an alert says so. After they turn it back on, an administrator resumes it on **Spend**. To stop for good, **Remove** it on its Page screen, and also remove the bot in the Telegram app.
+
+### What staff do with Telegram chats
+
+- Chats the bot answered are marked **read** in the Telegram app. Chats that need a person stay **unread**. Staff open the unread chats in the Telegram app on the business account and reply there.
+- When staff type in a chat, the bot stops answering that customer, as on Facebook. To give the chat back to the bot, use **Return to bot** in the dashboard.
+- Do **not** use Telegram's own button to pause the bot inside a chat. Use the dashboard instead; otherwise the bot's replies fail and go to staff.
 
 ---
 
@@ -317,7 +349,7 @@ The table below uses the names the dashboard and Telegram show as titles in the 
 | A background worker stopped (`worker_down`) | A worker stopped. Replies are not processed. | `docker compose up -d`. If it repeats, tell the developer. |
 | The scheduler stopped (`beat_down`) | The scheduler stopped. Checks and backups do not run. | `docker compose up -d`. If it repeats, tell the developer. |
 | Replies are stuck in the queue (`queue_stuck`) | Replies are waiting too long. | `docker compose up -d`, including `redis`. Then check the health strip. |
-| Automatic replies are switched off (`blocker_active`) | Automated replies are stopped (budget, a staff pause, a Meta token or permission problem, or a restore). | Open **Spend**. It explains the reason and how to resume. |
+| Automatic replies are switched off (`blocker_active`) | Automated replies are stopped (budget, a staff pause, a Meta token or permission problem, a Telegram account that turned the bot off or a wrong customer bot token, or a restore). | Open **Spend**. It explains the reason and how to resume. |
 | Replies are failing to send (`send_failures`) | Many replies failed in 15 minutes. | Check the Meta Page and app status. Tell the developer. |
 | Page labels cannot be set (`label_permission`) | Labels cannot be set on Meta. | An administrator checks the Page permissions, then presses **Sync labels** in **Settings**. |
 | The AI budget is almost used up (`budget_near_cap`) | The AI budget is nearly used up. | An administrator decides whether to raise the cap on **Spend**. |
@@ -341,6 +373,8 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 | Webhook verify token (`META_VERIFY_TOKEN`) | Put a new random value in `.env`, run `docker compose up -d`, then verify the webhook again in the Meta app with the new value. |
 | AI Gateway keys (`AI_GATEWAY_KEY_LIVE`, `AI_GATEWAY_KEY_EVAL`) | Create the new key with **the same budget limit** first. Put it in `.env`, run `docker compose up -d`, then revoke the old key. |
 | Telegram bot token (`TELEGRAM_BOT_TOKEN`) | In Telegram, ask @BotFather to revoke and issue a new token. Put it in `.env`, run `docker compose up -d`. |
+| Telegram customer bot token (`secrets/telegram_customer_bot_token.txt`) | In @BotFather, `/revoke` the customer bot's token and copy the new one into the file. Run `docker compose up -d --force-recreate`, then the `set-webhook` command of section 2 (Add a Telegram account). Connected accounts stay connected. |
+| Telegram webhook secret (`secrets/telegram_webhook_secret.txt`) | Put 64 new random letters and digits in the file (no line break at the end). Run `docker compose up -d --force-recreate`, then the `set-webhook` command of section 2 at once: until then, Telegram's messages are refused and Telegram sends them again. |
 | Database password (`secrets/pg_password.txt`) | Run `docker compose exec postgres psql -U eta -c "\password eta"` and type the new password twice. Put the same password in `secrets/pg_password.txt` (no line break at the end). Run `docker compose up -d --force-recreate`. |
 | Redis password (`secrets/redis_password.txt`) | Put the new password in the file (no line break at the end). Run `docker compose up -d --force-recreate`. Nothing is lost. |
 | Tunnel token (`secrets/tunnel_token.txt`) | In Cloudflare, **Zero Trust → Networks → Tunnels**, open the tunnel and make a new token (or refresh it). Replace the file's content. Run `docker compose up -d --force-recreate cloudflared`. |

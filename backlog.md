@@ -1071,3 +1071,12 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 2,092 unit and integration tests pass; coverage 98%.
 - Files: app/dashboard/pages_ui.py, app/dashboard/queue.py, app/dashboard/conversations.py, app/dashboard/templates/pages.html, page.html, conversation.html, queue.html, queue_rows.html, app/messages/versions.py, tests/integration/test_telegram_dashboard.py (new).
 - Next: S28.8 (a tool to point Telegram at the webhook and check it, and the runbook).
+
+## 2026-12-19: S28.8 Telegram webhook tool and runbook (stage/s28-telegram)
+
+- Asked: "yes continue with s28.8".
+- Done: `app/tools/telegram.py`. `set-webhook --url https://<hook host>/webhooks/telegram` checks the address (https, the Telegram path), then calls `setWebhook` with the secret, the five business update kinds, and at most 10 connections. `info` shows the address, waiting updates, update kinds, and the last error. Neither prints the token or the secret; a network error prints only its kind, since its text holds the address with the token. Both refuse to run without the customer bot settings.
+- Runbook v1.9 (old copy `Docs/runbook.v1.8.md`): "Add a Telegram account" (once per install: the customer bot with Business Mode, the two secret files, the tunnel path `webhooks/telegram`, `set-webhook` and `info`; per account: connect in Telegram with reply and read rights, approve in the dashboard, set the cap, add messages, test), "What staff do with Telegram chats" (unread chats, Return to bot, never Telegram's own in-chat pause), the `blocker_active` alert row, and how to change the two new secrets.
+- Checks: 9 new unit tests pass; the full unit suite passes in the commit hook.
+- Files: app/tools/telegram.py, tests/unit/test_tool_telegram.py (new), Docs/runbook.md, Docs/runbook.v1.8.md.
+- Next: S28.9 (the T23 acceptance test, then a scripted session on the test Telegram account).
