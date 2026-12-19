@@ -1021,3 +1021,13 @@ Follow `Docs/implementation-plan.md`:
 - Checks: 1,994 unit and integration tests pass, including the migration down and up and the models-match-migrations test.
 - Files: migrations/versions/0013_telegram.py, app/db/models/pages.py, app/db/models/jobs.py, app/db/models/budget.py, app/budget/blockers.py, app/config.py, docker-compose.yml, scripts/dev-secrets.sh, tests/unit/test_config.py, tests/unit/test_dev_secrets.py, tests/unit/test_env_example.py, tests/unit/test_logging.py (new), tests/unit/test_db_models.py, tests/integration/test_schema.py, backlog.md.
 - Next: S28.3 (the Telegram webhook, reading updates, and a fake Telegram for tests).
+
+## 2026-12-19: S28.3 Telegram webhook intake (stage/s28-telegram)
+
+- Asked: "yes continue with s28.3".
+- Done: `app/telegram/parse.py` reads one update (business connection, business message, button tap) into the same event shape as Meta: customer text, attachments (any media, or new content kinds), staff messages (`echo_staff`, which takes the chat over), and the bot's own messages (`echo_bot`). Group chats, edits, deletions, service messages, and anything from a connection that is not approved are dropped unsaved. `app/telegram/connections.py` saves every connection as `waiting` (the admin's status is never changed by Telegram) and keeps the approved list in memory, reloaded like the Page list. `POST /webhooks/telegram`: 404 with no customer bot, 413 over 1 MB, 401 on a wrong secret, 503 when the database is down (Telegram retries), and a button tap is answered in the response body, so the webhook makes no outbound call. The customer's first name is stored from each message; no profile lookup is made for Telegram. The fake Telegram now has every send method, file uploads with `file_id`s, mark as read, and the webhook calls. Tests turn the customer bot on with fake secrets.
+- Design §32.5 step 3: an unreadable update answers 200 (a resend would fail the same way); a text-less message with an unknown content field goes to staff.
+- Checks: 2,029 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/__init__.py, app/telegram/parse.py, app/telegram/connections.py (new), app/webhook/main.py, app/meta/parse.py, app/intake/ingest.py, tests/fakes/telegram.py, tests/support/telegram.py (new), tests/conftest.py, tests/unit/test_telegram_parse.py (new), tests/unit/test_fakes.py, tests/integration/test_telegram_webhook.py (new), Docs/technical-design.md, backlog.md.
+- Still to check on the real account (S28.9): that answering a button tap inside the webhook response works.
+- Next: S28.4 (approve, ignore, remove a connection; pause the account when it disconnects).

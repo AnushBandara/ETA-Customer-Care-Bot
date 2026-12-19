@@ -1,4 +1,5 @@
-"""The public webhook app: only GET and POST /webhooks/meta (design §7.1, MSG-01, MSG-02).
+"""The public webhook app: GET and POST /webhooks/meta (design §7.1, MSG-01, MSG-02), and
+POST /webhooks/telegram (design §32.5, TG-01).
 
 No Graph API or model calls happen here [REL-03]. Events are committed before the 200.
 """
@@ -10,6 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from app import logging as app_logging
 from app.config import get_settings
@@ -17,10 +19,13 @@ from app.intake.ingest import ingest_batch
 from app.meta.parse import to_events
 from app.meta.signature import verify
 from app.pages import connected_ids
+from app.telegram.connections import approved_connections, save_connection
+from app.telegram.parse import parse_update, to_event
 
 log = logging.getLogger(__name__)
 
 PATH = "/webhooks/meta"
+TELEGRAM_PATH = "/webhooks/telegram"
 # Design §7.1 said 256 KB. Meta resends a rejected batch unchanged, so a limit that is too
 # low loses events for good; 1 MB still bounds memory (design §24).
 MAX_BODY = 1024 * 1024
@@ -79,6 +84,50 @@ async def receive(request: Request) -> Response:
     # is logged and the sweeper republishes them (design §8.4).
     if not await run_in_threadpool(ingest_batch, events):
         return Response(status_code=503)  # Meta retries; saved events are deduplicated
+    return Response(status_code=200)
+
+
+@app.post(TELEGRAM_PATH)
+async def receive_telegram(request: Request) -> Response:
+    """One Telegram update. Telegram resends it until it gets a 2xx (design §32.5)."""
+    settings = get_settings()
+    if not settings.telegram_customer_on:
+        return Response(status_code=404)  # no customer bot configured
+    raw = await _read_limited(request)
+    if raw is None:
+        log.warning("telegram webhook body over %s bytes rejected", MAX_BODY)
+        return Response(status_code=413)
+    secret = settings.telegram_webhook_secret.get_secret_value().encode()
+    given = request.headers.get("x-telegram-bot-api-secret-token", "").encode()
+    if not hmac.compare_digest(given, secret):
+        return Response(status_code=401)  # nothing saved
+    try:
+        update = parse_update(json.loads(raw))
+    except ValueError:  # authentic but not understood: a retry would fail the same way
+        log.warning("telegram webhook skipped an update it cannot read")
+        return Response(status_code=200)
+    if update.business_connection is not None:
+        try:
+            await run_in_threadpool(save_connection, update.business_connection)
+        except Exception:
+            log.warning("telegram webhook could not save a connection")
+            return Response(status_code=503)
+        return Response(status_code=200)
+    if update.connection_id is None:
+        return Response(status_code=200)  # edits, deletions, and anything else (§32.5 step 7)
+    try:
+        approved = await run_in_threadpool(approved_connections, [update.connection_id])
+    except Exception:
+        log.warning("telegram webhook could not read the connection list")
+        return Response(status_code=503)
+    event = to_event(update, approved)
+    if event is None:
+        return Response(status_code=200)
+    if not await run_in_threadpool(ingest_batch, [event]):
+        return Response(status_code=503)
+    if update.callback_query is not None:  # Telegram runs this for us: no outbound call here
+        answer = {"method": "answerCallbackQuery", "callback_query_id": update.callback_query.id}
+        return JSONResponse(answer)
     return Response(status_code=200)
 
 

@@ -2329,7 +2329,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 
 1. 404 if no customer bot is configured. Body limit 1 MB (413), as §7.1.
 2. Compare `X-Telegram-Bot-Api-Secret-Token` with `TELEGRAM_WEBHOOK_SECRET` using `hmac.compare_digest`. Missing or wrong: 401, nothing saved.
-3. Parse the one update in the body with Pydantic (`app/telegram/parse.py`).
+3. Parse the one update in the body with Pydantic (`app/telegram/parse.py`). An update that is not JSON or not understood answers 200 and is logged, because a resend would fail the same way. A text-less message with a content field not in the list below is treated as an attachment, so new kinds of content reach staff.
 4. `business_connection`: upsert `telegram_connections` (rights, `is_enabled`, names) in one transaction; a new id starts `waiting`. For an approved connection, if `is_enabled` is false or `rights.can_reply` is missing, open `TG_DISCONNECTED` for its Page (§32.8). Return 200.
 5. `business_message`: find its `business_connection_id` among approved connections (an in-memory set reloaded like the Page set, §26.3). Not approved, unknown, or `chat.type != 'private'`: 200, nothing saved. Otherwise normalize it (table below) and call `ingest_batch([event])` as for Meta, with the same 200 and 503 rules (§7.1). Telegram resends an update until it gets a 2xx, and the `source_key` makes a resend harmless.
 6. `callback_query` whose `message.business_connection_id` is approved: a `quick_reply` event with `payload = data`. The response body is `{"method": "answerCallbackQuery", "callback_query_id": "<id>"}`, which Telegram runs for us, so the webhook still makes no outbound call [REL-03].

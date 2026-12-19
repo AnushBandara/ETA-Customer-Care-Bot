@@ -93,6 +93,7 @@ class NormalizedEvent:
     mid: str | None = None
     echo_metadata: str | None = None
     referral: dict[str, Any] | None = None
+    first_name: str | None = None  # Telegram only: sent with each message (§32.5)
 
 
 def to_events(
