@@ -3,7 +3,7 @@
 {% block title %}{{ p.name }} · ETA Support{% endblock %}
 {% block content %}
 {% set admin = staff.role == "admin" and p.status == "active" %}
-{% call page_head(p.name, "Page " ~ p.id ~ (". Removed: its history stays." if p.status == "removed" else "")) %}
+{% call page_head(p.name, ("Telegram account " if telegram else "Page ") ~ p.id ~ (". Removed: its history stays." if p.status == "removed" else "")) %}
   <a class="btn secondary small" href="/pages">All Pages</a>
   {% if admin %}
   {% if paused %}
@@ -11,7 +11,7 @@
   {% else %}
   <form method="post" action="/pages/{{ p.id }}/pause" class="inline">{{ csrf() }}<button type="submit" class="small danger">Pause this Page</button></form>
   {% endif %}
-  <form method="post" action="/pages/{{ p.id }}/setup" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Set up labels and menu</button></form>
+  {% if not telegram %}<form method="post" action="/pages/{{ p.id }}/setup" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Set up labels and menu</button></form>{% endif %}
   {% endif %}
 {% endcall %}
 {% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
@@ -20,8 +20,16 @@
 <section class="card">
   <dl class="facts">
     <dt>Status</dt><dd>{% if p.status == "removed" %}Removed{% elif paused %}Paused{% else %}Connected{% endif %}</dd>
+    {% if telegram %}
+    <dt>Channel</dt><dd>Telegram Business</dd>
+    <dt>Bot</dt><dd>{% if not connection %}{{ chip("Not connected", "bad") }}{% elif connection.is_enabled %}{{ chip("On", "ok") }}{% else %}{{ chip("Off", "bad") }}{% endif %}</dd>
+    <dt>May reply</dt><dd>{{ chip("Yes", "ok") if connection and connection.rights.get("can_reply") else chip("No", "bad") }}</dd>
+    <dt>May mark as read</dt><dd>{% if connection and connection.rights.get("can_read_messages") %}{{ chip("Yes", "ok") }}{% else %}{{ chip("No", "warn") }} <span class="muted">Chats the bot answered stay unread too. In Telegram, give the bot the right to mark messages as read.</span>{% endif %}</dd>
+    {% else %}
+    <dt>Channel</dt><dd>Facebook Messenger</dd>
     <dt>Token</dt><dd>{% if p.token_encrypted %}Saved{% if p.token_checked_at %}, checked {{ p.token_checked_at|local }}{% endif %}{% else %}None{% endif %}</dd>
     <dt>Labels set up</dt><dd>{{ mapped }}</dd>
+    {% endif %}
   </dl>
 </section>
 
@@ -61,16 +69,22 @@
         {% for lang in languages if lang.code in own %}<option value="{{ lang.code }}"{% if lang.code == p.default_language %} selected{% endif %}>{{ lang.name }} ({{ lang.code }})</option>{% endfor %}
       </select>
     </label>
+    {% if telegram %}
+    <input type="hidden" name="human_label" value="{{ p.menu_human_label }}">
+    <input type="hidden" name="start_message_key" value="{{ p.start_message_key or '' }}">
+    {% else %}
     <label>"Talk to a person" menu label <input name="human_label" value="{{ p.menu_human_label }}" maxlength="30" required></label>
     <label>Start message (sent when a customer taps Get Started)
       <select name="start_message_key"><option value="">None (staff answer)</option>
         {% for k in keys %}<option value="{{ k }}"{% if k == p.start_message_key %} selected{% endif %}>{{ k }}</option>{% endfor %}
       </select>
     </label>
+    {% endif %}
     <button type="submit">Save</button>
   </form>
 </section>
 
+{% if not telegram %}
 <section class="card">
   <h2>Ice breakers</h2>
   <form method="post" action="/pages/{{ p.id }}/ice-breakers">{{ csrf() }}
@@ -91,7 +105,10 @@
   </form>
 </section>
 
+{% endif %}
+
 <div class="cols">
+  {% if not telegram %}
   <section class="card">
     <h2>Replace the token</h2>
     <form method="post" action="/pages/{{ p.id }}/token">{{ csrf() }}
@@ -99,9 +116,10 @@
       <button type="submit">Save token</button>
     </form>
   </section>
+  {% endif %}
   <section class="card">
     <h2>Remove this Page</h2>
-    <p class="muted">The bot stops answering this Page and forgets its token. Its chats, messages, reviews, and spend stay for reports.</p>
+    <p class="muted">{% if telegram %}The bot stops answering this Telegram account. Also remove the bot in the Telegram app (Telegram Business, Chatbots).{% else %}The bot stops answering this Page and forgets its token.{% endif %} Its chats, messages, reviews, and spend stay for reports.</p>
     <form method="post" action="/pages/{{ p.id }}/remove">{{ csrf() }}
       <label>Type the Page ID ({{ p.id }}) to confirm <input name="confirm" autocomplete="off" required></label>
       <button type="submit" class="danger">Remove</button>
@@ -116,7 +134,7 @@
     <dt>Translated to English first</dt><dd>{{ p.translate_languages|join(", ") or "None" }}</dd>
     <dt>Language detection</dt><dd>{{ detectors[p.language_detector] }}</dd>
     <dt>Default language</dt><dd>{{ p.default_language or "None" }}</dd>
-    <dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>
+    {% if not telegram %}<dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>{% endif %}
   </dl>
 </section>
 {% endif %}

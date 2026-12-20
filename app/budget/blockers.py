@@ -33,7 +33,7 @@ BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
 # For one Page, these resolve only while its period has budget left (plan S11.5).
 NEEDS_HEADROOM = frozenset({"BUDGET", "MANUAL_PAUSE"})
 # Blockers that always belong to one Page (§26.6). The rest may cover every Page.
-PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION"})
+PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION", "TG_AUTH", "TG_DISCONNECTED"})
 ACTIVE = AutomationBlocker.resolved_at.is_(None)
 
 
@@ -138,6 +138,14 @@ def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | No
         raise CannotResolve("Set a monthly cap above 0 first.")
     if period is not None and kind in NEEDS_HEADROOM and headroom(period) <= 0:
         raise CannotResolve("No budget left this month. Raise the cap or reconcile first.")
+    if kind == "TG_DISCONNECTED":
+        from app.telegram.connections import connected  # it opens blockers: imported late
+
+        if not connected(session, page_id):
+            raise CannotResolve(
+                "The Telegram account has not turned the bot back on with the right to reply. "
+                "If it did, approve it again on Pages under Telegram accounts waiting, then resume."
+            )
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id
     _audit(session, user_id, "blocker_resolve", blocker.id, kind, page_id)

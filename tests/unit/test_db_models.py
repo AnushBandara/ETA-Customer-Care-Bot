@@ -20,7 +20,7 @@ PUBLIC_TABLES = {
     "handoffs", "label_definitions", "contact_labels", "milestones",
     "budget_periods", "model_attempts", "model_prices", "cap_changes", "reconciliations",
     "automation_blockers",
-    "languages", "pages", "page_labels",
+    "languages", "pages", "page_labels", "telegram_connections",
     "media_files", "page_media",  # §27
     "users", "sessions", "login_attempts", "audit_log", "settings", "heartbeats", "alerts",
 }  # fmt: skip
@@ -61,6 +61,8 @@ def test_every_design_table_and_nothing_else():
          "(conversation_id, meta_ts)"),
         ("login_attempts", "login_attempts_key_at", "CREATE INDEX login_attempts_key_at "
          "ON login_attempts (key, at)"),
+        ("telegram_connections", "telegram_connections_page", "CREATE INDEX "
+         "telegram_connections_page ON telegram_connections (page_id)"),
     ],
 )  # fmt: skip
 def test_indexes(table, index, sql):
@@ -77,6 +79,10 @@ def test_indexes(table, index, sql):
         ("button_payloads", "PRIMARY KEY (page_id, payload)"),
         ("page_labels", "PRIMARY KEY (page_id, label_key)"),
         ("pages", "CHECK (status IN ('active','removed'))"),
+        ("pages", "CHECK (channel IN ('messenger','telegram'))"),
+        ("pages", "channel TEXT DEFAULT 'messenger' NOT NULL"),
+        ("telegram_connections", "CHECK (status IN ('waiting','approved','ignored'))"),
+        ("telegram_connections", "FOREIGN KEY(page_id) REFERENCES pages (id)"),
         ("pages", "languages TEXT[] DEFAULT '{si,si-Latn,en}' NOT NULL"),
         ("pages", "token_encrypted BYTEA"),
         ("automation_blockers", "FOREIGN KEY(page_id) REFERENCES pages (id)"),
@@ -114,7 +120,8 @@ def test_constraints_and_defaults(table, fragment):
 
 def test_ids_are_bigint_identity_and_times_are_utc():
     for table in TABLES.values():
-        if table.name == "pages":  # keyed by the Meta Page ID, a text (design §26.1)
+        # keyed by the Meta Page ID or Telegram's connection ID, both text (§26.1, §32.4)
+        if table.name in {"pages", "telegram_connections"}:
             assert str(table.c.id.type) == "TEXT"
         elif "id" in table.c and table.c.id.primary_key:
             assert isinstance(table.c.id.type, BigInteger), table.name

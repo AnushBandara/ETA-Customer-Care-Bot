@@ -22,6 +22,7 @@ from app.messages.render import NoVariant, parts, render
 from app.routing.decide import attachment_reason
 from app.sending.media_upload import fresh
 from app.sending.reconcile import hand_off, metadata
+from app.telegram.parse import is_telegram_page
 
 MESSAGING_WINDOW = timedelta(hours=24)
 
@@ -88,10 +89,12 @@ def _bubbles(session: Session, page_id: str, rendered) -> list[dict] | None:
         ).all()
     )
     saved = fresh(session, page_id, list(rendered.files))
-    if any(i not in kinds or i not in saved for i in rendered.files):
+    # A Telegram file with no file_id yet is uploaded by the send itself (§32.6).
+    needs_copy = not is_telegram_page(page_id)
+    if any(i not in kinds or (needs_copy and i not in saved) for i in rendered.files):
         return None
     return [
-        {**b, "attachment_id": saved[b["media_id"]]} if b["type"] == "file" else b
+        {**b, "attachment_id": saved.get(b["media_id"])} if b["type"] == "file" else b
         for b in parts(rendered, kinds)
     ]
 

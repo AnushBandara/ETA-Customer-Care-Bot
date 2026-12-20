@@ -10,7 +10,8 @@ x-app: &app
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
   # Read by app/config.py from /run/secrets and inserted into the database and Redis URLs.
-  secrets: [pg_password, redis_password, page_token_key]
+  secrets: [pg_password, redis_password, page_token_key, telegram_customer_bot_token,
+            telegram_webhook_secret]
   depends_on:
     migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
@@ -142,4 +143,7 @@ secrets:
   pg_password: { file: ./secrets/pg_password.txt }
   redis_password: { file: ./secrets/redis_password.txt }
   page_token_key: { file: ./secrets/page_token_key.txt }
+  # The Telegram customer bot (design §32.3). An empty token file keeps Telegram Business off.
+  telegram_customer_bot_token: { file: ./secrets/telegram_customer_bot_token.txt }
+  telegram_webhook_secret: { file: ./secrets/telegram_webhook_secret.txt }
   tunnel_token: { file: ./secrets/tunnel_token.txt }   # from Cloudflare; never in git

@@ -13,7 +13,7 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('decide','send','label_sync','profile_fetch','blocker_handoff',"
-            "'media_upload')",
+            "'media_upload','tg_read')",
             name="kind",
         ),
         CheckConstraint(

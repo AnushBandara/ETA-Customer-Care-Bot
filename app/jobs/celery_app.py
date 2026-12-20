@@ -36,6 +36,7 @@ app = Celery(
         "app.sending.media_upload",
         "app.sending.profile",
         "app.sending.reconcile",
+        "app.telegram.read",
         "app.alerts.evaluate",
         "app.ops.backup",
         "app.ops.purge",

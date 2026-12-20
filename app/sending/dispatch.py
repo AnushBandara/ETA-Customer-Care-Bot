@@ -10,6 +10,7 @@ steps 3 and 4 cannot send twice; the echo or the sweeper resolves it (design §1
 """
 
 import logging
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -31,9 +32,12 @@ from app.meta import errors
 from app.meta import graph as meta_graph
 from app.meta.tokens import TokenKeyError
 from app.sending.authorize import Dispatch, authorize
-from app.sending.media_upload import UploadFailed, ensure, forget
+from app.sending.media_upload import UploadFailed, ensure, forget, save
 from app.sending.profile import fetch_first_name
 from app.sending.reconcile import hand_off, mark_sent, metadata
+from app.telegram import client as tg_client
+from app.telegram import errors as tg_errors
+from app.telegram.parse import is_telegram_page
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +47,8 @@ RATE_LIMIT_MIN_DELAY = 2.0
 RATE_LIMIT_MAX_DELAY = 60.0
 RATE_LIMIT = "rate_limit"
 BLOCKERS = {errors.AUTH: "META_AUTH", errors.PERMISSION: "META_PERMISSION"}
+TG_BLOCKERS = {errors.AUTH: "TG_AUTH", errors.PERMISSION: "TG_DISCONNECTED"}
+SHORT_WAIT = 5  # a later bubble waits once for a 429 this short (§32.6)
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,8 @@ INVALID_PARAMETER = 100
 
 
 def refused_copy(outcome: errors.Outcome) -> bool:
+    if outcome.reason == tg_errors.FILE_REFUSED:
+        return True
     return outcome.subcode == REFUSED_COPY_SUBCODE or outcome.code == INVALID_PARAMETER
 
 
@@ -111,6 +119,8 @@ HANDLERS["send"] = handle_send
 
 def send(ready: Dispatch, part: int | None = None) -> tuple[errors.Outcome, str | None]:
     """Send the reply, or one bubble of a reply with files."""
+    if is_telegram_page(ready.page_id):
+        return send_telegram(ready, part)
     try:
         client = meta_graph.graph(ready.page_id)
     except TokenKeyError:  # the token cannot be read: an admin must fix the key (§26.2)
@@ -146,6 +156,48 @@ def send(ready: Dispatch, part: int | None = None) -> tuple[errors.Outcome, str 
     return outcome, mid
 
 
+def send_telegram(ready: Dispatch, part: int | None) -> tuple[errors.Outcome, str | None]:
+    """The same as send, through the customer bot (§32.6). A file sent without a saved
+    file_id is uploaded, and the file_id Telegram gives back is saved for the next reply."""
+    try:
+        client = tg_client.client(ready.page_id)
+    except tg_client.NotReady as exc:
+        return exc.outcome, None
+    except Exception as exc:  # the connection could not be read; nothing was sent
+        return errors.Outcome(errors.RETRYABLE, f"telegram_setup:{type(exc).__name__}"), None
+    field = bubble = None
+    try:
+        if part is None:
+            response = client.send_message(ready.psid, ready.text, ready.quick_replies)
+        else:
+            bubble, last = ready.parts[part], part == len(ready.parts) - 1
+            replies = ready.quick_replies if last else None
+            if bubble["type"] == "text":
+                response = client.send_message(ready.psid, bubble["text"], replies)
+            else:
+                response, field = client.send_file(
+                    ready.psid, bubble["media_id"], bubble.get("attachment_id"), replies
+                )
+    except httpx.HTTPError as exc:
+        return tg_errors.classify(exc), None
+    except KeyError:  # the file is gone: nothing was sent
+        return errors.Outcome(errors.PERMANENT, "media_missing"), None
+    outcome = tg_errors.classify(response)
+    if outcome.kind != errors.OK:
+        return outcome, None
+    mid = tg_client.message_id(response)
+    if mid is None:
+        return errors.Outcome(errors.UNCERTAIN, "no_message_id"), None
+    if field is not None and bubble.get("attachment_id") is None:
+        new_id = tg_client.file_id(response, field)
+        try:
+            if new_id:
+                save(ready.page_id, bubble["media_id"], new_id)
+        except Exception:  # the reply went out; the next one uploads the file again
+            log.exception("saving file_id for media %s failed", bubble["media_id"])
+    return outcome, mid
+
+
 def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, mid) -> Next:
     """Record the Send API result. Returns what to do with the job afterwards.
 
@@ -168,16 +220,16 @@ def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, m
     if outcome.kind == errors.RETRYABLE:
         if outcome.reason == RATE_LIMIT:
             outbound.status = "queued"
-            return Next("retry", _rate_limit_delay(session, outbound), RATE_LIMIT, counts=False)
+            delay = max(_rate_limit_delay(session, outbound), outcome.retry_after or 0)
+            return Next("retry", delay, RATE_LIMIT, counts=False)
         if job.attempts < TEMPORARY_ATTEMPTS:
             outbound.status = "queued"
             return Next("retry", backoff(job.attempts), outcome.reason)
     outbound.status = "failed"
     if outcome.kind in BLOCKERS:  # a bad token or permission pauses that Page
         page_id = session.get(Conversation, outbound.conversation_id).page_id
-        open_blocker(
-            session, BLOCKERS[outcome.kind], f"Send API: {_detail(outcome)}", page_id=page_id
-        )
+        kinds = TG_BLOCKERS if is_telegram_page(page_id) else BLOCKERS
+        open_blocker(session, kinds[outcome.kind], f"Send API: {_detail(outcome)}", page_id=page_id)
     reason = "STALE_MESSAGE" if outcome.reason == "outside_window" else "SEND_FAILED"
     hand_off(session, outbound, reason)
     return DONE
@@ -188,6 +240,13 @@ def send_bubbles(job: Job, ready: Dispatch) -> None:
     before the next bubble; the first bubble that fails or is unknown ends the reply."""
     for part in range(len(ready.parts)):
         outcome, mid = send(ready, part)
+        if (
+            part
+            and outcome.reason == RATE_LIMIT
+            and (outcome.retry_after or SHORT_WAIT + 1) <= SHORT_WAIT
+        ):
+            time.sleep(outcome.retry_after)  # Telegram said how long: wait once (§32.6)
+            outcome, mid = send(ready, part)
         log.info("send outbound %s part %s: %s", ready.outbound_id, part, outcome.reason)
         with transaction() as session:
             conversation_lock(session, job.conversation_id, wait=True)
@@ -319,6 +378,8 @@ def lookup_name_if_needed(row) -> None:
     """If the reply uses {first_name} and the name was never looked up, try once now."""
     if row is None or row.status != "queued" or row.first_name_at is not None:
         return
+    if is_telegram_page(row.page_id):
+        return  # Telegram gives the name with each message; there is no lookup
     text = ((row.variants or {}).get(row.language) or {}).get("text") or ""
     if PLACEHOLDER in text:
         fetch_first_name(row.id, row.page_id, row.psid)

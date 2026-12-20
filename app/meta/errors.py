@@ -32,6 +32,7 @@ class Outcome:
     reason: str  # a short code for logs and error_code; never Meta's message text
     code: int | None = None
     subcode: int | None = None
+    retry_after: int | None = None  # Telegram's wait for a 429, in seconds
 
 
 def classify(result: httpx.Response | Exception) -> Outcome:

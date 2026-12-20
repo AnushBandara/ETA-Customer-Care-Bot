@@ -30,6 +30,11 @@ from app.messages.media import all_files, files_of
 from app.messages.validate import KEY_RE, Catalog, Trigger, links, validate_version
 from app.routing.normalize import normalize
 from app.sending import media_upload
+from app.telegram.parse import is_telegram_page
+
+# Telegram's limit for a photo; larger pictures are refused on a Telegram Page (TG-06).
+TELEGRAM_PICTURE_BYTES = 10 * 1024 * 1024
+PICTURES = ("image/jpeg", "image/png")
 
 CATALOG_LOCK = {
     "a": 7302,
@@ -112,6 +117,8 @@ def save_version(session: Session, message_id: int, data: Mapping, user_id: int)
     catalog = load_catalog(session, message.page_id)
     errors = validate_version(data, message.key, catalog)
     errors += _missing_files(session, data)
+    if is_telegram_page(message.page_id):
+        errors += _telegram_files(session, data)
     if "name" in data:
         errors += _name_errors(data["name"])
     if errors:
@@ -294,6 +301,18 @@ def _missing_files(session: Session, data: Mapping) -> list[str]:
     except TypeError:
         return []  # validate_version already reports a bad file list
     return [f"files: file {i} is not stored" for i in ids if isinstance(i, int) and i not in stored]
+
+
+def _telegram_files(session: Session, data: Mapping) -> list[str]:
+    try:
+        ids = [i for i in all_files(data.get("variants") or {}) if isinstance(i, int)]
+    except (TypeError, AttributeError):
+        return []  # validate_version already reports a bad file list
+    return [
+        f"files: {f.original_name} is a picture over 10 MB, which Telegram does not send"
+        for f in media.known(session, ids).values()
+        if f.content_type in PICTURES and f.size_bytes > TELEGRAM_PICTURE_BYTES
+    ]
 
 
 def _rebuild(session: Session, message: Message) -> None:

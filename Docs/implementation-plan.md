@@ -49,7 +49,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S26 | Translate first | M | S21, S24 | done (off by default; comparison in `Docs/model-evaluation.md`) |
 | S27 | Language detector | M | S26 | done |
 | B4 | **[HUMAN]** Telegram accounts and bots | | none | todo |
-| S28 | Telegram Business | L | S27, B4.1 | todo |
+| S28 | Telegram Business | L | S27, B4.1 | done 2026-12-20 (scripted session passed; merged at the user's request) |
 | S29 | Telegram rules-only pilot | S | S28, B4.2 | todo |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
@@ -573,7 +573,7 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 | # | Task | Gives | Notes |
 | --- | --- | --- | --- |
 | B4.1 | **For testing:** a spare SIM and a test Telegram account on it (no Premium), and a second phone or account to act as the customer. In @BotFather, a **test customer bot** (not the alerts bot); in its settings, turn on **Business Mode**. | Test bot token in `secrets/telegram_customer_bot_token.txt` | Needed for S28.1, before any build work. |
-| B4.2 | **For live:** ETA chooses the Telegram number and account customers will write to (best: a number kept for support only), accepts Telegram's Business terms, and creates the **live customer bot** in @BotFather with Business Mode on, owned by an ETA account. ETA decides which staff sign in to the business account on their phones or computers. | Live bot token on the live machine | Needed for S29. Separate from the test bot, like the Meta test and live apps. |
+| B4.2 | **For live:** ETA chooses the Telegram number and account customers will write to (best: a number kept for support only), takes Telegram Premium on it (user, 2026-12-19), accepts Telegram's Business terms, and creates the **live customer bot** in @BotFather with Business Mode on, owned by an ETA account. ETA decides which staff sign in to the business account on their phones or computers. | Live bot token on the live machine | Needed for S29. Separate from the test bot, like the Meta test and live apps. |
 | B4.3 | Cloudflare: add the path `webhooks/telegram` to the tunnel's public hostname, service `http://webhook:8001` (test tunnel for S28, the live one for S29). | Route | Same screen as B1.5. |
 
 **Done when:** B4.1 is ready for S28 and B4.2 and B4.3 for S29, and the backlog lists which are done, without values.
@@ -680,7 +680,7 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 | 28.2 | Migration 0013: `pages.channel`, `telegram_connections`, job kind `tg_read`, blocker kinds `TG_AUTH` and `TG_DISCONNECTED` (Page-only). Config: `TELEGRAM_CUSTOMER_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` from secret files. Log scrub for `bot<digits>:<token>`. Test the migration on a copy of the dev database: Messenger Pages unchanged. | migration, config |
 | 28.3 | `app/telegram/parse.py` and `POST /webhooks/telegram`: secret check, one update per request, connection upserts, approved-connection set (reloaded like the Page set), message kinds of §32.5, first name on ingest with no profile job, callback answer in the response body. Fake Telegram gains business updates and the send methods. | |
 | 28.4 | `app/telegram/connections.py`: approve, ignore, remove, `TG_DISCONNECTED` on disconnect or lost right, resolve only when connected with `can_reply`. Alert wording for `TG_AUTH` and `TG_DISCONNECTED`. | |
-| 28.5 | `app/telegram/client.py` and `errors.py`: `send_message`, `send_attachment`, `upload_attachment` with `business_connection_id`; plain text; inline buttons (if 28.1 check 4 passed); the result table of §32.6 mapped to `Outcome`; channel-aware blockers in the send handler. Files by `file_id` in `page_media`, refused `file_id` uploaded again once, `media_upload` warm-up for Telegram Pages; a later bubble waits once on a short 429. | |
+| 28.5 | `app/telegram/client.py` and `errors.py`: `send_message`, `send_attachment`, `upload_attachment` with `business_connection_id`; plain text; inline buttons (if 28.1 check 4 passed); the result table of §32.6 mapped to `Outcome`; channel-aware blockers in the send handler. Files by `file_id` in `page_media`, refused `file_id` uploaded again once, no `media_upload` warm-up (Telegram uploads only with a send); a later bubble waits once on a short 429. | |
 | 28.6 | `tg_read` job: made with the sent mark, the skip rules of §32.7, retries for 10 minutes. | |
 | 28.7 | Dashboard: channel on Pages and lists; **Telegram accounts waiting** with Approve and Ignore; the Telegram Page screen (connection, rights, warning; Messenger-only settings hidden); the Telegram hint on the conversation page; no label status or Refresh name for Telegram; the 10 MB picture rule in the editor and in copy. | |
 | 28.8 | `app/tools/telegram.py` (`set-webhook`, `info`). Runbook: connect a Telegram account (BotFather Business Mode, Telegram Business → Chatbots with reply and read rights, chats to manage, approve in the dashboard), the tunnel path, the two secrets and how to rotate them, and what staff do (unread chats, never the in-chat pause, return to bot in the dashboard). | runbook section |
@@ -707,7 +707,7 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 **Prerequisites:** S28 done, B4.2 and B4.3, a running install (the host, or the Oracle server of design §30) with the live customer bot's token and webhook secret, and a live Vercel key with a cap if the model is used later. Does not wait for S20 (user, 2026-12-19).
 
 1. `python -m app.tools.telegram set-webhook` with the live hostname. Check `info` shows no errors.
-2. ETA connects the live customer bot to its Telegram account (Telegram Business → Chatbots), with reply and read rights, and chooses the chats it manages. An admin approves the connection in the dashboard.
+2. ETA takes Telegram Premium on its account (user, 2026-12-19: the app shows the Business screens only with Premium) and connects the live customer bot (Settings → Telegram Business → Chatbots), with reply and read rights, and chooses the chats it manages. An admin approves the connection in the dashboard.
 3. Copy the messages from the Facebook test Page (or import the CSV) to the Telegram Page, check them in the editor, enable them, set a cap, and use `MODE=rules_only`.
 4. Send test messages from a staff phone, then watch the first hours with the user: queue, unread chats in the app, reviews, alerts.
 5. Daily for 1–2 weeks: review all replies, fix triggers and messages, and add review findings to the evaluation set.

@@ -23,6 +23,7 @@ from app.jobs.locks import conversation_lock
 from app.jobs.tasks import publish_after_commit
 from app.meta.parse import NormalizedEvent
 from app.sending.reconcile import reconcile_echo
+from app.telegram.parse import is_telegram_page
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +106,8 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
         if last is None or ev.meta_ts >= datetime.fromisoformat(last["at"]):
             conv.last_referral = ev.referral
 
+    if ev.first_name:  # Telegram sends the name with each message: no profile lookup (§32.5)
+        conv.first_name, conv.first_name_at = ev.first_name, func.now()
     if ev.kind == "echo_staff":
         open_handoff(session, conv, "STAFF_TAKEOVER")
     if ev.kind == "echo_bot" and ev.echo_metadata:
@@ -125,7 +128,7 @@ def ingest_event(session: Session, ev: NormalizedEvent) -> list[int]:
         (create_job(session, "decide", "inbound", f"decide:{event_id}", conv_id, event_id, due),
          "inbound", debounce / 1000),
     ]  # fmt: skip
-    if conv.first_name_at is None:
+    if conv.first_name_at is None and not is_telegram_page(ev.page_id):
         profile = create_job(session, "profile_fetch", "profile", f"profile:{conv_id}", conv_id)
         jobs.append((profile, "profile", 0))
     new = [(job_id, queue, delay) for job_id, queue, delay in jobs if job_id is not None]

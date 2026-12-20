@@ -120,6 +120,18 @@ def test_secrets_read_from_files_and_injected(env, tmp_path):
     assert s.meta_page_access_token.get_secret_value() == "page-token"
 
 
+def test_telegram_customer_bot_off_without_both_secrets(env, tmp_path):
+    env(PROD_ENV)
+    assert not make().telegram_customer_on  # not required in prod: the feature is optional
+    (tmp_path / "telegram_customer_bot_token").write_text("")  # the empty dev file
+    (tmp_path / "telegram_webhook_secret").write_text("s" * 64)
+    assert not Settings(_secrets_dir=tmp_path).telegram_customer_on
+    (tmp_path / "telegram_customer_bot_token").write_text("123:abc")
+    s = Settings(_secrets_dir=tmp_path)
+    assert s.telegram_customer_on
+    assert "123:abc" not in repr(s)
+
+
 def test_secrets_never_shown(env):
     env(PROD_ENV)
     s = make()

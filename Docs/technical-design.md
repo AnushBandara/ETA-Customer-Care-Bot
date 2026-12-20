@@ -2265,6 +2265,8 @@ Telegram facts this relies on, from the Bot API documentation (checked 2026-12-1
 
 The documentation leaves these open. S28.1 tests them on a test account with a spare number and a test bot, without Premium, and records the answers in `Docs/telegram-feasibility.md`. §32 is adjusted before the build goes on.
 
+**Results (2026-12-19, `Docs/telegram-feasibility.md`):** 1, 2, 4, 5, 6, 8, and 9 passed. 3: the bot's own sends do not come back (uncertain sends go to staff, as planned). 7: a disconnect arrives as `business_connection` with `is_enabled: false`, and later sends and reads answer 400 `BUSINESS_CONNECTION_INVALID`; the owner's per-chat pause could not be reached without Premium screens. MP3 and M4A both play with `sendVoice`. Buttons are on. Connecting (user, 2026-12-19): test accounts use the one-time Terminal step of S28.1; ETA's real account takes Telegram Premium and connects the bot in the app.
+
 | # | Question | If the answer is no |
 | --- | --- | --- |
 | 1 | Connecting and replying work without Premium. **Connecting: passed 2026-12-19** on the user's own account without Premium (the macOS app still shows Telegram Business behind Premium, so the connection was made through Telegram's client API; the bot got the `business_connection` update). Telegram refuses a connection that manages no chats (`BUSINESS_RECIPIENTS_EMPTY`). In the app the free path may not show yet, so S28.1 also finds how an owner connects without Premium. Replying still to check. | Stop and ask the user (Premium becomes a cost). |
@@ -2327,7 +2329,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 
 1. 404 if no customer bot is configured. Body limit 1 MB (413), as §7.1.
 2. Compare `X-Telegram-Bot-Api-Secret-Token` with `TELEGRAM_WEBHOOK_SECRET` using `hmac.compare_digest`. Missing or wrong: 401, nothing saved.
-3. Parse the one update in the body with Pydantic (`app/telegram/parse.py`).
+3. Parse the one update in the body with Pydantic (`app/telegram/parse.py`). An update that is not JSON or not understood answers 200 and is logged, because a resend would fail the same way. A text-less message with a content field not in the list below is treated as an attachment, so new kinds of content reach staff.
 4. `business_connection`: upsert `telegram_connections` (rights, `is_enabled`, names) in one transaction; a new id starts `waiting`. For an approved connection, if `is_enabled` is false or `rights.can_reply` is missing, open `TG_DISCONNECTED` for its Page (§32.8). Return 200.
 5. `business_message`: find its `business_connection_id` among approved connections (an in-memory set reloaded like the Page set, §26.3). Not approved, unknown, or `chat.type != 'private'`: 200, nothing saved. Otherwise normalize it (table below) and call `ingest_batch([event])` as for Meta, with the same 200 and 503 rules (§7.1). Telegram resends an update until it gets a 2xx, and the `source_key` makes a resend harmless.
 6. `callback_query` whose `message.business_connection_id` is approved: a `quick_reply` event with `payload = data`. The response body is `{"method": "answerCallbackQuery", "callback_query_id": "<id>"}`, which Telegram runs for us, so the webhook still makes no outbound call [REL-03].
@@ -2338,7 +2340,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | From the customer, `text` only | `text` | yes |
 | From the customer, with `photo`, `video`, `voice`, `audio`, `document`, `sticker`, `animation`, `video_note`, `location`, `contact`, `poll`, or any other content (caption or not) | `attachment` (types listed) | yes (handoff) |
 | `sender_business_bot` set (the customer bot sent it) | `echo_bot` | no |
-| `from.id` equals the connection's `user_id`, no `sender_business_bot` (staff typed it) | `echo_staff` | no (takeover, §7.3) |
+| `from.id` equals the connection's `user_id`, no `sender_business_bot` (staff typed it; a customer's own messages have `from.id == chat.id`, S28.1) | `echo_staff` | no (takeover, §7.3) |
 | A service message with no content | ignored | no |
 
 - `meta_ts` is the message `date` (seconds). The lateness rule of §7.3 is unchanged.
@@ -2355,10 +2357,10 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | JPEG or PNG picture | `sendPhoto` |
 | GIF | `sendAnimation` |
 | MP4 video | `sendVideo` |
-| MP3 or M4A recording | `sendVoice` (or `sendAudio`, from S28.1 check 6) |
-| Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Left out if S28.1 check 4 failed. |
+| MP3 or M4A recording | `sendVoice` (both play as voice notes, S28.1) |
+| Buttons | `reply_markup = {"inline_keyboard": [[{"text": label, "callback_data": "BTN:<button id>"}], ...]}` on the last part, one button per row. A button id is at most 50 characters, so the data fits in 64 bytes. Taps arrive as `callback_query` (S28.1). |
 
-- **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). The `media_upload` warm-up job does the same for Telegram Pages.
+- **Files.** The first send of a file uploads it (multipart) and stores the returned `file_id` in `page_media` for that Page; later sends pass the `file_id`. Telegram keeps a bot's `file_id` without a time limit, so there is no 80-day re-upload. A refused `file_id` (400 with a wrong-file-identifier description) deletes the row and retries once, like Meta's refused copy (§27.4). Telegram has no upload without a send, so a Telegram Page has no `media_upload` warm-up: the first reply with a file uploads it (S28.5). A Telegram Page also has no profile lookup: the first name comes with each message.
 - **Pictures over 10 MB.** The editor refuses a picture over 10 MB on a message of a Telegram Page, and copying a message to a Telegram Page refuses it too (TG-06).
 - **Results** (`app/telegram/errors.py` returns the same `Outcome` kinds as `app/meta/errors.py`, so §12.4 applies as written):
 
@@ -2367,7 +2369,7 @@ Messenger Pages get `channel = 'messenger'` by the default, so nothing about the
 | `ok: true` | `ok`; the message id is `result.message_id` |
 | 429 | `retryable` (`rate_limit`), waiting at least `parameters.retry_after` seconds. A later bubble waits and retries once if `retry_after` is 5 s or less; otherwise it stops and hands off, as in §27.4. |
 | 401 | `auth`: `TG_AUTH` blocker for the Page, alert. |
-| 403, or 400 that names the business connection or a missing right | `permission`: `TG_DISCONNECTED` blocker for the Page, alert. |
+| 403, or 400 that names the business connection or a missing right (seen: `BUSINESS_CONNECTION_INVALID` after a disconnect) | `permission`: `TG_DISCONNECTED` blocker for the Page, alert. |
 | Other 400 (chat not found, message too long, and so on) | `permanent`: `SEND_FAILED`. |
 | 5xx, timeout, connection lost after sending | `uncertain` |
 
@@ -2379,7 +2381,7 @@ The send handler maps `auth` and `permission` to the blocker of the Page's chann
 ### 32.7 Handoff and the unread signal
 
 - `open_handoff` is unchanged. `set_label` already does nothing for a Page with no label mapping (§13.3), and a Telegram Page has none, so no label job is made.
-- When a send is marked `sent` (the first accepted bubble), the same transaction adds a `tg_read` job for the conversation, keyed `tg_read:<outbound id>`. The handler calls `readBusinessMessage` for the trigger event's message id (Telegram then shows the chat as read up to that message). It does nothing when the Page has no `can_read_messages` right, when staff now own the conversation, or when a newer customer message arrived after the trigger: that message is unanswered and must stay unread. A failed call retries with backoff for 10 minutes, then gives up quietly.
+- When a send is marked `sent` (the first accepted bubble), the same transaction adds a `tg_read` job for the conversation, keyed `tg_read:<outbound id>`. The handler calls `readBusinessMessage` for the trigger event's message id (Telegram then shows the chat as read up to that message). It does nothing when the Page has no `can_read_messages` right, when staff now own the conversation, or when a newer customer message arrived after the trigger: that message is unanswered and must stay unread. A failed call retries with backoff for 10 minutes, then gives up quietly. A reply to a button tap marks nothing (a tap is not a message). A 401 gives up at once; the send path raises the blocker. The job runs on the `labels` queue (S28.6).
 - So a chat the bot answered is read; a chat handed to staff is never marked read and stays unread for staff in the Telegram app.
 - A message staff type on the account is an `echo_staff` event and opens a `STAFF_TAKEOVER` handoff (§7.3), as for Business Suite. **Return to bot** in the dashboard is unchanged.
 - Staff must not use Telegram's own pause for the bot inside a chat; the dashboard is where the bot is handed back. If they do, the reply fails and goes to staff (S28.1 check 7).

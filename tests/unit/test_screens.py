@@ -67,7 +67,8 @@ def test_automation_state(kinds, is_full, state):
 
 def test_every_blocker_has_advice():
     assert set(spend.BLOCKER_HELP) == {"NO_CAP", "MANUAL_PAUSE", "BUDGET", "LEDGER_DRIFT",
-                                       "META_AUTH", "META_PERMISSION", "RESTORED"}  # fmt: skip
+                                       "META_AUTH", "META_PERMISSION", "RESTORED",
+                                       "TG_AUTH", "TG_DISCONNECTED"}  # fmt: skip
 
 
 def test_form_data_builds_the_save_shape():

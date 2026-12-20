@@ -1003,3 +1003,110 @@ Follow `Docs/implementation-plan.md`:
 - Note: the bot's first token appeared in a screenshot; the user was asked to revoke it in BotFather.
 - Changed: design §32.2 check 1. Files: Docs/technical-design.md, backlog.md.
 
+## 2026-12-19: S28.1 Telegram feasibility on a test account (stage/s28-telegram)
+
+- Asked: "start s28". Task 28.1 first: check the open points of design §32.2 on a real account before building.
+- Done: `scripts/tg_probe.py` (standard library, long polling, prints no text, names, or token). The user connected `@eta_test_support_bot` to their own account (no Premium) for one test person, through the Telethon step in their own Terminal; then we ran eight steps together and disconnected.
+- Results (`Docs/telegram-feasibility.md`): connecting and replying work without Premium; a connection must manage at least one chat; staff messages arrive with `from.id` = the account; the bot's own sends do not come back; inline button taps arrive as `callback_query`; mark as read clears the unread badge on Mac and phone and shows read ticks; MP3 and M4A play as voice notes; `file_id` reuse works; the first name is present; customer photo, sticker, and voice arrive as their kinds; after a disconnect, sends answer 400 `BUSINESS_CONNECTION_INVALID`.
+- Decisions: buttons are on for Telegram (requirements TG-06 updated); `BUSINESS_CONNECTION_INVALID` maps to `TG_DISCONNECTED`. Open for S29 (futurework): how ETA's account connects without the Premium screens.
+- Private test files (keys, state, field shapes) deleted after the test.
+- Files: scripts/tg_probe.py, Docs/telegram-feasibility.md, Docs/technical-design.md (§32.2, §32.5, §32.6), Docs/messenger-support-v1-requirements.md (TG-06), CLAUDE.md, futurework.md, backlog.md.
+- Next: S28.2 (migration 0013, config, log scrub).
+- 2026-12-19, decision (user): for testing, the bot is connected with the one-time Terminal step; for ETA's real number, ETA takes Telegram Premium and connects the bot in the app. Removed from `futurework.md`; plan B4.2 and S29 step 2, design §32.2, and `Docs/telegram-feasibility.md` updated.
+
+## 2026-12-19: S28.2 Telegram schema, settings, and secrets (stage/s28-telegram)
+
+- Asked: "yes continue with s28.2".
+- Done: migration `0013_telegram` adds `pages.channel` (`messenger` or `telegram`, default `messenger`), the `telegram_connections` table (Telegram's connection ID as a text key, user ID, account name, rights, status `waiting`, `approved`, or `ignored`, linked Page), and the job kind `tg_read`. Models match. Blocker kinds `TG_AUTH` and `TG_DISCONNECTED` stop only their own Page. Two new secrets, `telegram_customer_bot_token` and `telegram_webhook_secret` (Compose secrets; `scripts/dev-secrets.sh` makes the webhook secret and an empty token file). Telegram Business stays off until both are set (`settings.telegram_customer_on`). Log scrubbing already hides bot tokens; new tests prove it for the token and the webhook secret.
+- Checks: 1,994 unit and integration tests pass, including the migration down and up and the models-match-migrations test.
+- Files: migrations/versions/0013_telegram.py, app/db/models/pages.py, app/db/models/jobs.py, app/db/models/budget.py, app/budget/blockers.py, app/config.py, docker-compose.yml, scripts/dev-secrets.sh, tests/unit/test_config.py, tests/unit/test_dev_secrets.py, tests/unit/test_env_example.py, tests/unit/test_logging.py (new), tests/unit/test_db_models.py, tests/integration/test_schema.py, backlog.md.
+- Next: S28.3 (the Telegram webhook, reading updates, and a fake Telegram for tests).
+
+## 2026-12-19: S28.3 Telegram webhook intake (stage/s28-telegram)
+
+- Asked: "yes continue with s28.3".
+- Done: `app/telegram/parse.py` reads one update (business connection, business message, button tap) into the same event shape as Meta: customer text, attachments (any media, or new content kinds), staff messages (`echo_staff`, which takes the chat over), and the bot's own messages (`echo_bot`). Group chats, edits, deletions, service messages, and anything from a connection that is not approved are dropped unsaved. `app/telegram/connections.py` saves every connection as `waiting` (the admin's status is never changed by Telegram) and keeps the approved list in memory, reloaded like the Page list. `POST /webhooks/telegram`: 404 with no customer bot, 413 over 1 MB, 401 on a wrong secret, 503 when the database is down (Telegram retries), and a button tap is answered in the response body, so the webhook makes no outbound call. The customer's first name is stored from each message; no profile lookup is made for Telegram. The fake Telegram now has every send method, file uploads with `file_id`s, mark as read, and the webhook calls. Tests turn the customer bot on with fake secrets.
+- Design §32.5 step 3: an unreadable update answers 200 (a resend would fail the same way); a text-less message with an unknown content field goes to staff.
+- Checks: 2,029 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/__init__.py, app/telegram/parse.py, app/telegram/connections.py (new), app/webhook/main.py, app/meta/parse.py, app/intake/ingest.py, tests/fakes/telegram.py, tests/support/telegram.py (new), tests/conftest.py, tests/unit/test_telegram_parse.py (new), tests/unit/test_fakes.py, tests/integration/test_telegram_webhook.py (new), Docs/technical-design.md, backlog.md.
+- Still to check on the real account (S28.9): that answering a button tap inside the webhook response works.
+- Next: S28.4 (approve, ignore, remove a connection; pause the account when it disconnects).
+
+## 2026-12-19: S28.4 Telegram connections: approve, ignore, disconnect (stage/s28-telegram)
+
+- Asked: "yes continue with s28.4".
+- Done (`app/telegram/connections.py`): **Approve** a waiting or ignored connection that is on and may reply. It makes the Telegram Page `tg:<account id>` (or brings a removed one back) with the built-in languages and a cap of 0 (`NO_CAP`), links the connection, and audits `page_add` and `tg_approve`. A newer connection of the same account replaces the old one on the same Page. **Ignore** a waiting connection: its messages stay unsaved, even when Telegram reports it again. **Removing** a Telegram Page sets its connection back to ignored. A connection that turns off or loses the right to reply opens `TG_DISCONNECTED` for its Page (paused, and the health alert names it). Turning the bot back on does not resume by itself: an admin resolves it on Spend, which first checks the account is connected with the right to reply.
+- Wording: alerts and the Spend page explain `TG_AUTH` and `TG_DISCONNECTED`; both count as operational issues.
+- Checks: 2,038 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/connections.py, app/pages.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, tests/support/flow.py, tests/unit/test_screens.py, tests/integration/test_telegram_connections.py (new), backlog.md.
+- Next: S28.5 (sending replies through Telegram: text, buttons, pictures, videos, voice notes, and error handling).
+
+## 2026-12-19: S28.5 Telegram sending (stage/s28-telegram)
+
+- Asked: "yes continue with s28.5".
+- Done: `app/telegram/client.py` sends as the business account (`business_connection_id`): plain text with `sendMessage` (no formatting), buttons as an inline keyboard (one per row, `BTN:<id>`), pictures with `sendPhoto`, GIFs with `sendAnimation`, videos with `sendVideo`, MP3 and M4A with `sendVoice`. `app/telegram/errors.py` turns Telegram's answers into the same results as Meta's: 429 waits at least `retry_after`; 401 pauses the account (`TG_AUTH`); 403 or a lost business connection pauses it (`TG_DISCONNECTED`); a refused `file_id` uploads the file again once; other 400s go to staff; 5xx or a timeout is unknown and never resent. Only Telegram's number and a short reason are stored.
+- The send handler picks Meta or Telegram by the Page. A file is uploaded with its first send and its `file_id` kept for later replies. A later bubble waits once for a 429 of 5 seconds or less. No name lookup on Telegram (the name comes with each message).
+- Design correction (§32.6, plan 28.5): Telegram cannot upload a file without sending it, so there is no warm-up job for a Telegram Page.
+- Test helper fix: `flow.cleaned()` now deletes saved file copies before the Pages they belong to.
+- Checks: 2,072 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/client.py, app/telegram/errors.py (new), app/sending/dispatch.py, app/sending/authorize.py, app/sending/media_upload.py, app/meta/errors.py, tests/integration/test_telegram_sending.py, tests/unit/test_telegram_send.py (new), tests/support/flow.py, Docs/technical-design.md, Docs/implementation-plan.md.
+- Next: S28.6 (mark answered chats as read, so only chats for staff stay unread).
+
+## 2026-12-19: S28.6 Mark answered Telegram chats read (stage/s28-telegram)
+
+- Asked: "yes continue with s28.6".
+- Done: `app/telegram/read.py`. When a Telegram reply is marked sent, the same transaction queues a `tg_read` job (`tg_read:<outbound id>`, `labels` queue). The job calls `readBusinessMessage` for the customer message that was answered, so the chat shows as read in the Telegram app. It does nothing when staff own the chat, when a newer customer message arrived (that one still needs an answer), when the account gave no right to mark as read, or when the reply answered a button tap. A failure retries with backoff for 10 minutes, then stops quietly; a bad token stops at once. Chats handed to staff are never marked read, so they stay unread for staff.
+- Checks: 2,081 unit and integration tests pass; coverage 98%.
+- Files: app/telegram/read.py (new), app/telegram/client.py, app/sending/reconcile.py, app/jobs/celery_app.py, tests/integration/test_telegram_sending.py, tests/integration/test_media.py, Docs/technical-design.md.
+- Next: S28.7 (dashboard: Telegram accounts waiting with Approve and Ignore, the Telegram Page screen, the conversation hint, the 10 MB picture rule).
+
+## 2026-12-19: S28.7 Dashboard for Telegram accounts (stage/s28-telegram)
+
+- Asked: "yes continue with s28.7".
+- Done:
+  - **Pages:** a Channel column (Facebook or Telegram); "Labels set up" shows "Not used" for Telegram. A **Telegram accounts waiting** list shows waiting and ignored accounts with name, username, bot on, may reply, may mark as read, and last change. Admins get **Approve** (waiting or ignored) and **Ignore** (waiting); reps only see the list. New routes `POST /telegram/connections/{id}/approve` and `/ignore`.
+  - **Telegram Page screen:** shows the bot on or off, may reply, and may mark as read (with a warning when missing). Hides the token, menu, ice breakers, start message, and "Set up labels and menu" (that route answers 404 for Telegram). Removal skips Meta and reminds the admin to remove the bot in the Telegram app.
+  - **Conversation and queue:** a Telegram mark; the conversation says to open the chat in the Telegram app, where it is unread; labels and "Refresh name from Meta" are hidden, and the refresh route answers 400 for Telegram.
+  - **Messages:** saving or copying a message on a Telegram Page refuses JPEG or PNG pictures over 10 MB (TG-06).
+- Checks: 2,092 unit and integration tests pass; coverage 98%.
+- Files: app/dashboard/pages_ui.py, app/dashboard/queue.py, app/dashboard/conversations.py, app/dashboard/templates/pages.html, page.html, conversation.html, queue.html, queue_rows.html, app/messages/versions.py, tests/integration/test_telegram_dashboard.py (new).
+- Next: S28.8 (a tool to point Telegram at the webhook and check it, and the runbook).
+
+## 2026-12-19: S28.8 Telegram webhook tool and runbook (stage/s28-telegram)
+
+- Asked: "yes continue with s28.8".
+- Done: `app/tools/telegram.py`. `set-webhook --url https://<hook host>/webhooks/telegram` checks the address (https, the Telegram path), then calls `setWebhook` with the secret, the five business update kinds, and at most 10 connections. `info` shows the address, waiting updates, update kinds, and the last error. Neither prints the token or the secret; a network error prints only its kind, since its text holds the address with the token. Both refuse to run without the customer bot settings.
+- Runbook v1.9 (old copy `Docs/runbook.v1.8.md`): "Add a Telegram account" (once per install: the customer bot with Business Mode, the two secret files, the tunnel path `webhooks/telegram`, `set-webhook` and `info`; per account: connect in Telegram with reply and read rights, approve in the dashboard, set the cap, add messages, test), "What staff do with Telegram chats" (unread chats, Return to bot, never Telegram's own in-chat pause), the `blocker_active` alert row, and how to change the two new secrets.
+- Checks: 9 new unit tests pass; the full unit suite passes in the commit hook.
+- Files: app/tools/telegram.py, tests/unit/test_tool_telegram.py (new), Docs/runbook.md, Docs/runbook.v1.8.md.
+- Next: S28.9 (the T23 acceptance test, then a scripted session on the test Telegram account).
+
+## 2026-12-19: S28.9 part 1, acceptance T23 (stage/s28-telegram)
+
+- Asked: "yes continue with s28.9".
+- Done: `tests/acceptance/test_telegram.py` runs T23 against the whole app in Compose with the fake Telegram: a connection waits and saves nothing until approved, then starts paused (NO_CAP); a wrong secret saves nothing; a text gets its reply as the account with the first name from the message and buttons, then the chat is marked read; a button tap sends its message; an image, a voice note, a sticker, or a request for a person goes to staff with nothing sent and no read; staff typing in Telegram takes over, the bot's own message never does; a second reply sends files by `file_id`; a disconnect pauses only that account while the Facebook Page still answers; the customer bot token and webhook secret never appear in the logs. The 10 MB rule is in the dashboard integration tests. The test stack now sets the fake customer bot token and webhook secret.
+- Checks: `make acceptance`: 33 passed.
+- Files: tests/acceptance/test_telegram.py (new), docker-compose.test.yml.
+- Next: `make ci`, then the scripted session on the test Telegram account with the user.
+
+## 2026-12-19: S28.9 part 2, scripted session on the test account (stage/s28-telegram)
+
+- Asked: "yes start it on my mac and lets test it" (the user chose a local run with a quick tunnel instead of the shared tunnel or the Oracle server).
+- Done: the app ran on the Mac without the shared `cloudflared`, with a quick tunnel to the webhook; `set-webhook` pointed the test bot there; the user connected the bot with the Terminal step (one test person's chat) and approved the account in the dashboard. Steps A to I all passed (results in `Docs/telegram-feasibility.md`): greeting with name and buttons, buttons, both voice formats, a language switch, a customer photo and a request for a person handed off silently and stayed unread, a staff reply took over, Return to bot, a picture and a recording, and a disconnect that paused the account and resumed after approving the new connection. 7 replies, 7 read marks, no errors, no token in logs.
+- Fixed from the session: turned-off connections are no longer listed under Telegram accounts waiting; the Spend refusal and the runbook say that a reconnected account must be approved again.
+- Files: app/dashboard/pages_ui.py, app/budget/blockers.py, tests/integration/test_telegram_dashboard.py, tests/integration/test_telegram_connections.py, Docs/runbook.md, Docs/telegram-feasibility.md.
+- Next: clean up the local test (disconnect the bot, remove its webhook, stop the local app and the quick tunnel, delete the private file), then the stage gate (code review, merge into main, tag `stage-28`).
+
+## 2026-12-20: Greeting phrases, and S28 code on the Oracle server
+
+- Asked: "why when i send ih, it get queued and when i said hii i gt the reply", then "yes add them to both telegram and facebook. then push it to orecal".
+- Why: GREETING had no fixed phrase for that text, so Jev chose. "Hi" came back as medium suitability (MODEL_WEAK, to staff); "Hii" came back as high (GREETING sent).
+- Local data only (no code change): GREETING on the Telegram account `tg:1246285709` and the Facebook test Page `1346657208541714` now has the fixed phrases hi, hii, hello, hey, and ayubowan (new versions saved through `save_version`). The Telegram account also got the Facebook test Page's 18 messages and language settings (translate-first left off).
+- Oracle server: deployed `stage/s28-telegram` (e6da85d) with `scripts/oracle-deploy.sh`. Migration 0013 ran, and all services are healthy. Telegram stays off there (empty bot token). `https://hooks-test.etabets.com/webhooks/telegram` returns 404 until the other developers add that path to the tunnel. The Foundry Page on Oracle already has hi, hello, and hey (HELLO) and hii (WELCOME), so its messages were not changed.
+- Next: the Cloudflare path for `/webhooks/telegram`; then put the bot token on the server, point the bot's webhook there, and set up the Telegram account's messages on Oracle.
+
+## 2026-12-20: S28 merged into main
+
+- Asked: "merge both" (S28 and S30).
+- Done: S28 progress row set to done; merged into `main` with `--no-ff` and tagged `stage-28`. The full gate (unit, integration, acceptance T23) passed on this code, also inside the S30 branch. A separate `/code-review` of S28 was not run before the merge, because the user asked to merge now.
+- Files: Docs/implementation-plan.md, backlog.md.

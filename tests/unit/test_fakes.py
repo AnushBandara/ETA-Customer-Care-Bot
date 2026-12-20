@@ -347,3 +347,22 @@ def test_serve_any_app():
         assert httpx.get(f"{url}/ping").json() == {"pong": True}
     with pytest.raises(httpx.ConnectError):
         httpx.get(f"{url}/ping", timeout=1)
+
+
+def test_telegram_customer_bot_methods(fake_telegram):
+    base = f"{fake_telegram.url}/botT"
+    photo = httpx.post(f"{base}/sendPhoto", data={"chat_id": "5", "business_connection_id": "c"},
+                       files={"photo": ("a.jpg", b"jpeg")}).json()  # fmt: skip
+    file_id = photo["result"]["photo"][0]["file_id"]
+    again = httpx.post(f"{base}/sendPhoto", json={"chat_id": "5", "photo": file_id}).json()
+    assert again["result"]["photo"][0]["file_id"] == file_id
+    voice = httpx.post(f"{base}/sendVoice", json={"chat_id": "5", "voice": "v1"}).json()
+    assert voice["result"]["voice"] == {"file_id": "v1"}
+    upload = fake_telegram.calls("/sendPhoto")[0]["body"]
+    assert upload == {"chat_id": "5", "business_connection_id": "c",
+                      "photo": {"filename": "a.jpg", "size": 4}}  # fmt: skip
+    read = httpx.post(f"{base}/readBusinessMessage", json={"chat_id": 5, "message_id": 1})
+    assert read.json() == {"ok": True, "result": True}
+    info = httpx.post(f"{base}/getWebhookInfo", json={}).json()
+    assert info["result"]["pending_update_count"] == 0
+    assert httpx.post(f"{base}/unknownMethod", json={}).status_code == 404

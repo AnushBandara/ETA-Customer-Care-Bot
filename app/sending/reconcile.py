@@ -23,6 +23,7 @@ from app.handoff.labels import set_label
 from app.jobs.celery_app import app
 from app.jobs.locks import conversation_lock
 from app.review.review import create_for
+from app.telegram.read import queue_read
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ def mark_sent(session: Session, outbound: OutboundMessage, mid: str | None) -> b
     conv.last_bot_message_id, conv.last_bot_sent_at = outbound.message_id, now
     session.get(Decision, outbound.decision_id).status = "sent"
     create_for(session, outbound)
+    queue_read(session, outbound, conv.page_id)  # an answered Telegram chat is read (§32.7)
     version = session.get(MessageVersion, outbound.message_version_id or 0)
     if version is not None and version.link_message:
         set_label(session, conv.id, LINK_SENT, True)
