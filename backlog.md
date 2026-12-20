@@ -1145,3 +1145,11 @@ Follow `Docs/implementation-plan.md`:
 - Tests: schema constraint and default tests, model DDL, env example, compose ports. Unit suite and the sending, media, and webhook integration tests pass.
 - Files: migrations/versions/0014_fbweb.py (new), app/db/models/pages.py, app/config.py, app/fbweb/__init__.py (new), app/intake/ingest.py, app/sending/authorize.py, app/sending/dispatch.py, app/sending/media_upload.py, docker-compose.yml, scripts/dev-secrets.sh, tests/integration/test_schema.py, tests/unit/test_db_models.py, tests/unit/test_env_example.py, tests/unit/test_dashboard.py.
 - Next: S30.4 (the bridge's endpoints, events, and heartbeat).
+
+## 2026-12-20: S30.4 bridge endpoints, events, heartbeat, and modes (stage/s30-fbweb)
+
+- Done: `app/fbweb/routes.py` on the webhook app under `/webhooks/fbweb/{page}/` (events, commands/next, commands/{id}/result, media/{id}, heartbeat; `X-Fbweb-Secret` checked, 404 when the secret is unset). `app/fbweb/events.py` turns read bubbles into intake events (`source_key = web:<mid>`; temporary ids skipped). `app/fbweb/commands.py`: the command queue (oldest first, never started after its deadline), results (a handoff mark is tried 3 times; `auth` or `permission` opens WEB_LOGIN or WEB_BROKEN and goes back to test), the heartbeat (a new session, a lost login, or a changed screen goes back to test and drops waiting work), and the dashboard actions (Start needs a test reply sent in this login and a fresh bridge; choose test chat; send test; delays). Migration 0014 also adds `pages.fbweb_state`. Pause help and alert wording cover WEB_LOGIN and WEB_BROKEN.
+- Fixed while testing: the media endpoint used a loader option on a column query.
+- Tests: new `tests/unit/test_fbweb_events.py`, new `tests/integration/test_fbweb_webhook.py` (26 tests). Unit 1,337 and integration 800 pass. The test database was re-migrated by hand for the changed 0014.
+- Files: app/fbweb/commands.py, events.py, routes.py (new), app/webhook/main.py, migrations/versions/0014_fbweb.py, app/db/models/pages.py, app/db/models/budget.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, Docs/technical-design.md, tests/conftest.py, tests/unit/test_screens.py, the two new tests, backlog.md.
+- Next: S30.5 (sending through the bridge in the send job).

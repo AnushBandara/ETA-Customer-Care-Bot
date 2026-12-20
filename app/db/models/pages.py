@@ -74,6 +74,8 @@ class Page(Base):
     fbweb_session: Mapped[str | None]
     fbweb_test_ok_at: Mapped[datetime | None]
     fbweb_delays: Mapped[Any | None]
+    # The bridge's last report: state, logged in, last inbox read, last error, recent chats.
+    fbweb_state: Mapped[Any | None]
 
 
 class PageLabel(Base):

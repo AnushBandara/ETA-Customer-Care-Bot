@@ -55,8 +55,15 @@ BLOCKER_HELP = {
     "secrets/telegram_customer_bot_token.txt, restart, then resolve.",
     "TG_DISCONNECTED": "The Telegram account turned the bot off or took away its right to "
     "reply. Turn it back on in Telegram (Business, Chatbots), then resolve.",
+    "WEB_LOGIN": "The Facebook browser is logged out or Facebook asked for a check. Log in again "
+    "on the bridge computer, do the start check on the Pages screen, then resolve.",
+    "WEB_BROKEN": "Facebook changed its screen, so the browser cannot find what it needs. A "
+    "developer updates the bridge; then do the start check and resolve.",
 }
-OPERATIONAL = frozenset({"META_AUTH", "META_PERMISSION", "RESTORED", "TG_AUTH", "TG_DISCONNECTED"})
+OPERATIONAL = frozenset({
+    "META_AUTH", "META_PERMISSION", "RESTORED", "TG_AUTH", "TG_DISCONNECTED", "WEB_LOGIN",
+    "WEB_BROKEN",
+})  # fmt: skip
 
 router = APIRouter()
 

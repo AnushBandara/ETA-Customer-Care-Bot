@@ -1,5 +1,6 @@
-"""The public webhook app: GET and POST /webhooks/meta (design §7.1, MSG-01, MSG-02), and
-POST /webhooks/telegram (design §32.5, TG-01).
+"""The public webhook app: GET and POST /webhooks/meta (design §7.1, MSG-01, MSG-02),
+POST /webhooks/telegram (design §32.5, TG-01), and the browser bridge's /webhooks/fbweb/
+(design §33, WEB-02).
 
 No Graph API or model calls happen here [REL-03]. Events are committed before the 200.
 """
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from app import logging as app_logging
 from app.config import get_settings
+from app.fbweb.routes import router as fbweb_router
 from app.intake.ingest import ingest_batch
 from app.meta.parse import to_events
 from app.meta.signature import verify
@@ -38,6 +40,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.include_router(fbweb_router)
 
 
 @app.get(PATH)

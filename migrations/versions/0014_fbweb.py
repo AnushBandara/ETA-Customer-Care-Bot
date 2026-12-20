@@ -32,6 +32,7 @@ def upgrade() -> None:
     op.add_column("pages", sa.Column("fbweb_session", sa.Text))
     op.add_column("pages", sa.Column("fbweb_test_ok_at", sa.DateTime(timezone=True)))
     op.add_column("pages", sa.Column("fbweb_delays", JSONB))
+    op.add_column("pages", sa.Column("fbweb_state", JSONB))  # the bridge's last report
     op.create_table(
         "fbweb_commands",
         sa.Column("id", sa.BigInteger, sa.Identity(always=True), primary_key=True),
@@ -62,7 +63,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("fbweb_commands")
-    for column in ("fbweb_delays", "fbweb_test_ok_at", "fbweb_session", "fbweb_test_psid"):
+    for column in (
+        "fbweb_state",
+        "fbweb_delays",
+        "fbweb_test_ok_at",
+        "fbweb_session",
+        "fbweb_test_psid",
+    ):
         op.drop_column("pages", column)
     op.drop_constraint("fbweb_mode", "pages", type_="check")
     op.drop_column("pages", "fbweb_mode")

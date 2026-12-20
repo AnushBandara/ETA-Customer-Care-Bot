@@ -94,6 +94,8 @@ BLOCKER_WORDS = {
     "META_PERMISSION": "a Facebook permission is missing",
     "TG_AUTH": "Telegram refused the customer bot's token",
     "TG_DISCONNECTED": "the Telegram account disconnected the bot",
+    "WEB_LOGIN": "the Facebook browser needs a new login",
+    "WEB_BROKEN": "the Facebook browser cannot find its way on the screen",
     "RESTORED": "the database was just restored",
 }
 
