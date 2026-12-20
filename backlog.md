@@ -1104,3 +1104,9 @@ Follow `Docs/implementation-plan.md`:
 - Local data only (no code change): GREETING on the Telegram account `tg:1246285709` and the Facebook test Page `1346657208541714` now has the fixed phrases hi, hii, hello, hey, and ayubowan (new versions saved through `save_version`). The Telegram account also got the Facebook test Page's 18 messages and language settings (translate-first left off).
 - Oracle server: deployed `stage/s28-telegram` (e6da85d) with `scripts/oracle-deploy.sh`. Migration 0013 ran, and all services are healthy. Telegram stays off there (empty bot token). `https://hooks-test.etabets.com/webhooks/telegram` returns 404 until the other developers add that path to the tunnel. The Foundry Page on Oracle already has hi, hello, and hey (HELLO) and hii (WELCOME), so its messages were not changed.
 - Next: the Cloudflare path for `/webhooks/telegram`; then put the bot token on the server, point the bot's webhook there, and set up the Telegram account's messages on Oracle.
+
+## 2026-12-20: S28 merged into main
+
+- Asked: "merge both" (S28 and S30).
+- Done: S28 progress row set to done; merged into `main` with `--no-ff` and tagged `stage-28`. The full gate (unit, integration, acceptance T23) passed on this code, also inside the S30 branch. A separate `/code-review` of S28 was not run before the merge, because the user asked to merge now.
+- Files: Docs/implementation-plan.md, backlog.md.

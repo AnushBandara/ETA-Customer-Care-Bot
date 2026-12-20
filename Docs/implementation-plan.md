@@ -49,7 +49,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S26 | Translate first | M | S21, S24 | done (off by default; comparison in `Docs/model-evaluation.md`) |
 | S27 | Language detector | M | S26 | done |
 | B4 | **[HUMAN]** Telegram accounts and bots | | none | todo |
-| S28 | Telegram Business | L | S27, B4.1 | todo |
+| S28 | Telegram Business | L | S27, B4.1 | done 2026-12-20 (scripted session passed; merged at the user's request) |
 | S29 | Telegram rules-only pilot | S | S28, B4.2 | todo |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
