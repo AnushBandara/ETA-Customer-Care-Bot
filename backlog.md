@@ -1153,3 +1153,11 @@ Follow `Docs/implementation-plan.md`:
 - Tests: new `tests/unit/test_fbweb_events.py`, new `tests/integration/test_fbweb_webhook.py` (26 tests). Unit 1,337 and integration 800 pass. The test database was re-migrated by hand for the changed 0014.
 - Files: app/fbweb/commands.py, events.py, routes.py (new), app/webhook/main.py, migrations/versions/0014_fbweb.py, app/db/models/pages.py, app/db/models/budget.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, Docs/technical-design.md, tests/conftest.py, tests/unit/test_screens.py, the two new tests, backlog.md.
 - Next: S30.5 (sending through the bridge in the send job).
+
+## 2026-12-20: S30.5 sending through the bridge (stage/s30-fbweb)
+
+- Done: new `app/fbweb/client.py`. A send adds a command and waits for the bridge's result: done gives the message id; not taken in time is cancelled and retried; taken with no result is uncertain (staff, never resent); a reset back to test hands off; a chat outside the mode is refused. Buttons become a numbered list (after a file, as `after_text` in the same command). The send job (`app/sending/dispatch.py`) picks the bridge for browser Pages.
+- Decision (default, not asked): the worker stops a job after 45 s, so the plan's 90 s wait became 15 s to take a send and 25 s to finish it, and each wait inside a send is capped at 8 s (inbox checks and breaks may be longer). Plan updated.
+- Tests: 13 new integration tests in `tests/integration/test_fbweb_webhook.py`, new `tests/unit/test_fbweb_send.py`. Unit 1,339 and integration 813 pass.
+- Files: app/fbweb/client.py (new), app/fbweb/commands.py, app/sending/dispatch.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/unit/test_fbweb_send.py (new), backlog.md.
+- Next: S30.6 (typed numbers and button words count as taps; the editor's length check with the list).

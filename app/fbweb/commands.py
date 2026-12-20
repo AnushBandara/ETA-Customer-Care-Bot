@@ -23,7 +23,11 @@ from app.jobs.heartbeats import record_heartbeat
 
 log = logging.getLogger(__name__)
 
-SEND_DEADLINE = timedelta(seconds=90)  # long enough for the random delays (plan §5.4)
+# A send job waits in a worker that is stopped after 45 s, so: taken within 15 s, done 25 s
+# after being taken. A late take is retried; a taken send with no result goes to staff.
+SEND_DEADLINE = timedelta(seconds=15)
+RUN_LIMIT = timedelta(seconds=25)
+TEST_DEADLINE = timedelta(minutes=2)  # nobody waits on the test reply
 MARK_DEADLINE = timedelta(minutes=10)
 MARK_ATTEMPTS = 3  # a handoff mark is tried this often, then given up quietly (plan §6)
 MARKS = ("mark_handoff", "label_remove")
@@ -45,7 +49,9 @@ DEFAULT_DELAYS: dict[str, list[float]] = {
     "break_every": [1200.0, 2400.0],
     "break_for": [30.0, 120.0],
 }
-MAX_DELAY = 3600.0
+MAX_DELAY = 3600.0  # the breaks
+MAX_ACTION_DELAY = 8.0  # one wait inside a send, so a send fits RUN_LIMIT
+LONG_DELAYS = ("inbox", "break_every", "break_for")
 
 
 class FbwebError(ValueError):
@@ -276,7 +282,7 @@ def send_test(session: Session, page_id: str, text: str, user_id: int) -> int:
     if not text:
         raise FbwebError("Write the test text.")
     payload = {"psid": page.fbweb_test_psid, "text": text[:500], "session": page.fbweb_session}
-    command_id = add(session, page_id, "send_test", payload)
+    command_id = add(session, page_id, "send_test", payload, deadline=TEST_DEADLINE)
     _audit(session, user_id, "fbweb_send_test", page_id)
     return command_id
 
@@ -290,8 +296,9 @@ def save_delays(
         if key not in DEFAULT_DELAYS:
             raise FbwebError(f"Unknown delay: {key}.")
         low, high = (float(v) for v in value)
-        if not 0 <= low <= high <= MAX_DELAY:
-            raise FbwebError(f"Each range needs 0 ≤ from ≤ to ≤ {MAX_DELAY:.0f} seconds ({key}).")
+        top = MAX_DELAY if key in LONG_DELAYS else MAX_ACTION_DELAY
+        if not 0 <= low <= high <= top:
+            raise FbwebError(f"Each range needs 0 ≤ from ≤ to ≤ {top:g} seconds ({key}).")
         clean[key] = [low, high]
     page.fbweb_delays = clean or None
     _audit(session, user_id, "fbweb_delays", page_id)

@@ -6,9 +6,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.db.session import get_engine, transaction
+from app.fbweb import client as fbweb_client
 from app.fbweb import commands
 from app.fbweb.commands import FbwebError
 from app.jobs import tasks
+from app.meta import errors
 from app.webhook.main import app
 
 client = TestClient(app)
@@ -334,3 +336,105 @@ def test_send_test_needs_a_session_and_test_mode(page, admin):
     set_mode_raw("off")
     with transaction() as session, pytest.raises(FbwebError, match="Test"):
         commands.send_test(session, PAGE, "hi", admin)
+
+
+def test_action_delays_are_capped(page, admin):
+    with transaction() as session, pytest.raises(FbwebError, match="8 seconds"):
+        commands.save_delays(session, PAGE, {"typing": [1, 9]}, admin)
+    with transaction() as session:
+        commands.save_delays(session, PAGE, {"break_for": [60, 600]}, admin)
+
+
+# ---- Sending through the bridge (plan §5.1) ------------------------------------------
+
+
+@pytest.fixture
+def bridge(monkeypatch):
+    """Plays the bridge once, at the sender's first look at the result."""
+    steps = []
+
+    def fake_sleep(_seconds):
+        if steps:
+            steps.pop(0)()
+
+    monkeypatch.setattr(fbweb_client.time, "sleep", fake_sleep)
+    return steps
+
+
+def newest() -> int:
+    return sql("SELECT max(id) FROM fbweb_commands WHERE page_id = :p", p=PAGE).scalar()
+
+
+def answer(**body):
+    def step():
+        claim()
+        result(newest(), **body)
+
+    return step
+
+
+def test_send_ok_returns_the_mid(page, bridge):
+    bridge.append(answer(outcome="ok", mid="mid.$sent"))
+    outcome, mid = fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)
+    assert (outcome.kind, mid) == (errors.OK, "mid.$sent")
+    assert command(newest()).payload == {"psid": TESTER, "text": "Hi"}
+
+
+def test_send_ok_without_mid_is_uncertain(page, bridge):
+    bridge.append(answer(outcome="ok"))
+    assert fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)[0].kind == errors.UNCERTAIN
+
+
+@pytest.mark.parametrize(("given", "kind"), [
+    ("auth", errors.AUTH), ("permission", errors.PERMISSION),
+    ("permanent", errors.PERMANENT), ("uncertain", errors.UNCERTAIN),
+    ("something", errors.PERMANENT),
+])  # fmt: skip
+def test_send_failures_map(page, bridge, given, kind):
+    bridge.append(answer(outcome=given))
+    assert fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)[0].kind == kind
+
+
+def test_send_not_taken_in_time_is_retryable(page, bridge):
+    bridge.append(lambda: sql(
+        "UPDATE fbweb_commands SET deadline = now() - interval '1 second' WHERE id = :i",
+        i=newest(),
+    ))  # fmt: skip
+    outcome, _ = fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)
+    assert (outcome.kind, outcome.reason) == (errors.RETRYABLE, "fbweb_late")
+    assert command(newest()).status == "cancelled"
+
+
+def test_send_taken_without_result_is_uncertain(page, bridge):
+    def stuck():
+        claim()
+        sql("UPDATE fbweb_commands SET claimed_at = now() - interval '1 minute' WHERE id = :i",
+            i=newest())  # fmt: skip
+
+    bridge.append(stuck)
+    outcome, _ = fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)
+    assert (outcome.kind, outcome.reason) == (errors.UNCERTAIN, "fbweb_no_result")
+
+
+def test_send_dropped_by_a_reset_hands_off(page, bridge):
+    bridge.append(lambda: beat(session="new"))
+    outcome, _ = fbweb_client.send_text(PAGE, None, TESTER, "Hi", None)
+    assert (outcome.kind, outcome.reason) == (errors.PERMANENT, "fbweb_reset")
+
+
+def test_send_refused_outside_the_mode(page, bridge):
+    outcome, _ = fbweb_client.send_text(PAGE, None, OTHER, "Hi", None)  # test mode, not tester
+    assert (outcome.kind, outcome.reason) == (errors.PERMANENT, "fbweb_not_allowed")
+    assert newest() is None
+
+
+def test_buttons_become_a_numbered_list(page, bridge):
+    buttons = [{"title": "Download link", "payload": "BTN:a"},
+               {"title": "How to register", "payload": "BTN:b"}]  # fmt: skip
+    bridge.append(answer(outcome="ok", mid="mid.$1"))
+    fbweb_client.send_text(PAGE, None, TESTER, "Hello", buttons)
+    assert command(newest()).payload["text"] == "Hello\n\n1. Download link\n2. How to register"
+    bridge.append(answer(outcome="ok", mid="mid.$2"))
+    fbweb_client.send_file(PAGE, None, TESTER, 7, "image", buttons)
+    payload = command(newest()).payload
+    assert payload["media_id"] == 7 and payload["after_text"].startswith("1. Download link")

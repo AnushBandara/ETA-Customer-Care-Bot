@@ -22,6 +22,7 @@ from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
+from app.fbweb import client as fbweb_client
 from app.fbweb import is_fbweb_page, uses_graph
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import ClaimLost, complete, retry_later
@@ -123,6 +124,8 @@ def send(ready: Dispatch, part: int | None = None) -> tuple[errors.Outcome, str 
     """Send the reply, or one bubble of a reply with files."""
     if is_telegram_page(ready.page_id):
         return send_telegram(ready, part)
+    if is_fbweb_page(ready.page_id):
+        return send_fbweb(ready, part)
     try:
         client = meta_graph.graph(ready.page_id)
     except TokenKeyError:  # the token cannot be read: an admin must fix the key (§26.2)
@@ -198,6 +201,22 @@ def send_telegram(ready: Dispatch, part: int | None) -> tuple[errors.Outcome, st
         except Exception:  # the reply went out; the next one uploads the file again
             log.exception("saving file_id for media %s failed", bubble["media_id"])
     return outcome, mid
+
+
+def send_fbweb(ready: Dispatch, part: int | None) -> tuple[errors.Outcome, str | None]:
+    """The same as send, typed by the browser bridge (design §33). Buttons become a
+    numbered list; files come from the bot, so there is no saved copy to refuse."""
+    if part is None:
+        return fbweb_client.send_text(
+            ready.page_id, None, ready.psid, ready.text, ready.quick_replies
+        )
+    bubble, last = ready.parts[part], part == len(ready.parts) - 1
+    replies = ready.quick_replies if last else None
+    if bubble["type"] == "text":
+        return fbweb_client.send_text(ready.page_id, None, ready.psid, bubble["text"], replies)
+    return fbweb_client.send_file(
+        ready.page_id, None, ready.psid, bubble["media_id"], bubble["kind"], replies
+    )
 
 
 def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, mid) -> Next:

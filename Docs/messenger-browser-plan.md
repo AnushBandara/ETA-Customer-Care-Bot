@@ -130,11 +130,11 @@ The staff account is shared with a person, so Business Suite shows the same send
 
 A new table `fbweb_commands`. One `send_message` call:
 
-1. Adds a command (`send_text`, with the chat id and text) with a deadline 90 seconds ahead (long enough for the random delays of §5.4), and commits.
+1. Adds a command (`send_text`, with the chat id and text) with a deadline 15 seconds ahead, and commits. The send job runs in a worker that is stopped after 45 seconds, so one bubble must fit: taken within 15 seconds, finished within 25 seconds of being taken. Each wait inside a send (clicks, reading, typing, between bubbles) is at most 8 seconds, so a send fits; only the inbox checks and the breaks may be longer.
 2. Checks every half second for its result.
 3. **Done:** returns `ok`.
 4. **Deadline passed and the bridge never took it:** cancels it in one update (`WHERE status = 'waiting'`). Nothing was typed, so this is `retryable`.
-5. **The bridge took it but gave no result:** `uncertain`. It goes to staff and is never sent again (as Telegram, §32.6).
+5. **The bridge took it but gave no result within 25 seconds:** `uncertain`. It goes to staff and is never sent again (as Telegram, §32.6).
 
 The bridge never starts a command after its deadline. So a late bridge cannot type a reply the bot already gave up on.
 
@@ -304,8 +304,8 @@ These would be added to the implementation plan as B5, S30, and S31.
 | 30.1 | **Checks on the test Page first**, with a throwaway script (`scripts/fbweb_probe.py`, not shipped), the staff account, and a tester's account as the customer. Answer the questions in §10.1. Record what was found, with names and ids removed. **Stop and ask the user** if check 1, 3, 4, or 6 fails. Adjust this plan for any other difference. | `Docs/fbweb-feasibility.md` |
 | 30.2 | Move this plan into the requirements (new WEB IDs, version 2.12) and the technical design (new §33, version 1.42); add B5, S30, S31 to the implementation plan. Save old copies first. | updated docs |
 | 30.3 | Migration 0014 (§7.1), the secret setting, and the blocker kinds. Publish the webhook on `127.0.0.1:8001` in Compose for a bridge on the same computer. Test the migration on a copy of the dev database: other Pages unchanged. | migration, config |
-| 30.4 | Endpoints (§7.2), bubble normalization, and the heartbeat. Fake inbox page. | |
-| 30.5 | `app/fbweb/client.py`: the command queue with the deadline and cancel rules (§5.1), files by download (§5.2), and the channel choice in the send handler. | |
+| 30.4 | Endpoints (§7.2), bubble normalization, and the heartbeat. Fake inbox page. | Done 2026-12-20 (the fake inbox page moves to 30.8 with the bridge) |
+| 30.5 | `app/fbweb/client.py`: the command queue with the deadline and cancel rules (§5.1), files by download (§5.2), and the channel choice in the send handler. | Done 2026-12-20 (15 s to take, 25 s to finish) |
 | 30.6 | Buttons as a numbered list in sending, the number and button-words matching before rules (§5.3), and the editor's length check. | |
 | 30.7 | Handoff and Return to bot commands (§6). Alerts and Spend wording (§7.3). The modes and the start check (§4.4). | |
 | 30.8 | The bridge (§4): login command, loop, `selectors.py`, local memory, speed limit, heartbeat, session id, typing and files, and the random delays (§5.4). | |
