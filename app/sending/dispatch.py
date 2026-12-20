@@ -22,6 +22,7 @@ from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.jobs import Job
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
+from app.fbweb import is_fbweb_page, uses_graph
 from app.handoff.handoff import open_handoff
 from app.jobs.claims import ClaimLost, complete, retry_later
 from app.jobs.locks import conversation_lock
@@ -48,6 +49,7 @@ RATE_LIMIT_MAX_DELAY = 60.0
 RATE_LIMIT = "rate_limit"
 BLOCKERS = {errors.AUTH: "META_AUTH", errors.PERMISSION: "META_PERMISSION"}
 TG_BLOCKERS = {errors.AUTH: "TG_AUTH", errors.PERMISSION: "TG_DISCONNECTED"}
+WEB_BLOCKERS = {errors.AUTH: "WEB_LOGIN", errors.PERMISSION: "WEB_BROKEN"}
 SHORT_WAIT = 5  # a later bubble waits once for a 429 this short (§32.6)
 
 
@@ -228,7 +230,11 @@ def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, m
     outbound.status = "failed"
     if outcome.kind in BLOCKERS:  # a bad token or permission pauses that Page
         page_id = session.get(Conversation, outbound.conversation_id).page_id
-        kinds = TG_BLOCKERS if is_telegram_page(page_id) else BLOCKERS
+        kinds = (
+            TG_BLOCKERS if is_telegram_page(page_id)
+            else WEB_BLOCKERS if is_fbweb_page(page_id)
+            else BLOCKERS
+        )  # fmt: skip
         open_blocker(session, kinds[outcome.kind], f"Send API: {_detail(outcome)}", page_id=page_id)
     reason = "STALE_MESSAGE" if outcome.reason == "outside_window" else "SEND_FAILED"
     hand_off(session, outbound, reason)
@@ -378,8 +384,8 @@ def lookup_name_if_needed(row) -> None:
     """If the reply uses {first_name} and the name was never looked up, try once now."""
     if row is None or row.status != "queued" or row.first_name_at is not None:
         return
-    if is_telegram_page(row.page_id):
-        return  # Telegram gives the name with each message; there is no lookup
+    if not uses_graph(row.page_id):
+        return  # Telegram and the browser give the name with each message; there is no lookup
     text = ((row.variants or {}).get(row.language) or {}).get("text") or ""
     if PLACEHOLDER in text:
         fetch_first_name(row.id, row.page_id, row.psid)

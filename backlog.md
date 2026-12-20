@@ -1138,3 +1138,10 @@ Follow `Docs/implementation-plan.md`:
 - Files: the three docs and their old copies, futurework.md, backlog.md.
 - Next: S30.3 (migration 0014, secret setting, Compose port).
 
+
+## 2026-12-20: S30.3 schema, secret, and port (stage/s30-fbweb)
+
+- Done: migration 0014 (`pages.channel` allows `fbweb`; `pages.fbweb_mode`, `fbweb_test_psid`, `fbweb_session`, `fbweb_test_ok_at`, `fbweb_delays`; table `fbweb_commands` with kind and status checks and a waiting index). Models match. `FBWEB_SECRET` from `secrets/fbweb_secret.txt` (made by `scripts/dev-secrets.sh`; empty keeps the endpoints off). Compose publishes the webhook on `127.0.0.1:8001` only. New `app/fbweb/__init__.py` with `is_fbweb_page` and `uses_graph`: profile lookups, Meta file copies, and media warm-up now skip browser Pages as they skip Telegram Pages. Send results `auth` and `permission` on a browser Page open `WEB_LOGIN` and `WEB_BROKEN`.
+- Tests: schema constraint and default tests, model DDL, env example, compose ports. Unit suite and the sending, media, and webhook integration tests pass.
+- Files: migrations/versions/0014_fbweb.py (new), app/db/models/pages.py, app/config.py, app/fbweb/__init__.py (new), app/intake/ingest.py, app/sending/authorize.py, app/sending/dispatch.py, app/sending/media_upload.py, docker-compose.yml, scripts/dev-secrets.sh, tests/integration/test_schema.py, tests/unit/test_db_models.py, tests/unit/test_env_example.py, tests/unit/test_dashboard.py.
+- Next: S30.4 (the bridge's endpoints, events, and heartbeat).

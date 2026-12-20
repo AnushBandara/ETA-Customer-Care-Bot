@@ -9,7 +9,7 @@ ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 # Supplied only as Docker secret files, never through .env.
 SECRET_FILE_ONLY = {
     "PG_PASSWORD", "REDIS_PASSWORD", "PAGE_TOKEN_KEY",
-    "TELEGRAM_CUSTOMER_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
+    "TELEGRAM_CUSTOMER_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "FBWEB_SECRET",
 }  # fmt: skip
 
 

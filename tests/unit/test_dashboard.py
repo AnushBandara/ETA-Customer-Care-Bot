@@ -147,11 +147,13 @@ def test_caddyfile_headers_and_proxy():
     assert "unsafe-inline" not in caddy
 
 
-def test_compose_publishes_only_caddy():
+def test_compose_publishes_only_caddy_and_local_webhook():
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     services = compose["services"]
     published = {name for name, s in services.items() if s.get("ports")}
-    assert published == {"caddy"}
+    assert published == {"caddy", "webhook"}
+    # The browser bridge on this computer only (design §33): never another interface.
+    assert services["webhook"]["ports"] == ["127.0.0.1:8001:8001"]
     # The LAN address and loopback (design §3.2). With LAN_IP unset both are loopback, which
     # Compose merges into one binding, so an empty value never means every interface.
     assert services["caddy"]["ports"] == ["${LAN_IP:-127.0.0.1}:443:443", "127.0.0.1:443:443"]

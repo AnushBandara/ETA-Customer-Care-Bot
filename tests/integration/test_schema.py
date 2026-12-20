@@ -226,6 +226,20 @@ def test_tg_read_job_kind_allowed(db):
     assert not violates(db, sql)
 
 
+def test_fbweb_page_and_command_allowed(db):
+    db.execute(text("INSERT INTO pages (id, name, channel) VALUES ('fbweb:9', 'B', 'fbweb')"))
+    row = db.execute(text("SELECT fbweb_mode FROM pages WHERE id = 'fbweb:9'")).one()
+    assert row.fbweb_mode == "off"
+    db.execute(
+        text(
+            "INSERT INTO fbweb_commands (page_id, kind, payload, deadline) "
+            "VALUES ('fbweb:9', 'send_text', '{\"psid\": \"1\"}', now())"
+        )
+    )
+    cmd = db.execute(text("SELECT status, attempts FROM fbweb_commands")).one()
+    assert (cmd.status, cmd.attempts) == ("waiting", 0)
+
+
 def test_job_idempotency_key_unique(db):
     sql = "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('decide', 'inbound', 'decide:1')"
     assert not violates(db, sql)
@@ -242,6 +256,11 @@ def test_job_idempotency_key_unique(db):
         "INSERT INTO pages (id, name, channel) VALUES ('p9', 'P', 'whatsapp')",
         "INSERT INTO telegram_connections (id, user_id, account_name, is_enabled, status) "
         "VALUES ('c1', 1, 'A', true, 'maybe')",
+        "INSERT INTO pages (id, name, fbweb_mode) VALUES ('p9', 'P', 'auto')",
+        f"INSERT INTO fbweb_commands (page_id, kind, payload, deadline) "  # noqa: S608
+        f"VALUES ('{P}', 'dance', '{{}}', now())",
+        f"INSERT INTO fbweb_commands (page_id, kind, payload, deadline, status) "  # noqa: S608
+        f"VALUES ('{P}', 'send_text', '{{}}', now(), 'lost')",
         "INSERT INTO jobs (kind, queue, idempotency_key) VALUES ('other', 'q', 'k')",
         "INSERT INTO users (email, name, role, password_hash) VALUES ('b@x', 'B', 'boss', 'x')",
         "INSERT INTO eval.runs (route) VALUES ('magic')",

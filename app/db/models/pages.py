@@ -1,4 +1,5 @@
-"""Pages, languages, each Page's label IDs, and Telegram connections (design §26.1, §32.4).
+"""Pages, languages, each Page's label IDs, Telegram connections, and browser commands
+(design §26.1, §32.4, §33).
 
 A Page's primary key is its Meta Page ID, the same text that conversations and events
 already carry as `page_id`, so no lookup sits between a webhook entry and its Page.
@@ -10,7 +11,7 @@ from typing import Any
 from sqlalchemy import ARRAY, CheckConstraint, ForeignKey, Index, LargeBinary, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, CreatedAt, UpdatedAt
+from app.db.base import Base, CreatedAt, IdPk, UpdatedAt
 
 BUILTIN_LANGUAGES = ("si", "si-Latn", "en")
 DEFAULT_HUMAN_LABEL = "Talk to a person"
@@ -36,12 +37,15 @@ class Page(Base):
         CheckConstraint(
             "language_detector IN ('words','ai_unsure','ai_always')", name="language_detector"
         ),
-        CheckConstraint("channel IN ('messenger','telegram')", name="channel"),
+        CheckConstraint("channel IN ('messenger','telegram','fbweb')", name="channel"),
+        CheckConstraint("fbweb_mode IN ('off','test','live')", name="fbweb_mode"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)  # the Meta Page ID, or tg:<user id>
+    # The Meta Page ID, tg:<user id>, or fbweb:<Meta Page ID> for a browser Page (§33).
+    id: Mapped[str] = mapped_column(primary_key=True)
     name: Mapped[str]
-    # messenger, or telegram: a Telegram business account (§32). A Telegram Page has no token.
+    # messenger, telegram (a Telegram business account, §32), or fbweb (answered through the
+    # Business Suite inbox in a browser, §33). Only messenger Pages have a token.
     channel: Mapped[str] = mapped_column(server_default="messenger")
     status: Mapped[str] = mapped_column(server_default="active")
     token_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)  # Fernet, §26.2
@@ -63,6 +67,13 @@ class Page(Base):
     start_message_key: Mapped[str | None]  # Get Started reply; none hands off (§9.3)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[CreatedAt]
+    # Browser Pages only (§33): off, test, or live; the chosen test chat; the bridge's login
+    # session; when a test reply was last sent in that session; the delay ranges.
+    fbweb_mode: Mapped[str] = mapped_column(server_default="off")
+    fbweb_test_psid: Mapped[str | None]
+    fbweb_session: Mapped[str | None]
+    fbweb_test_ok_at: Mapped[datetime | None]
+    fbweb_delays: Mapped[Any | None]
 
 
 class PageLabel(Base):
@@ -97,4 +108,37 @@ class TelegramConnection(Base):
     status: Mapped[str] = mapped_column(server_default="waiting")
     page_id: Mapped[str | None] = mapped_column(ForeignKey("pages.id"))
     updated_at: Mapped[UpdatedAt]
+    created_at: Mapped[CreatedAt]
+
+
+class FbwebCommand(Base):
+    """Work for the bridge of a browser Page (§33, plan §5.1): a send, the test reply, or a
+    handoff mark. The bridge takes the oldest waiting one; a sender waits for its result."""
+
+    __tablename__ = "fbweb_commands"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('send_text','send_file','send_test','mark_handoff','label_remove')",
+            name="kind",
+        ),
+        CheckConstraint(
+            "status IN ('waiting','running','done','failed','cancelled')", name="status"
+        ),
+        Index(
+            "fbweb_commands_waiting", "page_id", "id", postgresql_where=text("status = 'waiting'")
+        ),
+        Index("fbweb_commands_conversation", "conversation_id"),
+    )
+
+    id: Mapped[IdPk]
+    page_id: Mapped[str] = mapped_column(ForeignKey("pages.id"))
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id"))
+    kind: Mapped[str]
+    payload: Mapped[Any]  # chat id, text or media id; never the customer's name
+    status: Mapped[str] = mapped_column(server_default="waiting")
+    result: Mapped[Any | None]  # outcome and a short reason, never screen text
+    deadline: Mapped[datetime]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    claimed_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
     created_at: Mapped[CreatedAt]

@@ -18,13 +18,13 @@ from app.db.models.jobs import Job
 from app.db.models.media import MediaFile, PageMedia
 from app.db.models.messages import Message, MessageVersion
 from app.db.session import transaction
+from app.fbweb import uses_graph
 from app.jobs.claims import complete, create_job, retry_later
 from app.jobs.tasks import HANDLERS, backoff, publish_after_commit
 from app.messages.media import all_files
 from app.meta import errors
 from app.meta import graph as meta_graph
 from app.meta.tokens import TokenKeyError
-from app.telegram.parse import is_telegram_page
 
 log = logging.getLogger(__name__)
 
@@ -59,8 +59,9 @@ def ensure(page_id: str, media_ids: list[int]) -> dict[int, str]:
     """Upload any of these files the Page has no usable copy of. Raises UploadFailed."""
     with transaction() as session:
         have = fresh(session, page_id, media_ids)
-    if is_telegram_page(page_id):
-        return have  # Telegram has no upload without a send: the first send uploads (§32.6)
+    if not uses_graph(page_id):
+        # Telegram uploads with the first send (§32.6); the browser attaches the file (§33).
+        return have
     for media_id in media_ids:
         if media_id not in have:
             have[media_id] = upload(page_id, media_id)
@@ -134,8 +135,8 @@ def warm(session: Session, message: Message) -> None:
     version = session.get(MessageVersion, message.current_version_id or 0)
     if message.status != "enabled" or version is None or not all_files(version.variants):
         return
-    if is_telegram_page(message.page_id):
-        return  # nothing to warm: Telegram uploads with the first send
+    if not uses_graph(message.page_id):
+        return  # nothing to warm: no copy at Meta for Telegram or browser Pages
     # The day is in the key, so enabling the same version again on a later day warms again.
     key = f"media:{message.id}:{version.id}:{date.today().isoformat()}"
     job_id = create_job(session, "media_upload", QUEUE, key, ref_id=message.id)
