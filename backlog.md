@@ -946,7 +946,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
-- **Messenger by browser (temporary until Meta verification):** S30 is built and tested on branch `stage/s30-fbweb` (on top of the unmerged S28). Merge S28, then S30 into `main` and tag `stage-30`. Before S31 (the pilot on the real Page): the S30.1 next-day checks, and a live try of a language switch, a recording, and logging out on purpose.
+- **Messenger by browser (temporary until Meta verification):** S28 and S30 are merged into `main` (tags `stage-28`, `stage-30`). Before S31 (the pilot on the real Page): the S30.1 next-day checks, and a live try of a language switch, a recording, and logging out on purpose.
 - **Telegram Business (new, 2026-12-19):** first B4.1 from you (a spare SIM with a test Telegram account, a second phone as the customer, and a test customer bot in BotFather with Business Mode on). Then S28: its first task tests the open points on that account before any building. Then S29, the Telegram pilot, which may go live before Facebook.
 0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
@@ -1204,3 +1204,15 @@ Follow `Docs/implementation-plan.md`:
 - Tests: new T24 (`tests/acceptance/test_fbweb.py`, a fake bridge in the full test stack; the test stack gets `FBWEB_SECRET`), new `tests/integration/test_fbweb_sending.py`, more in the bridge, webhook, decide, pages and dashboard tests. Unit 1,350, integration 879, acceptance 40 pass, also after the review fixes.
 - Files: app/dashboard/pages_ui.py, app/fbweb/bridge.py, commands.py, inbox.py, selectors.py, taps.py, app/ops/purge.py, app/pages.py, app/sending/dispatch.py, docker-compose.test.yml, tests (above), Docs/messenger-browser-plan.md, Docs/fbweb-feasibility.md, Docs/implementation-plan.md, futurework.md, backlog.md.
 - Not done: merge into `main` and the `stage-30` tag wait for S28 to be merged (S30 is built on it).
+
+## 2026-12-20: S28 merged into main
+
+- Asked: "merge both" (S28 and S30).
+- Done: S28 progress row set to done; merged into `main` with `--no-ff` and tagged `stage-28`. The full gate (unit, integration, acceptance T23) passed on this code, also inside the S30 branch. A separate `/code-review` of S28 was not run before the merge, because the user asked to merge now.
+- Files: Docs/implementation-plan.md, backlog.md.
+
+## 2026-12-20: S30 merged into main
+
+- Asked: "merge both".
+- Done: S30 progress row set to done; `main` (with S28) merged into the branch, the backlog conflict kept both sides; S30 merged into `main` with `--no-ff` and tagged `stage-30`. Branches `stage/s28-telegram`, `stage/s30-fbweb` and `docs/messenger-browser-plan` deleted (all contained in `main`).
+- Files: Docs/implementation-plan.md, backlog.md.
