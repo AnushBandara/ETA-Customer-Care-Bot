@@ -20,7 +20,7 @@ PUBLIC_TABLES = {
     "handoffs", "label_definitions", "contact_labels", "milestones",
     "budget_periods", "model_attempts", "model_prices", "cap_changes", "reconciliations",
     "automation_blockers",
-    "languages", "pages", "page_labels", "telegram_connections",
+    "languages", "pages", "page_labels", "telegram_connections", "fbweb_commands",
     "media_files", "page_media",  # §27
     "users", "sessions", "login_attempts", "audit_log", "settings", "heartbeats", "alerts",
 }  # fmt: skip
@@ -79,7 +79,12 @@ def test_indexes(table, index, sql):
         ("button_payloads", "PRIMARY KEY (page_id, payload)"),
         ("page_labels", "PRIMARY KEY (page_id, label_key)"),
         ("pages", "CHECK (status IN ('active','removed'))"),
-        ("pages", "CHECK (channel IN ('messenger','telegram'))"),
+        ("pages", "CHECK (channel IN ('messenger','telegram','fbweb'))"),
+        ("pages", "CHECK (fbweb_mode IN ('off','test','live'))"),
+        ("pages", "fbweb_mode TEXT DEFAULT 'off' NOT NULL"),
+        ("fbweb_commands", "FOREIGN KEY(page_id) REFERENCES pages (id)"),
+        ("fbweb_commands", "status TEXT DEFAULT 'waiting' NOT NULL"),
+        ("fbweb_commands", "deadline TIMESTAMP WITH TIME ZONE NOT NULL"),
         ("pages", "channel TEXT DEFAULT 'messenger' NOT NULL"),
         ("telegram_connections", "CHECK (status IN ('waiting','approved','ignored'))"),
         ("telegram_connections", "FOREIGN KEY(page_id) REFERENCES pages (id)"),

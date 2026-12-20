@@ -134,7 +134,7 @@ def test_window_start(now, start, end, opened):
 
 def test_every_rule_has_a_severity():
     assert set(health.RULES) == {
-        "webhook_silent", "worker_down", "beat_down", "queue_stuck", "blocker_active",
+        "webhook_silent", "worker_down", "beat_down", "fbweb_down", "queue_stuck", "blocker_active",
         "send_failures", "label_permission", "budget_near_cap", "backup_failed", "review_backlog",
     }  # fmt: skip
     assert {severity for severity, _ in health.RULES.values()} == {"high", "medium", "low"}

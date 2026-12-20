@@ -24,6 +24,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "playwright==1.66.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     # wordfreq dependency. Pinned to a release at least two weeks old (supply-chain caution,
@@ -54,6 +55,8 @@ addopts = "--strict-markers --import-mode=importlib"
 [tool.coverage.run]
 source = ["app", "eval"]
 branch = true
+# Playwright's sync API runs in greenlets (the bridge tests, S30.8).
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 fail_under = 90

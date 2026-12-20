@@ -19,6 +19,7 @@ from app.db.models.handoffs import ContactLabel, Handoff, LabelDefinition, Miles
 from app.db.models.messages import Message, MessageVersion
 from app.db.models.users import User
 from app.db.session import transaction
+from app.fbweb import is_fbweb_page, uses_graph
 from app.handoff.handoff import return_paused
 from app.handoff.labels import set_label
 from app.jobs.claims import create_job
@@ -141,6 +142,7 @@ def conversation_page(request: Request, conversation_id: int, staff: Rep):
             "items": items, "kinds": milestone_kinds(session),
             "page_name": page_names(session).get(conv.page_id),
             "telegram": is_telegram_page(conv.page_id),
+            "fbweb": is_fbweb_page(conv.page_id),
         }  # fmt: skip
     return page(request, "conversation.html", staff, **context)
 
@@ -196,8 +198,8 @@ def refresh_name(conversation_id: int, staff: Rep):
         conv = session.get(Conversation, conversation_id)
         if conv is None:
             raise HTTPException(404, "No such conversation.")
-        if is_telegram_page(conv.page_id):
-            raise HTTPException(400, "Telegram gives the name with each message.")
+        if not uses_graph(conv.page_id):
+            raise HTTPException(400, "This channel gives the name with each message.")
         conv.first_name_at = None  # due now; a failed lookup still keeps the stored name
         stamp = int(now(session).timestamp())
         key = f"profile:{conversation_id}:staff:{stamp}"

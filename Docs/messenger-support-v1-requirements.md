@@ -1,7 +1,7 @@
 # Messenger Support Agent V1
 
 **Product and engineering requirements**  
-**Version** 2.11 draft · **Date** 19 December 2026  
+**Version** 2.12 draft · **Date** 20 December 2026  
 **Status** Ready for implementation and test-Page work. Production launch depends on the decisions in §12. Changes are listed in §13.  
 **Technical design** [technical-design.md](technical-design.md)
 
@@ -117,6 +117,26 @@ Customers write to the business's Telegram account, reached by its phone number.
 **TG-07 · What Telegram does not have.** No persistent menu, ice breakers, Get Started button, start message, or ad referral, and no Business Suite link. The language comes from detection, the remembered language, the Page's default language (LANG-06), or a button an admin adds to a message. A customer asks for a person in words or with a button. The Page screen hides the settings that do not apply.
 
 **TG-08 · Each account stands alone, and may go live first.** A Telegram account is a Page under PAGE-02 and PAGE-03: its own messages, buttons, triggers, languages, budget, and pause, and the shared staff, queues, review, and alerts. Admins can copy messages from a Facebook Page to it (MSG-CAT-02). A Telegram Page needs no Meta verification, so it may go live before the Facebook Pages (user, 2026-12-19).
+
+### 3.3 Messenger by browser (temporary)
+
+Until Meta verifies the business and approves the app (§12), a Facebook Page can be answered through the Meta Business Suite inbox in a normal Chrome window, driven by a plain script (the bridge). Full plan: `Docs/messenger-browser-plan.md`; checks on a test Page: `Docs/fbweb-feasibility.md` (user, 2026-12-20). It is removed when the Page moves to the API (S20).
+
+**WEB-01 · A browser Page.** An admin adds a Facebook Page as a browser Page. It works like any Page under PAGE-02 and PAGE-03: its own messages, buttons, triggers, languages, budget, and pause. It starts paused with no cap. Its customers are separate from the same Page's API customers later.
+
+**WEB-02 · The bridge.** A script on a computer the team controls drives a visible Chrome window, logged in with a staff account that manages the Page (user's choice, with the risk explained). No AI controls the browser. It reads new customer messages, gives them to the system, types the chosen replies, and reports a heartbeat. It only makes outgoing connections to the system, protected by a shared secret.
+
+**WEB-03 · Start check.** Each browser Page has a mode: Off, Test, or Live. Every new login, restart, or login or screen problem returns it to Test. In Test only a chosen test chat is read and answered. An admin sends a test reply to that chat, and **Start full automation** works only after a test reply was sent in this login. **Stop** returns to Test. Chats that waited during Test are left to staff.
+
+**WEB-04 · Human-like pace.** Every action waits a random time inside a range: clicks, opening a chat, reading before a reply, typing (with the typing dots), between bubbles, between inbox checks, and short breaks. An admin sets the ranges per Page. At most 20 sends a minute.
+
+**WEB-05 · Buttons as a numbered list.** The browser cannot send tap buttons. A message's buttons are shown as a numbered list at the end of its text. The customer's reply counts as a tap when it is only a listed number or exactly one button's words, after the bot's last message with buttons. It then passes every gate as a tap does (BTN-01).
+
+**WEB-06 · Silent handoff and the staff signal.** A handed-off chat is marked unread and gets the **Human Needed** label in Business Suite; a chat the bot answered is marked read. Return to bot removes the label. A message staff type takes over the chat, as for the API (§5).
+
+**WEB-07 · Safe sending.** A reply the bridge has not started by its deadline is cancelled and can be retried. A reply it started without a result is never sent again and goes to staff. A logged-out browser or a changed screen pauses only that Page with a clear reason and an alert; a silent bridge alerts after 2 minutes.
+
+**WEB-08 · What a browser Page does not have.** No Meta API labels or milestones, Messenger profile (menu, Get Started, ice breakers, start message), ad referrals, profile lookups, or tap buttons. The first name comes from the chat's header. Recordings arrive as voice messages.
 
 ## 4. Routing and predefined messages
 
@@ -376,6 +396,7 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 | T21 · Translate first | With translation on for a Page and language, a turn that reaches the model is translated to English first, the model receives the English text without the name, and the reply is the chosen message in the customer's language. Buttons and rules never trigger a translation. A translation failure, timeout, or unaffordable reservation falls back to the original text. Both requests appear in the Page's spend. The review item shows the translation. With the switch off, or for another language or Page, no translation request is made. The switch cannot be turned on without an evaluation run with translation. |
 | T22 · Language detector | With **Word lists**, no detection request is made. With **AI when unsure**, a confident local language makes no request and an unsure turn asks the AI; with **AI for every message**, every text turn asks. A Page language from the AI is used and recorded as found by the AI; `unknown`, a failure, a timeout, or no budget falls back to the local detector. A menu choice wins. The request carries no name and offers only the Page's languages. The detection cost counts toward the Page. |
 | T23 · Telegram Business | A connection appears in the dashboard and nothing is saved from it until an admin approves it; the new Telegram Page starts paused. A request without the right secret token saves nothing. A customer text gets its message as the business account, with the first name from the message, and the chat is then marked read. An image, a voice note, a sticker, or a request for a person hands off silently and the chat stays unread. A message staff type on the business account takes the conversation over; a message the bot sent never does. Buttons send their message when tapped (or are left out if step 1a showed taps do not arrive). A picture over 10 MB cannot be saved on a Telegram message. Disconnecting the bot or removing its reply right pauses only that Page and alerts. A second reply reuses the uploaded files. Facebook Pages behave exactly as before. The bot token never appears in logs. |
+| T24 · Messenger by browser | After a login nothing is answered; a test reply reaches the chosen chat, and Start turns on full automation. A greeting gets its reply with the name and the numbered list; a listed number and a button's words both act as a tap. An image or a request for a person hands off silently: no reply, the chat unread with the Human Needed label. A staff message takes over; Return to bot removes the label. A lost login pauses only that Page. A reply not started by its deadline is cancelled; one started with no result goes to staff and is never resent. |
 
 ## 12. Delivery order and launch decisions
 
@@ -401,6 +422,10 @@ Keep `inbound` and `send` on workers that label and profile backlogs cannot star
 **V1 is complete** when a new eligible customer message on any connected Page receives the correct predefined message in the right language, with the first name where the message uses it; an unsupported or unsafe message reaches the labeled human queue silently; every automated reply appears in the review queue; admins can add, edit, enable, and disable messages from the dashboard; the budget pause blocks every automated reply on a Page at its threshold; admins can connect another Page from the dashboard; a customer writing to a connected Telegram account gets the same behaviour, with handed-off chats left unread for staff; the local stack survives worker and Redis restarts without lost or duplicate sends; and operators can verify those outcomes from the dashboard and acceptance tests.
 
 ## 13. Changes
+
+### 2.12
+
+- Messenger by browser, temporary until Meta verification (§3.3, WEB-01 to WEB-08, test T24; user, 2026-12-20): a script drives Business Suite in Chrome with a staff account; a start check after every login; random delays; buttons as a numbered list; handoff by unread and the Human Needed label. The system also talks to facebook.com through that browser for this period only.
 
 ### 2.11
 

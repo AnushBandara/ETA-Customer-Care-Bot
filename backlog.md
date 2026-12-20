@@ -946,6 +946,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
+- **Messenger by browser (temporary until Meta verification):** S28 and S30 are merged into `main` (tags `stage-28`, `stage-30`). Before S31 (the pilot on the real Page): the S30.1 next-day checks, and a live try of a language switch, a recording, and logging out on purpose.
 - **Telegram Business (new, 2026-12-19):** first B4.1 from you (a spare SIM with a test Telegram account, a second phone as the customer, and a test customer bot in BotFather with Business Mode on). Then S28: its first task tests the open points on that account before any building. Then S29, the Telegram pilot, which may go live before Facebook.
 0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
@@ -1105,8 +1106,113 @@ Follow `Docs/implementation-plan.md`:
 - Oracle server: deployed `stage/s28-telegram` (e6da85d) with `scripts/oracle-deploy.sh`. Migration 0013 ran, and all services are healthy. Telegram stays off there (empty bot token). `https://hooks-test.etabets.com/webhooks/telegram` returns 404 until the other developers add that path to the tunnel. The Foundry Page on Oracle already has hi, hello, and hey (HELLO) and hii (WELCOME), so its messages were not changed.
 - Next: the Cloudflare path for `/webhooks/telegram`; then put the bot token on the server, point the bot's webhook there, and set up the Telegram account's messages on Oracle.
 
+## 2026-12-20: Plan for Messenger by browser (docs/messenger-browser-plan)
+
+- Asked: Meta verification is not done, so use browser automation to read and reply in the Page's inbox until it passes. "lets do it with a plain script. first create a full plan. this is only for untill meta verification passes."
+- Decisions (user, 2026-12-20): a plain Playwright script, not OpenClaw or Hermes; buttons become a numbered list, and the customer may type the number or the button's words; log in with an existing staff account (risk explained); a visible Chrome window on a normal computer; a handed-off chat is marked unread and gets the Human Needed label.
+- Done: new `Docs/messenger-browser-plan.md` v0.1: a bridge program reads the Business Suite inbox and posts new bubbles to the webhook app; sends go through a command queue with a deadline, so the bridge only makes outgoing connections and can run beside the bot or apart from the Oracle server; bot and staff messages are told apart by the bridge's own sent list; new channel `fbweb`, table `fbweb_commands`, blockers `WEB_LOGIN` and `WEB_BROKEN`; heartbeat alert; tests with a fake inbox page; stages B5, S30 (12 checks first), S31; risks; how to remove it after verification. Requirements, design, and implementation plan are updated only after the user approves (S30.2).
+- Files: Docs/messenger-browser-plan.md (new), CLAUDE.md, backlog.md.
+- Next: the user approves or changes the plan.
+
+## 2026-12-20: Browser plan v0.2, start check and random delays (docs/messenger-browser-plan)
+
+- Asked: "after logged into staff account, can we set a button before answering to all customers, send a test reply to a chosen number and if it work then we can start the full automation. Also i need random delays between actions so it wont feel like an automation."
+- Done: `Docs/messenger-browser-plan.md` v0.2. New §4.4: modes Off, Test, Live; every new login, restart, or login/screen blocker goes back to Test; in Test only a chosen chat is read and answered (Messenger has no phone numbers, so the admin picks a chat, such as a tester's account); **Send test reply**, then **Start full automation**, enabled only after a sent test reply in this login; **Stop** any time; chats that waited during Test are left to staff. New §5.4: random ranges for clicks, opening a chat, reading, typing (typing dots for a time that grows with length), between bubbles, between inbox checks, and short breaks every 20 to 40 minutes; settings per Page; zero in tests. Command deadline 45 s to 90 s. Schema, endpoints, dashboard, tests, S30 tasks, and S31 updated to match.
+- Files: Docs/messenger-browser-plan.md, backlog.md.
+- Next: the user approves or changes the plan.
+
+## 2026-12-20: S30.1 checks, first day (docs/messenger-browser-plan)
+
+- Asked: "yes approved, start s30.1 checks". The user confirmed Page 1078683011987726 is a test Page; the staff account's owner logged in and accepted the Page Contact terms; a tester sent and checked messages.
+- Done: Chrome opened normally with its own profile (`secrets/fbweb-profile/`) and a local debugging port; `scripts/fbweb_probe.py` (throwaway) joins it with Playwright. Checks 2, 4, 5, 6, 7, 8, 10 pass; 1 and 3 pass after a restart; 11 partly. Key facts: rows carry a fixed customer id and the exact last-message time; bubbles carry Meta's message id; an open chat still turns unread on a new message, and opening does not mark it read; files need the Send button; MP3 and M4A arrive as voice messages; labels need the Page Contact terms once, then type and Enter adds (and creates) a label.
+- Plan v0.3 with these changes. Results in new `Docs/fbweb-feasibility.md`.
+- Files: Docs/fbweb-feasibility.md (new), Docs/messenger-browser-plan.md, scripts/fbweb_probe.py (new, throwaway), CLAUDE.md, backlog.md.
+- Next: on 2026-12-21, checks 1 and 3 after 24 hours, 9 (a chat silent for 24 hours), and 12 (any Facebook warning). The Chrome window stays open on the Mac until then. Then S30.2.
+
+## 2026-12-20: S30 started; S30.2 docs (stage/s30-fbweb)
+
+- Asked: "we can do the tomorrow test later. just start what is left".
+- Branch `stage/s30-fbweb` starts from the plan branch, which sits on `stage/s28-telegram`: the browser code builds on S28's channel column and is merged after S28.
+- The next-day checks of S30.1 moved to `futurework.md` (before the S31 pilot).
+- S30.2: requirements v2.12 (new §3.3 WEB-01 to WEB-08, T24, change list), design v1.42 (new §33, which makes the plan doc part of the design, and a §24 row), implementation plan v1.8 (B5, S30, S31). Old copies: `Docs/messenger-support-v1-requirements.v2.11.md`, `Docs/technical-design.v1.41.md`, `Docs/implementation-plan.v1.7.md`.
+- Files: the three docs and their old copies, futurework.md, backlog.md.
+- Next: S30.3 (migration 0014, secret setting, Compose port).
+
+
+## 2026-12-20: S30.3 schema, secret, and port (stage/s30-fbweb)
+
+- Done: migration 0014 (`pages.channel` allows `fbweb`; `pages.fbweb_mode`, `fbweb_test_psid`, `fbweb_session`, `fbweb_test_ok_at`, `fbweb_delays`; table `fbweb_commands` with kind and status checks and a waiting index). Models match. `FBWEB_SECRET` from `secrets/fbweb_secret.txt` (made by `scripts/dev-secrets.sh`; empty keeps the endpoints off). Compose publishes the webhook on `127.0.0.1:8001` only. New `app/fbweb/__init__.py` with `is_fbweb_page` and `uses_graph`: profile lookups, Meta file copies, and media warm-up now skip browser Pages as they skip Telegram Pages. Send results `auth` and `permission` on a browser Page open `WEB_LOGIN` and `WEB_BROKEN`.
+- Tests: schema constraint and default tests, model DDL, env example, compose ports. Unit suite and the sending, media, and webhook integration tests pass.
+- Files: migrations/versions/0014_fbweb.py (new), app/db/models/pages.py, app/config.py, app/fbweb/__init__.py (new), app/intake/ingest.py, app/sending/authorize.py, app/sending/dispatch.py, app/sending/media_upload.py, docker-compose.yml, scripts/dev-secrets.sh, tests/integration/test_schema.py, tests/unit/test_db_models.py, tests/unit/test_env_example.py, tests/unit/test_dashboard.py.
+- Next: S30.4 (the bridge's endpoints, events, and heartbeat).
+
+## 2026-12-20: S30.4 bridge endpoints, events, heartbeat, and modes (stage/s30-fbweb)
+
+- Done: `app/fbweb/routes.py` on the webhook app under `/webhooks/fbweb/{page}/` (events, commands/next, commands/{id}/result, media/{id}, heartbeat; `X-Fbweb-Secret` checked, 404 when the secret is unset). `app/fbweb/events.py` turns read bubbles into intake events (`source_key = web:<mid>`; temporary ids skipped). `app/fbweb/commands.py`: the command queue (oldest first, never started after its deadline), results (a handoff mark is tried 3 times; `auth` or `permission` opens WEB_LOGIN or WEB_BROKEN and goes back to test), the heartbeat (a new session, a lost login, or a changed screen goes back to test and drops waiting work), and the dashboard actions (Start needs a test reply sent in this login and a fresh bridge; choose test chat; send test; delays). Migration 0014 also adds `pages.fbweb_state`. Pause help and alert wording cover WEB_LOGIN and WEB_BROKEN.
+- Fixed while testing: the media endpoint used a loader option on a column query.
+- Tests: new `tests/unit/test_fbweb_events.py`, new `tests/integration/test_fbweb_webhook.py` (26 tests). Unit 1,337 and integration 800 pass. The test database was re-migrated by hand for the changed 0014.
+- Files: app/fbweb/commands.py, events.py, routes.py (new), app/webhook/main.py, migrations/versions/0014_fbweb.py, app/db/models/pages.py, app/db/models/budget.py, app/budget/blockers.py, app/alerts/wording.py, app/dashboard/spend.py, Docs/technical-design.md, tests/conftest.py, tests/unit/test_screens.py, the two new tests, backlog.md.
+- Next: S30.5 (sending through the bridge in the send job).
+
+## 2026-12-20: S30.5 sending through the bridge (stage/s30-fbweb)
+
+- Done: new `app/fbweb/client.py`. A send adds a command and waits for the bridge's result: done gives the message id; not taken in time is cancelled and retried; taken with no result is uncertain (staff, never resent); a reset back to test hands off; a chat outside the mode is refused. Buttons become a numbered list (after a file, as `after_text` in the same command). The send job (`app/sending/dispatch.py`) picks the bridge for browser Pages.
+- Decision (default, not asked): the worker stops a job after 45 s, so the plan's 90 s wait became 15 s to take a send and 25 s to finish it, and each wait inside a send is capped at 8 s (inbox checks and breaks may be longer). Plan updated.
+- Tests: 13 new integration tests in `tests/integration/test_fbweb_webhook.py`, new `tests/unit/test_fbweb_send.py`. Unit 1,339 and integration 813 pass.
+- Files: app/fbweb/client.py (new), app/fbweb/commands.py, app/sending/dispatch.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/unit/test_fbweb_send.py (new), backlog.md.
+- Next: S30.6 (typed numbers and button words count as taps; the editor's length check with the list).
+
+## 2026-12-20: S30.6 typed taps and the list length check (stage/s30-fbweb)
+
+- Done: new `app/fbweb/taps.py`. On a browser Page, before the rules, a text turn that is only a list number (`1`, `1.`) or exactly one button's words (any language of the version sent) counts as a tap on the last reply the bot sent in that chat (`BTN:<id>`, every gate as a real tap). A number too big, or any other text, stays normal text. Messenger and Telegram Pages are unchanged. The editor checks, on browser Pages only, that text plus the numbered list plus the longest name fits 2,000 characters.
+- Tests: 10 new in `tests/integration/test_decide.py`, 2 in `tests/unit/test_messages.py`. Unit 1,341 and integration 823 pass.
+- Files: app/fbweb/taps.py (new), app/routing/decide.py, app/messages/validate.py, app/messages/versions.py, Docs/messenger-browser-plan.md, the two tests, backlog.md.
+- Next: S30.7 (handoff marks and label, Return to bot, the browser-down alert, clean-up of old commands).
+
+## 2026-12-20: S30.7 staff signal, browser alert, resume check, clean-up (stage/s30-fbweb)
+
+- Done: a new handoff on a browser Page queues `mark_handoff` (mark unread + Human Needed label), but not for STAFF_TAKEOVER; resolving a handoff queues `label_remove`. New health rule `fbweb_down` (high): a browser Page in Test or Live whose bridge has not reported in 2 minutes; the alert names the Page only. WEB_LOGIN and WEB_BROKEN can be resumed only when the bridge reported in, logged in and fine, in the last 2 minutes. The daily purge deletes finished bridge commands older than 7 days.
+- Tests: 5 new in `tests/integration/test_fbweb_webhook.py`; handoff unit fakes and the rule and purge lists updated. Unit 1,341 and integration 828 pass.
+- Files: app/handoff/handoff.py, app/alerts/health.py, app/alerts/wording.py, app/budget/blockers.py, app/ops/purge.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/integration/test_ops.py, tests/unit/test_alerts.py, tests/unit/test_handoff.py, backlog.md.
+- Next: S30.8 (the bridge program that drives Chrome).
+
+## 2026-12-20: S30.8 the bridge program (stage/s30-fbweb)
+
+- Asked: "yes go ahead with s30.8".
+- Done: `app/fbweb/bridge.py` (settings, bot calls with the secret, random delays, the loop: heartbeat every 30 s with a new session id per start, commands first, then the inbox; breaks with the heartbeat going on; at most 20 sends a minute; `login` command; starts Chrome normally with its own profile and a local debugging port), `app/fbweb/inbox.py` (Playwright: rows, bubbles, open chat, type exactly with Shift+Enter for new lines, files with the Send button and the list after, Mark as Read after a reply, mark unread and add or remove the Human Needed label, mouse moved in small steps), `app/fbweb/selectors.py` (every screen part in one file), `app/fbweb/memory.py` (SQLite: row times, ids given to the bot, own texts for 15 minutes; `secrets/fbweb-memory.db`).
+- Decisions (defaults, not asked): first look at a chat takes the customer's last run of messages and what follows; three missing screen parts in a row report `broken`; a command has a 22 s budget and the waits shrink to fit; the login is checked before opening a chat. Playwright 1.66.1 (the S30.1 version) added as a dev tool; coverage follows greenlets.
+- Tests: new `tests/support/fbweb_inbox.html` (a fake inbox), `tests/integration/test_fbweb_bridge.py` (hidden Chrome), `tests/unit/test_fbweb_bridge.py`. Unit 1,350 and integration 848 pass; bridge 98%, inbox 95% covered.
+- Files: app/fbweb/bridge.py, inbox.py, selectors.py, memory.py (new), pyproject.toml, uv.lock, Docs/messenger-browser-plan.md, the three test files, backlog.md.
+- Next: S30.9 (dashboard screens and the runbook section).
+
+## 2026-12-20: S30.9 dashboard and runbook (stage/s30-fbweb)
+
+- Asked: "yes go ahead with s30.9".
+- Done: Pages list shows the channel "Facebook (browser)" and a new **Add a Facebook Page (browser)** form (Page ID and name; it starts with NO_CAP and the browser off). The browser Page's screen has the **Start check** (Turn on (Test), choose the test chat from the chats the bridge saw, Send test reply with its result, Start full automation only after a sent test reply in this login and a fresh report, Stop, Turn off), **Browser status** (last report, logged in, state, last inbox read, replies in the last hour, last error) and **Random waits** (from and to per wait, defaults, Reset). Messenger-only parts are hidden (token, ice breakers, labels and menu setup, start message). Chats on a browser Page say to answer in Business Suite (unread, Human Needed label) and have no Meta labels or name refresh; the queue tags them. Removing a browser Page calls no Meta API.
+- Runbook v1.10 (old copy `Docs/runbook.v1.9.md`): section 2 "Facebook by browser" (risk, install, login, add the Page, start the bridge, the start check, waits, what staff do, what to do on login needed, screen changed, or bridge stopped, and the switch when Meta approves); the `fbweb_down` alert row; the bridge secret in section 10.
+- Tests: new `tests/integration/test_fbweb_dashboard.py` (9); the shared clean-up deletes bridge commands. Unit 1,350 and integration 862 pass.
+- Files: app/dashboard/pages_ui.py, conversations.py, queue.py, templates/page.html, pages.html, conversation.html, queue_rows.html, app/fbweb/commands.py, Docs/runbook.md (+ v1.9 copy), Docs/messenger-browser-plan.md, tests/integration/test_fbweb_dashboard.py, tests/support/flow.py, backlog.md.
+- Next: S30.10 (the scripted session on the test Page with the tester, acceptance T24, code review, merge and tag).
+
+## 2026-12-20: S30.10 live session on the test Page, acceptance T24, code review (stage/s30-fbweb)
+
+- Asked: "yes go ahead with s30.10", then during the session: the test reply was sent again on every refresh; "hi" went to the queue; the label was not added after a photo; a second customer got no reply ("fix it").
+- Setup (dev stack on the Mac, no tunnel): the browser Page `fbweb:1078683011987726` "Test Page (browser)" with a 2 USD cap and the 17 test Page messages copied and on; the bridge on the open Chrome window.
+- Live result: the start check, the test reply, greeting with the numbered list, a typed number, an image going to staff unread with the Human Needed label, Return to bot, Start (Live) and a second customer answered. The user confirmed: "label added now, everything works".
+- Fixes from the session: Business Suite no longer puts the open chat in the address (click the row, read the open chat from its links); the label box is found by its placeholder and waited for; a chat changed in the last 10 s is read again (a photo's caption came later with the same time); before the first send to a chat its older messages count as seen (a test reply had handed this morning's sticker to staff, so "hi" went to the queue); a retried command's missing screen part counts once (one chat had paused the whole Page); the browser buttons on the Page screen redirect, so a refresh does not press them again (the tester got about 7 test replies). The "hi" in the queue after that was the Page still paused; resumed for the user.
+- Code review (medium) fixes: a browser reply's bubbles each get their own run of the send job (a crash never resends); the 20-a-minute limit is checked before a command is taken; nothing is typed after the command's 22 s; handoff marks survive a reset; a command taken with no result is given up after 2 minutes (marks retried); a logout result is not "ready" until the bridge reports fine; "²", "①" and emoji-only texts are never a tap; label removal is checked; the list bubble after a file is remembered by its id; long texts are cut and one refused chat blocks no other; a Page answered through the browser cannot also be connected with its token. Deferred to futurework: confirming unsure sends by the echo, chunked body cap, an empty bridge secret by default.
+- Tests: new T24 (`tests/acceptance/test_fbweb.py`, a fake bridge in the full test stack; the test stack gets `FBWEB_SECRET`), new `tests/integration/test_fbweb_sending.py`, more in the bridge, webhook, decide, pages and dashboard tests. Unit 1,350, integration 879, acceptance 40 pass, also after the review fixes.
+- Files: app/dashboard/pages_ui.py, app/fbweb/bridge.py, commands.py, inbox.py, selectors.py, taps.py, app/ops/purge.py, app/pages.py, app/sending/dispatch.py, docker-compose.test.yml, tests (above), Docs/messenger-browser-plan.md, Docs/fbweb-feasibility.md, Docs/implementation-plan.md, futurework.md, backlog.md.
+- Not done: merge into `main` and the `stage-30` tag wait for S28 to be merged (S30 is built on it).
+
 ## 2026-12-20: S28 merged into main
 
 - Asked: "merge both" (S28 and S30).
 - Done: S28 progress row set to done; merged into `main` with `--no-ff` and tagged `stage-28`. The full gate (unit, integration, acceptance T23) passed on this code, also inside the S30 branch. A separate `/code-review` of S28 was not run before the merge, because the user asked to merge now.
+- Files: Docs/implementation-plan.md, backlog.md.
+
+## 2026-12-20: S30 merged into main
+
+- Asked: "merge both".
+- Done: S30 progress row set to done; `main` (with S28) merged into the branch, the backlog conflict kept both sides; S30 merged into `main` with `--no-ff` and tagged `stage-30`. Branches `stage/s28-telegram`, `stage/s30-fbweb` and `docs/messenger-browser-plan` deleted (all contained in `main`).
 - Files: Docs/implementation-plan.md, backlog.md.

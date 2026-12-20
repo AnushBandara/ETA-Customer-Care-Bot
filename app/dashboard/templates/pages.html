@@ -15,11 +15,11 @@
         {% for p in pages %}
         <tr>
           <td><a href="/pages/{{ p.id }}"><strong>{{ p.name }}</strong></a><br><span class="muted">{{ p.id }}</span></td>
-          <td>{{ "Telegram" if p.channel == "telegram" else "Facebook" }}</td>
+          <td>{{ {"telegram": "Telegram", "fbweb": "Facebook (browser)"}.get(p.channel, "Facebook") }}</td>
           <td>{% if p.status == "removed" %}{{ chip("Removed") }}{% elif p.id in paused %}{{ chip("Paused", "warn") }}{% else %}{{ chip("Connected", "ok") }}{% endif %}</td>
           <td>{{ p.languages|join(", ") }}</td>
           <td>{{ p.model_languages|join(", ") if p.model_languages else "None (buttons and rules only)" }}</td>
-          <td>{% if p.channel == "telegram" %}<span class="muted">Not used</span>{% else %}{{ chip("Yes", "ok") if mapped.get(p.id) else chip("No", "warn") }}{% endif %}</td>
+          <td>{% if p.channel in ("telegram", "fbweb") %}<span class="muted">Not used</span>{% else %}{{ chip("Yes", "ok") if mapped.get(p.id) else chip("No", "warn") }}{% endif %}</td>
           <td>{{ tested[p.id]|local if tested.get(p.id) else "Never" }}</td>
         </tr>
         {% else %}
@@ -70,6 +70,16 @@
     <label>Page access token <input type="password" name="token" autocomplete="off" required></label>
     <label>Name for staff (optional; default: the Page's name on Facebook) <input name="name" maxlength="100"></label>
     <button type="submit">Connect</button>
+  </form>
+</section>
+
+<section class="card narrow" id="browser">
+  <h2>Add a Facebook Page (browser)</h2>
+  <p class="muted">Until Meta approves the app, the bot can answer a Page through a Chrome window logged in to a staff account in Meta Business Suite. It is a temporary way: Facebook does not allow programs on its website, so that account could be locked. The program for the Chrome window runs on the computer with Chrome (runbook: Facebook by browser). The Page stays quiet until you set its monthly cap on Spend and turn the browser on.</p>
+  <form method="post" action="/pages/browser">{{ csrf() }}
+    <label>Facebook Page ID (a number: Page settings, About) <input name="page_id" inputmode="numeric" pattern="[0-9]{1,30}" required></label>
+    <label>Name for staff <input name="name" maxlength="100" required></label>
+    <button type="submit">Add</button>
   </form>
 </section>
 {% endif %}

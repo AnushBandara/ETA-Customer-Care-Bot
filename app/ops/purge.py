@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
+from app.db.models.pages import FbwebCommand
 from app.db.models.users import Session as StaffSession
 from app.db.models.users import login_attempts
 from app.db.session import transaction
@@ -27,6 +28,7 @@ from app.jobs.celery_app import app
 log = logging.getLogger(__name__)
 
 ATTEMPTS_KEPT = timedelta(days=1)  # far longer than the 15-minute rate-limit window
+COMMANDS_KEPT = timedelta(days=7)  # browser bridge commands, finished or not (design §33)
 DELETED = "(deleted)"
 
 # Referral details shrink to the ad id and time, which the Overview counts by.
@@ -121,6 +123,9 @@ def purge(session: Session) -> dict[str, int]:
         ).rowcount,
         "login_attempts": session.execute(
             delete(login_attempts).where(login_attempts.c.at < now - ATTEMPTS_KEPT)
+        ).rowcount,
+        "fbweb_commands": session.execute(
+            delete(FbwebCommand).where(FbwebCommand.created_at < now - COMMANDS_KEPT)
         ).rowcount,
     }
     days = retention_days(session)

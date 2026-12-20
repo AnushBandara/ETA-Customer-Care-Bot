@@ -3,7 +3,9 @@ token, change its languages and where the AI may choose, replace its token, paus
 or remove it, set up its labels and menu, and keep the shared language list. Everyone sees
 it; only admins change it. The header's Page switcher posts here too."""
 
+from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -18,6 +20,8 @@ from app.db.models.messages import Message
 from app.db.models.pages import Language, Page, PageLabel, TelegramConnection
 from app.db.session import transaction
 from app.evaluation import detect_eval
+from app.fbweb import commands as fbweb
+from app.fbweb import is_fbweb_page, uses_graph
 from app.pages import (
     DETECTORS,
     PageError,
@@ -114,6 +118,19 @@ def connect_page(request: Request, staff: Admin, token: Annotated[str, Form()] =
     return _page_view(request, page_id, staff, notice=" ".join([notice, *problems]))
 
 
+@router.post("/pages/browser")
+def add_browser_page(request: Request, staff: Admin, page_id: Annotated[str, Form()] = "",
+                     name: Annotated[str, Form()] = ""):  # fmt: skip
+    try:
+        with transaction() as session:
+            new_id = fbweb.add_browser_page(session, page_id, name, staff.id)
+    except PageError as exc:
+        return _pages_page(request, staff, error=str(exc), status=400)
+    notice = ("Added. Start the browser program on the computer with Chrome, set this Page's "
+              "monthly cap on Spend, then turn the browser on (Test) below.")  # fmt: skip
+    return _page_view(request, new_id, staff, notice=notice)
+
+
 def _page_view(request, page_id: str, staff, notice=None, error=None, status=200):
     with transaction() as session:
         found = session.get(Page, page_id)
@@ -142,17 +159,51 @@ def _page_view(request, page_id: str, staff, notice=None, error=None, status=200
         )
         if connection is not None:
             session.expunge(connection)
+        browser = _browser_view(session, found) if is_fbweb_page(page_id) else None
         session.expunge(found)
     return page(request, "page.html", staff, status, p=found, languages=languages, own=own,
                 keys=keys, mapped=mapped, paused=paused, notice=notice, error=error,
                 max_ice_breakers=MAX_ICE_BREAKERS, tested=tested,
                 baseline=baseline, detectors=DETECTORS, detection=detection,
-                telegram=is_telegram_page(page_id), connection=connection)  # fmt: skip
+                telegram=is_telegram_page(page_id), connection=connection,
+                browser=browser)  # fmt: skip
+
+
+def _browser_view(session, found: Page) -> dict:
+    """The start check, the bridge's state, and the delays (plan §4.4, §7.4)."""
+    state = found.fbweb_state or {}
+    test = fbweb.last_test(session, found.id)
+    ready = fbweb.bridge_ready(session, found)
+    return {
+        "state": state,
+        "reported_at": _when(state.get("at")),
+        "inbox_at": _when(state.get("inbox_at")),
+        "ready": ready,
+        "chats": [{**c, "when": _when(c.get("at"))} for c in state.get("chats", [])],
+        "test": test and {"status": test.status, "result": test.result or {},
+                          "at": test.finished_at or test.created_at},
+        "can_start": found.fbweb_test_ok_at is not None and ready,
+        "sends": fbweb.sends_last_hour(session, found.id),
+        "delays": fbweb.delays(found),
+        "defaults": fbweb.DEFAULT_DELAYS,
+        "blockers": [b.kind for b in active_blockers(session)
+                     if b.page_id == found.id and b.kind.startswith("WEB_")],
+    }  # fmt: skip
+
+
+def _when(value) -> datetime | None:
+    """A time the bridge reported: ISO text, or Unix seconds for a chat row."""
+    try:
+        if isinstance(value, int | float):
+            return datetime.fromtimestamp(value, UTC)
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)
-def page_page(request: Request, page_id: str, staff: Rep):
-    return _page_view(request, page_id, staff)
+def page_page(request: Request, page_id: str, staff: Rep, done: str = ""):
+    return _page_view(request, page_id, staff, notice=BROWSER_DONE.get(done))
 
 
 def _act(request, page_id, staff, action, done: str):
@@ -233,7 +284,7 @@ def setup(request: Request, page_id: str, staff: Admin):
     """Set up the Page's labels and push its menu again (after a fix or a change)."""
     with transaction() as session:
         found = session.get(Page, page_id)
-        if found is None or found.status != "active" or is_telegram_page(page_id):
+        if found is None or found.status != "active" or not uses_graph(page_id):
             raise HTTPException(404, "No such connected Facebook Page.")
     problems = setup_page(page_id)
     with transaction() as session:
@@ -253,7 +304,7 @@ def remove(request: Request, page_id: str, staff: Admin,
     with transaction() as session:
         found = session.get(Page, page_id)
         connected = found is not None and found.status == "active"
-    if connected and not is_telegram_page(page_id):
+    if connected and uses_graph(page_id):
         unsubscribe_quietly(page_id)  # while the token is still there
     try:
         with transaction() as session:
@@ -307,3 +358,75 @@ def change_language(request: Request, code: str, staff: Admin,
     except PageError as exc:
         return _pages_page(request, staff, error=str(exc), status=400)
     return _pages_page(request, staff, notice="Saved. Set up each Page's menu to show it.")
+
+
+# ---- Facebook by browser (design §33, plan §4.4, §7.4) -----------------------------------
+
+
+def _browser_act(request, page_id, staff, action, done: str):
+    """Do it, then send the browser to the Page screen (303), so a reload does not press the
+    button again (a reload once sent the test reply again)."""
+    try:
+        with transaction() as session:
+            action(session)
+    except fbweb.FbwebError as exc:
+        return _page_view(request, page_id, staff, error=str(exc), status=400)
+    return RedirectResponse(f"/pages/{quote(page_id, safe=':')}?done={done}", status_code=303)
+
+
+BROWSER_DONE = {
+    "off": "The browser is off. It reads and sends nothing; staff answer by hand.",
+    "test": "Test mode: only the test chat is read and answered.",
+    "live": "Full automation is on for every chat.",
+    "chat": "Test chat saved.",
+    "sent": "Test reply queued. Reload in a few seconds to see the result, then check the phone.",
+    "waits": "Saved. The browser uses them within 30 s.",
+    "reset": "Back to the default waits.",
+}
+
+
+@router.post("/pages/{page_id}/browser/mode")
+def browser_mode(request: Request, page_id: str, staff: Admin,
+                 mode: Annotated[str, Form()] = ""):  # fmt: skip
+    def action(session):
+        fbweb.set_mode(session, page_id, mode, staff.id)
+
+    return _browser_act(request, page_id, staff, action, mode)
+
+
+@router.post("/pages/{page_id}/browser/test-chat")
+def browser_test_chat(request: Request, page_id: str, staff: Admin,
+                      psid: Annotated[str, Form()] = ""):  # fmt: skip
+    def action(session):
+        fbweb.choose_test_chat(session, page_id, psid, staff.id)
+
+    return _browser_act(request, page_id, staff, action, "chat")
+
+
+@router.post("/pages/{page_id}/browser/test")
+def browser_test(request: Request, page_id: str, staff: Admin,
+                 text: Annotated[str, Form()] = ""):  # fmt: skip
+    def action(session):
+        fbweb.send_test(session, page_id, text, staff.id)
+
+    return _browser_act(request, page_id, staff, action, "sent")
+
+
+@router.post("/pages/{page_id}/browser/delays")
+async def browser_delays(request: Request, page_id: str, staff: Admin):
+    form = await request.form()
+    reset = form.get("reset") is not None
+    try:
+        ranges = {} if reset else {
+            key: [float(form.get(f"{key}.from", "")), float(form.get(f"{key}.to", ""))]
+            for key in fbweb.DEFAULT_DELAYS
+        }  # fmt: skip
+    except ValueError:
+        return _page_view(request, page_id, staff, status=400,
+                          error="Each wait needs two numbers of seconds.")  # fmt: skip
+
+    def action(session):
+        fbweb.save_delays(session, page_id, ranges, staff.id)
+
+    done = "reset" if reset else "waits"
+    return await run_in_threadpool(_browser_act, request, page_id, staff, action, done)

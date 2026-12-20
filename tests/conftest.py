@@ -29,6 +29,8 @@ TEST_ENV = {
     # The fake customer bot (tests/support/telegram.py), so the Telegram path is on.
     "TELEGRAM_CUSTOMER_BOT_TOKEN": TEST_BOT_TOKEN,
     "TELEGRAM_WEBHOOK_SECRET": TEST_WEBHOOK_SECRET,
+    # The fake browser bridge (design §33), so its endpoints are on.
+    "FBWEB_SECRET": "test-fbweb-secret",
 }
 
 os.environ.update(TEST_ENV)

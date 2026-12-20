@@ -11,6 +11,7 @@ from app.db.models.conversations import Conversation
 from app.db.models.decisions import Decision, OutboundMessage
 from app.db.models.handoffs import Handoff
 from app.db.models.system import AuditLog
+from app.fbweb import is_fbweb_page
 from app.handoff.labels import set_label
 from app.jobs.claims import cancel_jobs
 from app.jobs.locks import conversation_lock, holds_conversation_lock
@@ -61,6 +62,8 @@ def open_handoff(session: Session, conv: Conversation, reason: str) -> int:
         session.add(handoff)
         session.flush()
         _audit(session, None, "handoff_open", handoff.id, {"reason": reason})
+        if reason != "STAFF_TAKEOVER":  # staff in the chat already see it
+            _browser_mark(session, conv, "mark_handoff")
     elif reason not in handoff.reasons:
         handoff.reasons = [*handoff.reasons, reason]
         _audit(session, None, "handoff_reason", handoff.id, {"reason": reason})
@@ -123,6 +126,7 @@ def resolve_handoff(session: Session, handoff_id: int, user_id: int, return_to_b
             .execution_options(synchronize_session=False)
         )
     set_label(session, conversation_id, HUMAN_NEEDED, False)
+    _browser_mark(session, session.get(Conversation, conversation_id), "label_remove")
     _audit(session, user_id, "handoff_resolve", handoff_id, {"resolution": resolution})
     return True
 
@@ -161,4 +165,16 @@ def _audit(session: Session, actor_id: int | None, action: str, handoff_id: int,
             target_id=str(handoff_id),
             details=details,
         )
+    )
+
+
+def _browser_mark(session: Session, conv: Conversation, kind: str) -> None:
+    """On a browser Page, the bridge marks the chat unread and adds the Human Needed label,
+    or takes the label off (design §33, plan §6). Nobody waits for it."""
+    if not is_fbweb_page(conv.page_id):
+        return
+    from app.fbweb import commands  # it opens blockers, which hand off: imported late
+
+    commands.add(
+        session, conv.page_id, kind, {"psid": conv.psid}, conv.id, deadline=commands.MARK_DEADLINE
     )

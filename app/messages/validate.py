@@ -50,6 +50,7 @@ class Catalog:
     button_ids: Mapping[str, str] = field(default_factory=dict)  # enabled: button id -> owner
     link_domains: frozenset[str] = frozenset()
     languages: tuple[str, ...] = LANGUAGES  # the Page's languages (LANG-04)
+    numbered_list: bool = False  # a browser Page: buttons go out as a list in the text
 
 
 def validate_version(data: Any, key: str, catalog: Catalog) -> list[str]:
@@ -59,6 +60,8 @@ def validate_version(data: Any, key: str, catalog: Catalog) -> list[str]:
     languages = _variants(data.get("variants"), catalog.languages, errors)
     _links(texts(data), catalog.link_domains, errors)
     _buttons(data.get("buttons", []), languages, key, catalog, errors)
+    if catalog.numbered_list:
+        _list_fits(data, errors)
     _triggers(data.get("triggers", []), key, catalog, errors)
     _description(data.get("description", ""), data.get("model_available", False), errors)
     if not isinstance(data.get("link_message", False), bool):
@@ -175,6 +178,35 @@ def _text(text: str, where: str, errors: list[str], allow_name: bool) -> None:
     longest = len(text) + text.count(PLACEHOLDER) * (MAX_NAME - len(PLACEHOLDER))
     if longest > MAX_TEXT:
         errors.append(f"{where}: over {MAX_TEXT:,} characters (with a {MAX_NAME}-letter name)")
+
+
+def _list_fits(data: Mapping, errors: list[str]) -> None:
+    """On a browser Page the buttons follow the text as a numbered list (design §33), so
+    text, list, and the longest name must fit together."""
+    buttons, variants = data.get("buttons") or [], data.get("variants")
+    if not isinstance(buttons, list) or not isinstance(variants, Mapping):
+        return  # already reported
+    for lang, variant in variants.items():
+        if not isinstance(variant, Mapping):
+            continue
+        labels = [
+            b["labels"][lang] for b in buttons
+            if isinstance(b, Mapping) and isinstance(b.get("labels"), Mapping)
+            and isinstance(b["labels"].get(lang), str) and b["labels"][lang]
+        ]  # fmt: skip
+        if not labels:
+            continue
+        listed = len("\n\n" + "\n".join(f"{n}. {label}" for n, label in enumerate(labels, 1)))
+        for name in ("text", "text_no_name"):
+            text = variant.get(name)
+            if not isinstance(text, str) or not text.strip():
+                continue  # a files-only variant sends the list as its own bubble
+            longest = len(text) + text.count(PLACEHOLDER) * (MAX_NAME - len(PLACEHOLDER))
+            if longest + listed > MAX_TEXT:
+                errors.append(
+                    f"variants.{lang}.{name}: over {MAX_TEXT:,} characters with the numbered "
+                    "button list"
+                )
 
 
 def _links(all_texts: list[str], domains: frozenset[str], errors: list[str]) -> None:

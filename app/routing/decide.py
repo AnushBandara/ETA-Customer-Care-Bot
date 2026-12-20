@@ -31,6 +31,8 @@ from app.db.models.messages import ButtonPayload, Message, MessageVersion
 from app.db.models.pages import Page
 from app.db.session import transaction
 from app.db.settings import get_int_setting, reply_deadline
+from app.fbweb import is_fbweb_page
+from app.fbweb.taps import typed_button
 from app.handoff.handoff import open_handoff
 from app.jobs.celery_app import app
 from app.jobs.claims import complete, create_job, retry_later
@@ -192,6 +194,8 @@ def decide(
 
     if event.kind in PAYLOAD_KINDS:
         return turn.payload(event.payload or "")
+    if is_fbweb_page(page.id) and (tap := typed_button(session, conv, event.text or "")):
+        return turn.payload(tap)  # a typed list number or button words (plan §5.3)
     normalized = normalize(event.text or "")
     topic = match(normalized, load_terms(session))
     if topic is not None:

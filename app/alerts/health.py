@@ -88,6 +88,20 @@ def beat_down(session: Session, now: datetime) -> str | None:
     return _silent(session, now, "beat", "scheduler")
 
 
+def fbweb_down(session: Session, now: datetime) -> str | None:
+    """A browser Page in use whose bridge stopped reporting (design §33). Page names only."""
+    rows = session.execute(
+        select(Page.name, Heartbeat.at)
+        .outerjoin(Heartbeat, (Heartbeat.component == "fbweb") & (Heartbeat.instance == Page.id))
+        .where(Page.channel == "fbweb", Page.status == "active", Page.fbweb_mode != "off")
+        .order_by(Page.name)
+    ).all()
+    down = [name for name, at in rows if at is None or now - at > STALE]
+    if not down:
+        return None
+    return f"The Facebook browser stopped reporting for {', '.join(down)}."
+
+
 def queue_stuck(session: Session, now: datetime) -> str | None:
     oldest = session.scalar(
         select(func.min(Job.due_at)).where(
@@ -174,6 +188,7 @@ RULES: dict[str, tuple[str, Rule]] = {
     "webhook_silent": ("high", webhook_silent),
     "worker_down": ("high", worker_down),
     "beat_down": ("high", beat_down),
+    "fbweb_down": ("high", fbweb_down),
     "queue_stuck": ("high", queue_stuck),
     "blocker_active": ("high", blocker_active),
     "send_failures": ("medium", send_failures),

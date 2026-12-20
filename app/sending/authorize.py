@@ -18,11 +18,11 @@ from app.db.models.media import MediaFile
 from app.db.models.messages import Message, MessageVersion
 from app.db.models.pages import Page
 from app.db.settings import reply_deadline
+from app.fbweb import uses_graph
 from app.messages.render import NoVariant, parts, render
 from app.routing.decide import attachment_reason
 from app.sending.media_upload import fresh
 from app.sending.reconcile import hand_off, metadata
-from app.telegram.parse import is_telegram_page
 
 MESSAGING_WINDOW = timedelta(hours=24)
 
@@ -89,8 +89,9 @@ def _bubbles(session: Session, page_id: str, rendered) -> list[dict] | None:
         ).all()
     )
     saved = fresh(session, page_id, list(rendered.files))
-    # A Telegram file with no file_id yet is uploaded by the send itself (§32.6).
-    needs_copy = not is_telegram_page(page_id)
+    # Only Meta API Pages need a saved copy: a Telegram file with no file_id yet is uploaded
+    # by the send itself (§32.6); the browser attaches the file (§33).
+    needs_copy = uses_graph(page_id)
     if any(i not in kinds or (needs_copy and i not in saved) for i in rendered.files):
         return None
     return [

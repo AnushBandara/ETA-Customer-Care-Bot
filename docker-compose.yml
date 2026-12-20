@@ -11,7 +11,7 @@ x-app: &app
     options: { max-size: "10m", max-file: "5" }
   # Read by app/config.py from /run/secrets and inserted into the database and Redis URLs.
   secrets: [pg_password, redis_password, page_token_key, telegram_customer_bot_token,
-            telegram_webhook_secret]
+            telegram_webhook_secret, fbweb_secret]
   depends_on:
     migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
@@ -68,6 +68,8 @@ services:
     command: ["uvicorn", "app.webhook.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2", "--no-server-header"]
     # edge: only cloudflared reaches it there (design §3.3).
     networks: [backend, edge, egress]
+    # A browser bridge on this computer posts here (design §33). This computer only.
+    ports: ["127.0.0.1:8001:8001"]
     healthcheck:  # the challenge without the verify token answers 403: up, nothing sent
       test: ["CMD", "python", "-c", "import urllib.request as u, urllib.error as e\ntry: u.urlopen('http://127.0.0.1:8001/webhooks/meta')\nexcept e.HTTPError as x: raise SystemExit(x.code != 403)\nraise SystemExit(1)"]
       interval: 10s
@@ -146,4 +148,6 @@ secrets:
   # The Telegram customer bot (design §32.3). An empty token file keeps Telegram Business off.
   telegram_customer_bot_token: { file: ./secrets/telegram_customer_bot_token.txt }
   telegram_webhook_secret: { file: ./secrets/telegram_webhook_secret.txt }
+  # The browser bridge's secret (design §33). An empty file keeps its endpoints off.
+  fbweb_secret: { file: ./secrets/fbweb_secret.txt }
   tunnel_token: { file: ./secrets/tunnel_token.txt }   # from Cloudflare; never in git

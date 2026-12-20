@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     # only; with either one empty, Telegram Business is off.
     telegram_customer_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None
+    # Messenger by browser (design §33): the secret the bridge sends. Empty: its endpoints are off.
+    fbweb_secret: SecretStr | None = None
 
     backup_age_recipient: str = ""
     backup_dir: str = "/backups"  # bind-mounted from ./backups on the host
@@ -136,6 +138,11 @@ class Settings(BaseSettings):
         return not (
             _is_empty(self.telegram_customer_bot_token) or _is_empty(self.telegram_webhook_secret)
         )
+
+    @property
+    def fbweb_on(self) -> bool:
+        """The browser bridge's endpoints run only with its secret (design §33)."""
+        return not _is_empty(self.fbweb_secret)
 
     @property
     def database_dsn(self) -> str:

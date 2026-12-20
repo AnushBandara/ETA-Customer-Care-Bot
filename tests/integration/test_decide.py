@@ -551,3 +551,44 @@ def test_find_trigger_ambiguity(catalog):
         b=catalog["T_STEPS"],
     )
     assert lookup(catalog, "zz two") == AMBIGUOUS
+
+
+# --- Browser Pages: a typed list number or button words is a tap (plan §5.3) ---------------
+
+
+@pytest.fixture
+def offer_sent(catalog, monkeypatch):
+    """T_OFFER went out to u1 as a browser Page reply, with its button as a numbered list."""
+    monkeypatch.setattr(decide_module, "is_fbweb_page", lambda page_id: True)
+    say("link denna puluwanda")
+    d = selected("T_OFFER", "si-Latn")
+    sql(
+        "UPDATE outbound_messages SET status = 'sent', message_version_id = "
+        "(SELECT current_version_id FROM messages WHERE id = :m), quick_replies = "
+        "CAST(:q AS jsonb) WHERE decision_id = :d",
+        m=catalog["T_OFFER"], d=d.id,
+        q='[{"content_type": "text", "title": "Ow", "payload": "BTN:T_YES"}]',
+    )  # fmt: skip
+    sql(
+        "UPDATE conversations SET last_bot_message_id = :m, last_bot_sent_at = now() "
+        "WHERE page_id = :p AND psid = 'u1'",
+        m=catalog["T_OFFER"], p=PAGE,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("typed", ["1", "1.", " 1 ", "Ow", "yes", "ඔව්"])
+def test_browser_page_typed_tap(offer_sent, typed):
+    say(typed)
+    selected("T_SEND", "si-Latn", path="payload")
+
+
+@pytest.mark.parametrize("typed", ["2", "0", "Ow please", "²", "①", "😡", "???"])
+def test_browser_page_other_text_is_text(offer_sent, typed):
+    say(typed)
+    assert decisions("u1")[-1].path != "payload"
+
+
+def test_typed_number_on_a_messenger_page_is_text(catalog):
+    say("link denna puluwanda")
+    say("1")
+    assert decisions("u1")[-1].path != "payload"

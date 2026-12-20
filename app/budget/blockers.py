@@ -33,7 +33,10 @@ BUDGET_BLOCKERS = frozenset({"NO_CAP", "BUDGET", "LEDGER_DRIFT"})
 # For one Page, these resolve only while its period has budget left (plan S11.5).
 NEEDS_HEADROOM = frozenset({"BUDGET", "MANUAL_PAUSE"})
 # Blockers that always belong to one Page (§26.6). The rest may cover every Page.
-PAGE_ONLY = frozenset({"NO_CAP", "META_AUTH", "META_PERMISSION", "TG_AUTH", "TG_DISCONNECTED"})
+PAGE_ONLY = frozenset({
+    "NO_CAP", "META_AUTH", "META_PERMISSION", "TG_AUTH", "TG_DISCONNECTED", "WEB_LOGIN",
+    "WEB_BROKEN",
+})  # fmt: skip
 ACTIVE = AutomationBlocker.resolved_at.is_(None)
 
 
@@ -145,6 +148,15 @@ def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | No
             raise CannotResolve(
                 "The Telegram account has not turned the bot back on with the right to reply. "
                 "If it did, approve it again on Pages under Telegram accounts waiting, then resume."
+            )
+    if kind in ("WEB_LOGIN", "WEB_BROKEN"):
+        from app.db.models.pages import Page
+        from app.fbweb.commands import bridge_ready  # it opens blockers: imported late
+
+        if not bridge_ready(session, session.get(Page, page_id)):
+            raise CannotResolve(
+                "The Facebook browser has not reported in, logged in and working, in the last "
+                "2 minutes. Fix the browser first, then resume."
             )
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id

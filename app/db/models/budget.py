@@ -111,7 +111,7 @@ class AutomationBlocker(Base):
     id: Mapped[IdPk]
     page_id: Mapped[str | None] = mapped_column(ForeignKey("pages.id"))  # null = every Page
     # NO_CAP, MANUAL_PAUSE, BUDGET, LEDGER_DRIFT, META_AUTH, META_PERMISSION, RESTORED,
-    # TG_AUTH, TG_DISCONNECTED (§32)
+    # TG_AUTH, TG_DISCONNECTED (§32), WEB_LOGIN, WEB_BROKEN (§33)
     kind: Mapped[str]
     details: Mapped[str | None]
     started_at: Mapped[CreatedAt]

@@ -195,6 +195,14 @@ def test_a_new_page_is_connected_quiet_and_heard(two_pages):
         pages.add_page("tok-three", flow.flow_user())
 
 
+def test_a_page_answered_through_the_browser_is_not_connected_twice(two_pages):
+    two_pages.configure(tokens={"tok-four": {"id": "300000000000008", "name": "Web Shop"}})
+    flow.add_page("fbweb:300000000000008", "Web Shop", channel="fbweb")
+    with pytest.raises(pages.PageError, match="through the browser"):
+        pages.add_page("tok-four", flow.flow_user())
+    assert sql("SELECT count(*) FROM pages WHERE id = '300000000000008'").scalar() == 0
+
+
 def test_a_replaced_token_is_used_at_once():
     assert meta_graph.graph(P2).client.headers["authorization"] == "Bearer tok-two"
     sql("UPDATE pages SET token_encrypted = :t WHERE id = :p", t=encrypt("tok-new"), p=P2)
