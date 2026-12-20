@@ -946,6 +946,7 @@ A log of all work on this project, oldest first. Add a new entry after every tas
 
 Follow `Docs/implementation-plan.md`:
 
+- **Messenger by browser (new, 2026-12-20, temporary until Meta verification):** approve `Docs/messenger-browser-plan.md`. Then B5 from you (the staff account and the computer with Chrome), then S30 (its first task checks Business Suite on the test Page before any building), then S31, the pilot on the real Page.
 - **Telegram Business (new, 2026-12-19):** first B4.1 from you (a spare SIM with a test Telegram account, a second phone as the customer, and a test customer bot in BotFather with Business Mode on). Then S28: its first task tests the open points on that account before any building. Then S29, the Telegram pilot, which may go live before Facebook.
 0. **Oracle server (branch `chore/oracle-a1`, running on `free-arm`, `132.145.19.156`):** add the dashboard hostname and Access login in Cloudflare (runbook §12.1), create the first admin, connect the test Page. Redeploy with `scripts/oracle-deploy.sh ubuntu@132.145.19.156`.
 1. **Try the language detector on the test Page** (optional): open Pages, choose "AI when the word lists are unsure", and send a short unclear message such as "hari bro".
@@ -1104,3 +1105,11 @@ Follow `Docs/implementation-plan.md`:
 - Local data only (no code change): GREETING on the Telegram account `tg:1246285709` and the Facebook test Page `1346657208541714` now has the fixed phrases hi, hii, hello, hey, and ayubowan (new versions saved through `save_version`). The Telegram account also got the Facebook test Page's 18 messages and language settings (translate-first left off).
 - Oracle server: deployed `stage/s28-telegram` (e6da85d) with `scripts/oracle-deploy.sh`. Migration 0013 ran, and all services are healthy. Telegram stays off there (empty bot token). `https://hooks-test.etabets.com/webhooks/telegram` returns 404 until the other developers add that path to the tunnel. The Foundry Page on Oracle already has hi, hello, and hey (HELLO) and hii (WELCOME), so its messages were not changed.
 - Next: the Cloudflare path for `/webhooks/telegram`; then put the bot token on the server, point the bot's webhook there, and set up the Telegram account's messages on Oracle.
+
+## 2026-12-20: Plan for Messenger by browser (docs/messenger-browser-plan)
+
+- Asked: Meta verification is not done, so use browser automation to read and reply in the Page's inbox until it passes. "lets do it with a plain script. first create a full plan. this is only for untill meta verification passes."
+- Decisions (user, 2026-12-20): a plain Playwright script, not OpenClaw or Hermes; buttons become a numbered list, and the customer may type the number or the button's words; log in with an existing staff account (risk explained); a visible Chrome window on a normal computer; a handed-off chat is marked unread and gets the Human Needed label.
+- Done: new `Docs/messenger-browser-plan.md` v0.1: a bridge program reads the Business Suite inbox and posts new bubbles to the webhook app; sends go through a command queue with a deadline, so the bridge only makes outgoing connections and can run beside the bot or apart from the Oracle server; bot and staff messages are told apart by the bridge's own sent list; new channel `fbweb`, table `fbweb_commands`, blockers `WEB_LOGIN` and `WEB_BROKEN`; heartbeat alert; tests with a fake inbox page; stages B5, S30 (12 checks first), S31; risks; how to remove it after verification. Requirements, design, and implementation plan are updated only after the user approves (S30.2).
+- Files: Docs/messenger-browser-plan.md (new), CLAUDE.md, backlog.md.
+- Next: the user approves or changes the plan.
