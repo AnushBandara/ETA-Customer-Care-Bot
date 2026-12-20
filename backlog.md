@@ -1096,3 +1096,11 @@ Follow `Docs/implementation-plan.md`:
 - Fixed from the session: turned-off connections are no longer listed under Telegram accounts waiting; the Spend refusal and the runbook say that a reconnected account must be approved again.
 - Files: app/dashboard/pages_ui.py, app/budget/blockers.py, tests/integration/test_telegram_dashboard.py, tests/integration/test_telegram_connections.py, Docs/runbook.md, Docs/telegram-feasibility.md.
 - Next: clean up the local test (disconnect the bot, remove its webhook, stop the local app and the quick tunnel, delete the private file), then the stage gate (code review, merge into main, tag `stage-28`).
+
+## 2026-12-20: Greeting phrases, and S28 code on the Oracle server
+
+- Asked: "why when i send ih, it get queued and when i said hii i gt the reply", then "yes add them to both telegram and facebook. then push it to orecal".
+- Why: GREETING had no fixed phrase for that text, so Jev chose. "Hi" came back as medium suitability (MODEL_WEAK, to staff); "Hii" came back as high (GREETING sent).
+- Local data only (no code change): GREETING on the Telegram account `tg:1246285709` and the Facebook test Page `1346657208541714` now has the fixed phrases hi, hii, hello, hey, and ayubowan (new versions saved through `save_version`). The Telegram account also got the Facebook test Page's 18 messages and language settings (translate-first left off).
+- Oracle server: deployed `stage/s28-telegram` (e6da85d) with `scripts/oracle-deploy.sh`. Migration 0013 ran, and all services are healthy. Telegram stays off there (empty bot token). `https://hooks-test.etabets.com/webhooks/telegram` returns 404 until the other developers add that path to the tunnel. The Foundry Page on Oracle already has hi, hello, and hey (HELLO) and hii (WELCOME), so its messages were not changed.
+- Next: the Cloudflare path for `/webhooks/telegram`; then put the bot token on the server, point the bot's webhook there, and set up the Telegram account's messages on Oracle.
