@@ -28,6 +28,11 @@ def sql(statement: str, **params):
 
 def clean_all():
     convs = "SELECT id FROM conversations WHERE page_id = :p"
+    sql(
+        "DELETE FROM audit_log WHERE target_type = 'handoff' AND target_id IN (SELECT h.id::text "
+        "FROM handoffs h JOIN conversations c ON c.id = h.conversation_id WHERE c.page_id = :p)",
+        p=PAGE,
+    )
     for table in ("jobs", "handoffs", "events"):
         sql(f"DELETE FROM {table} WHERE conversation_id IN ({convs})", p=PAGE)  # noqa: S608
     sql("DELETE FROM fbweb_commands WHERE page_id = :p", p=PAGE)
@@ -40,6 +45,11 @@ def clean_all():
     sql("DELETE FROM automation_blockers WHERE page_id = :p", p=PAGE)
     sql("DELETE FROM heartbeats WHERE component = 'fbweb'")
     sql("DELETE FROM audit_log WHERE target_id = :p OR action LIKE 'fbweb_%'", p=PAGE)
+    sql(
+        "DELETE FROM audit_log WHERE actor_id IN "
+        "(SELECT id FROM users WHERE email = 'admin@fbweb.test')"
+    )
+    sql("DELETE FROM budget_periods WHERE page_id = :p", p=PAGE)
     sql("DELETE FROM pages WHERE id = :p", p=PAGE)
     sql("DELETE FROM media_files WHERE sha256 = 'fbweb-test'")
     sql("DELETE FROM users WHERE email = 'admin@fbweb.test'")
@@ -438,3 +448,88 @@ def test_buttons_become_a_numbered_list(page, bridge):
     fbweb_client.send_file(PAGE, None, TESTER, 7, "image", buttons)
     payload = command(newest()).payload
     assert payload["media_id"] == 7 and payload["after_text"].startswith("1. Download link")
+
+
+# ---- Staff signal, alert, resume, clean-up (plan §6, §7.3) ----------------------------
+
+
+def conversation(psid=TESTER) -> int:
+    return sql(
+        "INSERT INTO conversations (page_id, psid) VALUES (:p, :u) RETURNING id", p=PAGE, u=psid
+    ).scalar()
+
+
+def kinds() -> list[str]:
+    return [r.kind for r in sql(
+        "SELECT kind FROM fbweb_commands WHERE page_id = :p ORDER BY id", p=PAGE
+    )]  # fmt: skip
+
+
+def handoff(conv_id: int, reason: str) -> int:
+    from app.db.models.conversations import Conversation
+    from app.handoff.handoff import open_handoff
+    from app.jobs.locks import conversation_lock
+
+    with transaction() as session:
+        conversation_lock(session, conv_id, wait=True)
+        return open_handoff(session, session.get(Conversation, conv_id), reason)
+
+
+def test_handoff_marks_the_chat_and_return_removes_the_label(page, admin):
+    from app.handoff.handoff import resolve_handoff
+
+    conv_id = conversation()
+    handoff_id = handoff(conv_id, "NO_MATCH")
+    handoff(conv_id, "SENSITIVE_TOPIC")  # a second reason: no second mark
+    assert kinds() == ["mark_handoff"]
+    row = sql("SELECT * FROM fbweb_commands WHERE page_id = :p", p=PAGE).one()
+    assert row.payload == {"psid": TESTER} and row.conversation_id == conv_id
+    with transaction() as session:
+        assert resolve_handoff(session, handoff_id, admin, return_to_bot=True)
+    assert kinds() == ["mark_handoff", "label_remove"]
+
+
+def test_staff_takeover_is_not_marked(page):
+    handoff(conversation(), "STAFF_TAKEOVER")
+    assert kinds() == []
+
+
+def test_browser_down_alert(page):
+    from app.alerts.health import fbweb_down
+
+    def check():
+        with transaction() as session:
+            return fbweb_down(session, session.scalar(text("SELECT now()")))
+
+    assert check() == "The Facebook browser stopped reporting for Web Shop."
+    beat()
+    assert check() is None
+    sql("UPDATE heartbeats SET at = now() - interval '3 minutes' WHERE component = 'fbweb'")
+    assert check() is not None
+    set_mode_raw("off")
+    assert check() is None  # off on purpose: no alert
+
+
+def test_resume_needs_a_working_bridge(page, admin):
+    from app.budget.blockers import CannotResolve, open_blocker, resolve_blocker
+
+    with transaction() as session:
+        open_blocker(session, "WEB_LOGIN", "test", page_id=PAGE)
+    with transaction() as session, pytest.raises(CannotResolve):
+        resolve_blocker(session, "WEB_LOGIN", admin, page_id=PAGE)
+    beat(state="ok")
+    with transaction() as session:
+        assert resolve_blocker(session, "WEB_LOGIN", admin, page_id=PAGE)
+
+
+def test_purge_drops_old_finished_commands(page):
+    from app.ops.purge import purge
+
+    old, recent, waiting = add(), add(), add()
+    sql("UPDATE fbweb_commands SET status = 'done', finished_at = now() - interval '8 days' "
+        "WHERE id = :i", i=old)  # fmt: skip
+    sql("UPDATE fbweb_commands SET status = 'done', finished_at = now() WHERE id = :i", i=recent)
+    with transaction() as session:
+        assert purge(session)["fbweb_commands"] == 1
+    left = {r.id for r in sql("SELECT id FROM fbweb_commands WHERE page_id = :p", p=PAGE)}
+    assert left == {recent, waiting}

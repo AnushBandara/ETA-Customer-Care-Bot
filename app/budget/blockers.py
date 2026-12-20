@@ -149,6 +149,15 @@ def resolve_blocker(session: Session, kind: str, user_id: int, page_id: str | No
                 "The Telegram account has not turned the bot back on with the right to reply. "
                 "If it did, approve it again on Pages under Telegram accounts waiting, then resume."
             )
+    if kind in ("WEB_LOGIN", "WEB_BROKEN"):
+        from app.db.models.pages import Page
+        from app.fbweb.commands import bridge_ready  # it opens blockers: imported late
+
+        if not bridge_ready(session, session.get(Page, page_id)):
+            raise CannotResolve(
+                "The Facebook browser has not reported in, logged in and working, in the last "
+                "2 minutes. Fix the browser first, then resume."
+            )
     blocker.resolved_at = session.scalar(select(func.now()))
     blocker.resolved_by = user_id
     _audit(session, user_id, "blocker_resolve", blocker.id, kind, page_id)

@@ -1168,3 +1168,10 @@ Follow `Docs/implementation-plan.md`:
 - Tests: 10 new in `tests/integration/test_decide.py`, 2 in `tests/unit/test_messages.py`. Unit 1,341 and integration 823 pass.
 - Files: app/fbweb/taps.py (new), app/routing/decide.py, app/messages/validate.py, app/messages/versions.py, Docs/messenger-browser-plan.md, the two tests, backlog.md.
 - Next: S30.7 (handoff marks and label, Return to bot, the browser-down alert, clean-up of old commands).
+
+## 2026-12-20: S30.7 staff signal, browser alert, resume check, clean-up (stage/s30-fbweb)
+
+- Done: a new handoff on a browser Page queues `mark_handoff` (mark unread + Human Needed label), but not for STAFF_TAKEOVER; resolving a handoff queues `label_remove`. New health rule `fbweb_down` (high): a browser Page in Test or Live whose bridge has not reported in 2 minutes; the alert names the Page only. WEB_LOGIN and WEB_BROKEN can be resumed only when the bridge reported in, logged in and fine, in the last 2 minutes. The daily purge deletes finished bridge commands older than 7 days.
+- Tests: 5 new in `tests/integration/test_fbweb_webhook.py`; handoff unit fakes and the rule and purge lists updated. Unit 1,341 and integration 828 pass.
+- Files: app/handoff/handoff.py, app/alerts/health.py, app/alerts/wording.py, app/budget/blockers.py, app/ops/purge.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/integration/test_ops.py, tests/unit/test_alerts.py, tests/unit/test_handoff.py, backlog.md.
+- Next: S30.8 (the bridge program that drives Chrome).

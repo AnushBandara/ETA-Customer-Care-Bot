@@ -37,6 +37,13 @@ WORDING: dict[str, Wording] = {
         "Checks, alerts, and backups are not running.",
         DOCKER_UP,
     ),
+    "fbweb_down": Wording(
+        "The Facebook browser stopped",
+        "The bot cannot read or answer that Facebook Page. Customers still reach the Page; staff "
+        "answer them in Business Suite as usual.",
+        "On the computer with the browser, check that the bridge program and its Chrome window "
+        "are open and logged in. Restart the bridge if needed (runbook, Facebook by browser).",
+    ),
     "queue_stuck": Wording(
         "Replies are stuck in the queue",
         "Customer messages are waiting too long for a reply.",

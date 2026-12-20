@@ -38,6 +38,9 @@ class FakeSession:
     def add(self, row):
         self.added.append(row)
 
+    def get(self, _model, _id):
+        return SimpleNamespace(id=_id, page_id="123", psid="u1")  # a Messenger Page
+
     def flush(self):
         for row in self.added:
             if isinstance(row, Handoff):
@@ -112,7 +115,7 @@ def test_set_label_skips_publish_if_job_exists(monkeypatch):
 
 
 def conversation():
-    return SimpleNamespace(id=5, ownership="bot", pending_attachment=True)
+    return SimpleNamespace(id=5, page_id="123", ownership="bot", pending_attachment=True)
 
 
 def test_open_handoff_needs_the_lock(calls, monkeypatch):

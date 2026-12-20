@@ -96,7 +96,7 @@ def test_without_a_retention_period_the_purge_keeps_all_text(db):
     old = customer(db, "old", timedelta(days=400))
     db.merge(Setting(key="retention_days_text", value=None))
     counts = purge.purge(db)
-    assert set(counts) == {"sessions", "login_attempts"}
+    assert set(counts) == {"sessions", "login_attempts", "fbweb_commands"}
     assert texts(db, old)["name"] == "Nimal"
 
 
