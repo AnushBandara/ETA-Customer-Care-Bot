@@ -572,3 +572,32 @@ def test_cli_needs_a_command():
     with pytest.raises(SystemExit) as caught:
         main([])
     assert caught.value.code == 2
+
+
+# --- Browser Pages: the numbered button list must fit with the text (design §33) -----------
+
+
+def _with_buttons(text: str, label: str = "Yes") -> dict:
+    return {
+        "variants": {"en": {"text": text}},
+        "buttons": [{"button_id": "B1", "labels": {"en": label}, "target_key": "OTHER"}],
+    }
+
+
+BROWSER = Catalog(keys=frozenset({"MSG", "OTHER"}), languages=("en",), numbered_list=True)
+
+
+def test_numbered_list_must_fit_on_a_browser_page():
+    room = 2000 - len("\n\n1. Yes")
+    assert validate_version(_with_buttons("a" * room), "MSG", BROWSER) == []
+    errors = validate_version(_with_buttons("a" * (room + 1)), "MSG", BROWSER)
+    assert errors == ["variants.en.text: over 2,000 characters with the numbered button list"]
+    messenger = replace(BROWSER, numbered_list=False)
+    assert validate_version(_with_buttons("a" * (room + 1)), "MSG", messenger) == []
+
+
+def test_numbered_list_counts_the_longest_name():
+    text = "{first_name} " + "a" * (2000 - len("\n\n1. Yes") - len("{first_name} "))
+    data = _with_buttons(text)
+    data["variants"]["en"]["text_no_name"] = "Hi"
+    assert any("numbered button list" in e for e in validate_version(data, "MSG", BROWSER))

@@ -1161,3 +1161,10 @@ Follow `Docs/implementation-plan.md`:
 - Tests: 13 new integration tests in `tests/integration/test_fbweb_webhook.py`, new `tests/unit/test_fbweb_send.py`. Unit 1,339 and integration 813 pass.
 - Files: app/fbweb/client.py (new), app/fbweb/commands.py, app/sending/dispatch.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/unit/test_fbweb_send.py (new), backlog.md.
 - Next: S30.6 (typed numbers and button words count as taps; the editor's length check with the list).
+
+## 2026-12-20: S30.6 typed taps and the list length check (stage/s30-fbweb)
+
+- Done: new `app/fbweb/taps.py`. On a browser Page, before the rules, a text turn that is only a list number (`1`, `1.`) or exactly one button's words (any language of the version sent) counts as a tap on the last reply the bot sent in that chat (`BTN:<id>`, every gate as a real tap). A number too big, or any other text, stays normal text. Messenger and Telegram Pages are unchanged. The editor checks, on browser Pages only, that text plus the numbered list plus the longest name fits 2,000 characters.
+- Tests: 10 new in `tests/integration/test_decide.py`, 2 in `tests/unit/test_messages.py`. Unit 1,341 and integration 823 pass.
+- Files: app/fbweb/taps.py (new), app/routing/decide.py, app/messages/validate.py, app/messages/versions.py, Docs/messenger-browser-plan.md, the two tests, backlog.md.
+- Next: S30.7 (handoff marks and label, Return to bot, the browser-down alert, clean-up of old commands).

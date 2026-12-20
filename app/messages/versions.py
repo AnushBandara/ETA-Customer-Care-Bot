@@ -23,6 +23,7 @@ from app.db.models.messages import (
 )
 from app.db.models.pages import Page
 from app.db.models.system import AuditLog
+from app.fbweb import is_fbweb_page
 from app.handoff.handoff import open_handoff
 from app.jobs.locks import conversation_lock
 from app.messages import media
@@ -76,6 +77,7 @@ def load_catalog(session: Session, page_id: str) -> Catalog:
         button_ids={payload.removeprefix("BTN:"): key for payload, key in buttons},
         link_domains=frozenset(d.lower() for d in domains),
         languages=tuple(languages),
+        numbered_list=is_fbweb_page(page_id),
     )
 
 
