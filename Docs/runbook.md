@@ -2,7 +2,7 @@
 
 This is the guide for the person who looks after the support bot's computer. You do not need to be a developer. Follow the steps in order and copy the commands exactly.
 
-**Version** 1.9 · **Date** 19 December 2026 (1.9: Telegram accounts; 1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
+**Version** 1.10 · **Date** 20 December 2026 (1.10: Facebook by browser, until Meta approves the app; 1.9: Telegram accounts; 1.8: add the AI price at install; 1.7: the Oracle cloud server; 1.6: tunnel token from Cloudflare; 1.5: menu on the left, per-day charts; 1.4: choose the language detector; 1.3: translate to English first; 1.2: pictures, videos, and voice files in messages; 1.1: several Facebook Pages, added languages)
 
 ---
 
@@ -136,6 +136,61 @@ If the owner turns the bot off or takes away its right to reply, the account pau
 - Chats the bot answered are marked **read** in the Telegram app. Chats that need a person stay **unread**. Staff open the unread chats in the Telegram app on the business account and reply there.
 - When staff type in a chat, the bot stops answering that customer, as on Facebook. To give the chat back to the bot, use **Return to bot** in the dashboard.
 - Do **not** use Telegram's own button to pause the bot inside a chat. Use the dashboard instead; otherwise the bot's replies fail and go to staff.
+
+### Facebook by browser (until Meta approves the app)
+
+Until Meta finishes the business check, the bot can answer a Facebook Page through a normal Chrome window logged in to Meta Business Suite. A small program (the **bridge**) reads new messages there and types the bot's replies. It is **temporary**.
+
+**Know the risk first.** Facebook does not allow programs on its website. The staff account used in the Chrome window could be locked. The account owner must agree to this. If Facebook shows any warning, stop the bridge (press Ctrl+C in its window) and tell the developer.
+
+**Once, on the computer with Chrome** (the same computer as the bot, or another one):
+
+1. Install Google Chrome and `uv` (section 4). In the bot's folder, run `uv sync`.
+2. Put the same secret as the bot in `secrets/fbweb_secret.txt` (on the bot's computer it is made at install; copy the file).
+3. Make a file `.env.bridge` in the bot's folder with three lines (the Page ID is a number: Page settings, About):
+
+        FBWEB_BOT_URL=http://localhost:8001
+        FBWEB_PAGE_ID=<the Facebook Page ID>
+        FBWEB_SECRET_FILE=secrets/fbweb_secret.txt
+
+   On another computer, use the tunnel address instead of `http://localhost:8001`, and add the path `webhooks/fbweb` to the tunnel in Cloudflare (as `webhooks/meta`).
+4. Log in once:
+
+        uv run --env-file .env.bridge python -m app.fbweb.bridge login
+
+   A Chrome window opens. The account owner logs in to the staff account, enters any code Facebook asks for, chooses **Save browser** or **Trust this device** if asked, picks the Page, and opens its **Messenger** inbox. If a **Page Contact Terms** pop-up shows, a Page admin accepts it (labels need it). Leave the window open.
+
+**In the dashboard (an administrator):**
+
+1. Open **Pages**, fill in **Add a Facebook Page (browser)** with the Page ID and a name, and press **Add**.
+2. On **Spend**, set the Page's monthly cap.
+3. Add its messages (copy them from another Page or import a spreadsheet). Buttons go out as a numbered list; customers type the number or the button's words.
+
+**Start the bridge** (every time the computer starts):
+
+        uv run --env-file .env.bridge python -m app.fbweb.bridge
+
+Keep its window and the Chrome window open. Do not use that Chrome window for anything else.
+
+**The start check** (after every start or login), on the Page's screen in the dashboard:
+
+1. Press **Turn on (Test)**. In Test the bot reads and answers only one chosen chat.
+2. Ask a tester to write to the Page from their own Facebook account. Within a minute it appears in **Test chat**: choose it and press **Save**.
+3. Press **Send test reply**. Reload after a few seconds: it should say **Sent**. Check that it arrived on the tester's phone. The tester can also chat with the bot now.
+4. Press **Start full automation**. The bot now answers every chat. Chats that wrote during Test are left for staff.
+5. **Stop (back to Test)** pauses it at any time. **Turn off** stops the bridge from reading or sending; staff answer by hand.
+
+**Random waits.** The **Random waits** box on the same screen sets how long the bridge waits between steps, so it does not act like a program. The defaults are fine; a short reply takes about 6 to 20 seconds.
+
+**What staff do with these chats.** Chats the bot answered are marked **read** in Business Suite. Chats that need a person stay **unread** and get the **Human Needed** label. Staff reply in Business Suite as today; the bot then stops answering that customer until **Return to bot** in the dashboard, which also takes the label off.
+
+**When something goes wrong:**
+
+- **Login needed** (alert *Automatic replies are switched off*, Spend says the browser needs a new login): log in again in the Chrome window, then press **Resume** on **Spend**, then do the start check again.
+- **Facebook's screen changed** (Spend says so): the bridge cannot find a button. Tell the developer; the fix is in one file (`app/fbweb/selectors.py`). Staff answer by hand meanwhile.
+- **The Facebook browser stopped** (alert): the bridge or Chrome closed, or the computer slept. Start the bridge again (above). Customers still reach the Page; staff answer them in Business Suite.
+
+**When Meta approves the app**, connect the Page the normal way (Add a Facebook Page, above), stop the bridge, and remove the browser Page on its screen. The browser Page's chats stay for reports.
 
 ---
 
@@ -348,6 +403,7 @@ The table below uses the names the dashboard and Telegram show as titles in the 
 | Facebook messages stopped arriving (`webhook_silent`) | No message from Facebook for 30 minutes (the setting) during active hours. | Check the internet and that `cloudflared` and `webhook` are running (`docker compose ps`). Send a test message to the Page. |
 | A background worker stopped (`worker_down`) | A worker stopped. Replies are not processed. | `docker compose up -d`. If it repeats, tell the developer. |
 | The scheduler stopped (`beat_down`) | The scheduler stopped. Checks and backups do not run. | `docker compose up -d`. If it repeats, tell the developer. |
+| The Facebook browser stopped (`fbweb_down`) | The bridge for a Facebook Page answered by browser has not reported for 2 minutes. That Page gets no automatic replies. | Start the bridge again on the computer with Chrome (section 2, Facebook by browser). Check the Chrome window is open and logged in. |
 | Replies are stuck in the queue (`queue_stuck`) | Replies are waiting too long. | `docker compose up -d`, including `redis`. Then check the health strip. |
 | Automatic replies are switched off (`blocker_active`) | Automated replies are stopped (budget, a staff pause, a Meta token or permission problem, a Telegram account that turned the bot off or a wrong customer bot token, or a restore). | Open **Spend**. It explains the reason and how to resume. |
 | Replies are failing to send (`send_failures`) | Many replies failed in 15 minutes. | Check the Meta Page and app status. Tell the developer. |
@@ -375,6 +431,7 @@ Change a secret when someone who knew it leaves, when it may have leaked, or whe
 | Telegram bot token (`TELEGRAM_BOT_TOKEN`) | In Telegram, ask @BotFather to revoke and issue a new token. Put it in `.env`, run `docker compose up -d`. |
 | Telegram customer bot token (`secrets/telegram_customer_bot_token.txt`) | In @BotFather, `/revoke` the customer bot's token and copy the new one into the file. Run `docker compose up -d --force-recreate`, then the `set-webhook` command of section 2 (Add a Telegram account). Connected accounts stay connected. |
 | Telegram webhook secret (`secrets/telegram_webhook_secret.txt`) | Put 64 new random letters and digits in the file (no line break at the end). Run `docker compose up -d --force-recreate`, then the `set-webhook` command of section 2 at once: until then, Telegram's messages are refused and Telegram sends them again. |
+| Browser bridge secret (`secrets/fbweb_secret.txt`) | Put 64 new random letters and digits in the file. Run `docker compose up -d --force-recreate`, copy the file to the computer with Chrome if it is another one, and start the bridge again. |
 | Database password (`secrets/pg_password.txt`) | Run `docker compose exec postgres psql -U eta -c "\password eta"` and type the new password twice. Put the same password in `secrets/pg_password.txt` (no line break at the end). Run `docker compose up -d --force-recreate`. |
 | Redis password (`secrets/redis_password.txt`) | Put the new password in the file (no line break at the end). Run `docker compose up -d --force-recreate`. Nothing is lost. |
 | Tunnel token (`secrets/tunnel_token.txt`) | In Cloudflare, **Zero Trust → Networks → Tunnels**, open the tunnel and make a new token (or refresh it). Replace the file's content. Run `docker compose up -d --force-recreate cloudflared`. |

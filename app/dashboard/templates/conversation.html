@@ -7,7 +7,7 @@
     {{ avatar(conv.first_name, "big") }}
     <div>
       <h1>C{{ conv.id }} · {{ conv.first_name or "Unknown name" }}</h1>
-      <p class="lede">{{ owner(conv.ownership) }}{% if conv.language %} {{ chip(conv.language) }}{% endif %}{% if page_name %} · {{ page_name }}{% endif %}{% if telegram %} {{ chip("Telegram") }}{% endif %}</p>
+      <p class="lede">{{ owner(conv.ownership) }}{% if conv.language %} {{ chip(conv.language) }}{% endif %}{% if page_name %} · {{ page_name }}{% endif %}{% if telegram %} {{ chip("Telegram") }}{% endif %}{% if fbweb %} {{ chip("Facebook (browser)") }}{% endif %}</p>
     </div>
   </div>
   <div class="page-actions"><a class="btn secondary small" href="/conversations">All conversations</a></div>
@@ -94,7 +94,7 @@
         <dt>Reply window left</dt>
         <dd>{% if window is none %}Unknown{% elif window.total_seconds() <= 0 %}{{ chip("Closed", "bad") }}{% else %}{{ window|age }}{% endif %}</dd>
         <dt>First ad</dt><dd>{{ (conv.first_referral or {}).get("ad_id") or "Unknown source" }}</dd>
-        {% if not telegram %}
+        {% if not telegram and not fbweb %}
         <dt>Labels</dt>
         <dd>
           {% for label, name in labels %}
@@ -103,7 +103,9 @@
         </dd>
         {% endif %}
       </dl>
-      {% if telegram %}
+      {% if fbweb %}
+      <p class="muted">Open this chat in Meta Business Suite: it is unread and has the Human Needed label. Staff replies typed there show here and hand the chat to staff. Return to bot takes the label off.</p>
+      {% elif telegram %}
       <p class="muted">Open this chat in the Telegram app on the business account; it is unread there. Staff replies typed in Telegram show here and hand the chat to staff.</p>
       {% else %}
       <p class="muted">Reply in Meta Business Suite: find the customer by name and the Human Needed label. Staff replies show here only when Meta reports them, so this history can be partial.</p>
@@ -122,7 +124,7 @@
         <button type="submit">Record</button>
       </form>
       {% else %}<p>No milestones can be recorded by staff.</p>{% endif %}
-      {% if not telegram %}
+      {% if not telegram and not fbweb %}
       <form method="post" action="/conversations/{{ conv.id }}/refresh-name" class="spaced">
         <input type="hidden" name="csrf_token" value="{{ staff.csrf_token }}">
         <button type="submit" class="secondary small">Refresh name from Meta</button>

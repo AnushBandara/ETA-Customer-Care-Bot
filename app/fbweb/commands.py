@@ -240,6 +240,47 @@ def last_test(session: Session, page_id: str) -> FbwebCommand | None:
 # ---- Dashboard actions (admin; audited) -------------------------------------------------
 
 
+def add_browser_page(session: Session, facebook_page_id: str, name: str, user_id: int) -> str:
+    """A Facebook Page answered through the browser (plan §7.4). Like any new Page it starts
+    with a cap of 0 (NO_CAP) and the built-in languages, and the bridge starts off."""
+    from app.budget.periods import current_period
+    from app.pages import PageError, _audit, _name, forget_connected
+
+    facebook_page_id = facebook_page_id.strip()
+    if not facebook_page_id.isdigit() or len(facebook_page_id) > 30:
+        raise PageError("The Facebook Page ID is a number (Page settings, About).")
+    page_id = page_id_of(facebook_page_id)
+    if session.get(Page, facebook_page_id) is not None:
+        raise PageError("This Page is already connected with its token. Use that instead.")
+    page = session.get(Page, page_id, with_for_update=True)
+    if page is not None and page.status != "removed":
+        raise PageError(f"{page.name} is already added.")
+    if page is None:
+        page = Page(id=page_id, name="", channel="fbweb", created_by=user_id)
+        session.add(page)
+    page.name, page.status = _name(name), "active"
+    page.fbweb_mode, page.fbweb_session, page.fbweb_test_ok_at = "off", None, None
+    session.flush()
+    if current_period(session, page.id, lock=True).cap_micro <= 0:
+        open_blocker(session, "NO_CAP", "New Page. Set a monthly cap above 0.", user_id, page.id)
+    _audit(session, user_id, "page_add", page.id, {"name": page.name, "channel": "fbweb"})
+    forget_connected()
+    return page_id
+
+
+def sends_last_hour(session: Session, page_id: str) -> int:
+    return session.scalar(
+        select(func.count())
+        .select_from(FbwebCommand)
+        .where(
+            FbwebCommand.page_id == page_id,
+            FbwebCommand.kind.in_(("send_text", "send_file")),
+            FbwebCommand.status == "done",
+            FbwebCommand.finished_at >= func.now() - timedelta(hours=1),
+        )
+    )
+
+
 def set_mode(session: Session, page_id: str, mode: str, user_id: int) -> None:
     """Start (live), Stop (test), or Off. Start needs a sent test reply in this login and a
     bridge that reported in, logged in, in the last 2 minutes (WEB-03)."""

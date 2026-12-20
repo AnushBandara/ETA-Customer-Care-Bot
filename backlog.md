@@ -1184,3 +1184,12 @@ Follow `Docs/implementation-plan.md`:
 - Tests: new `tests/support/fbweb_inbox.html` (a fake inbox), `tests/integration/test_fbweb_bridge.py` (hidden Chrome), `tests/unit/test_fbweb_bridge.py`. Unit 1,350 and integration 848 pass; bridge 98%, inbox 95% covered.
 - Files: app/fbweb/bridge.py, inbox.py, selectors.py, memory.py (new), pyproject.toml, uv.lock, Docs/messenger-browser-plan.md, the three test files, backlog.md.
 - Next: S30.9 (dashboard screens and the runbook section).
+
+## 2026-12-20: S30.9 dashboard and runbook (stage/s30-fbweb)
+
+- Asked: "yes go ahead with s30.9".
+- Done: Pages list shows the channel "Facebook (browser)" and a new **Add a Facebook Page (browser)** form (Page ID and name; it starts with NO_CAP and the browser off). The browser Page's screen has the **Start check** (Turn on (Test), choose the test chat from the chats the bridge saw, Send test reply with its result, Start full automation only after a sent test reply in this login and a fresh report, Stop, Turn off), **Browser status** (last report, logged in, state, last inbox read, replies in the last hour, last error) and **Random waits** (from and to per wait, defaults, Reset). Messenger-only parts are hidden (token, ice breakers, labels and menu setup, start message). Chats on a browser Page say to answer in Business Suite (unread, Human Needed label) and have no Meta labels or name refresh; the queue tags them. Removing a browser Page calls no Meta API.
+- Runbook v1.10 (old copy `Docs/runbook.v1.9.md`): section 2 "Facebook by browser" (risk, install, login, add the Page, start the bridge, the start check, waits, what staff do, what to do on login needed, screen changed, or bridge stopped, and the switch when Meta approves); the `fbweb_down` alert row; the bridge secret in section 10.
+- Tests: new `tests/integration/test_fbweb_dashboard.py` (9); the shared clean-up deletes bridge commands. Unit 1,350 and integration 862 pass.
+- Files: app/dashboard/pages_ui.py, conversations.py, queue.py, templates/page.html, pages.html, conversation.html, queue_rows.html, app/fbweb/commands.py, Docs/runbook.md (+ v1.9 copy), Docs/messenger-browser-plan.md, tests/integration/test_fbweb_dashboard.py, tests/support/flow.py, backlog.md.
+- Next: S30.10 (the scripted session on the test Page with the tester, acceptance T24, code review, merge and tag).

@@ -15,6 +15,7 @@ from app.db.models.conversations import Conversation
 from app.db.models.handoffs import Handoff
 from app.db.models.users import User
 from app.db.session import transaction
+from app.fbweb import is_fbweb_page
 from app.handoff.handoff import claim_handoff, resolve_handoff
 from app.telegram.parse import is_telegram_page
 
@@ -57,6 +58,7 @@ def open_handoffs(session, staff_id: int, reason: str = "", owner: str = "all",
                 "name": conv.first_name,
                 "page": names.get(conv.page_id),
                 "telegram": is_telegram_page(conv.page_id),
+                "fbweb": is_fbweb_page(conv.page_id),
                 "reason": handoff.primary_reason,
                 "reasons": handoff.reasons,
                 "assignee": assignee_name,

@@ -76,6 +76,7 @@ def cleaned() -> Iterator[None]:
             "WHERE o.id = r.outbound_id AND c.id = o.conversation_id AND c.page_id = ANY(:p)",
             p=mine,
         )
+        sql("DELETE FROM fbweb_commands WHERE page_id = ANY(:p)", p=mine)
         for table in (
             "milestones",
             "jobs",

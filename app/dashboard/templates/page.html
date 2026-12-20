@@ -3,7 +3,8 @@
 {% block title %}{{ p.name }} · ETA Support{% endblock %}
 {% block content %}
 {% set admin = staff.role == "admin" and p.status == "active" %}
-{% call page_head(p.name, ("Telegram account " if telegram else "Page ") ~ p.id ~ (". Removed: its history stays." if p.status == "removed" else "")) %}
+{% set meta_only = not telegram and not browser %}
+{% call page_head(p.name, ("Telegram account " if telegram else "Facebook Page (browser) " if browser else "Page ") ~ p.id ~ (". Removed: its history stays." if p.status == "removed" else "")) %}
   <a class="btn secondary small" href="/pages">All Pages</a>
   {% if admin %}
   {% if paused %}
@@ -11,7 +12,7 @@
   {% else %}
   <form method="post" action="/pages/{{ p.id }}/pause" class="inline">{{ csrf() }}<button type="submit" class="small danger">Pause this Page</button></form>
   {% endif %}
-  {% if not telegram %}<form method="post" action="/pages/{{ p.id }}/setup" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Set up labels and menu</button></form>{% endif %}
+  {% if meta_only %}<form method="post" action="/pages/{{ p.id }}/setup" class="inline">{{ csrf() }}<button type="submit" class="small secondary">Set up labels and menu</button></form>{% endif %}
   {% endif %}
 {% endcall %}
 {% if error %}{% call alert("bad") %}{{ error }}{% endcall %}{% endif %}
@@ -25,6 +26,8 @@
     <dt>Bot</dt><dd>{% if not connection %}{{ chip("Not connected", "bad") }}{% elif connection.is_enabled %}{{ chip("On", "ok") }}{% else %}{{ chip("Off", "bad") }}{% endif %}</dd>
     <dt>May reply</dt><dd>{{ chip("Yes", "ok") if connection and connection.rights.get("can_reply") else chip("No", "bad") }}</dd>
     <dt>May mark as read</dt><dd>{% if connection and connection.rights.get("can_read_messages") %}{{ chip("Yes", "ok") }}{% else %}{{ chip("No", "warn") }} <span class="muted">Chats the bot answered stay unread too. In Telegram, give the bot the right to mark messages as read.</span>{% endif %}</dd>
+    {% elif browser %}
+    <dt>Channel</dt><dd>Facebook, through a Chrome window in Meta Business Suite (temporary)</dd>
     {% else %}
     <dt>Channel</dt><dd>Facebook Messenger</dd>
     <dt>Token</dt><dd>{% if p.token_encrypted %}Saved{% if p.token_checked_at %}, checked {{ p.token_checked_at|local }}{% endif %}{% else %}None{% endif %}</dd>
@@ -32,6 +35,92 @@
     {% endif %}
   </dl>
 </section>
+
+{% if browser %}{% set b = browser %}
+<section class="card" id="start-check">
+  <h2>Start check</h2>
+  <p class="lede">The browser is {% if p.fbweb_mode == "live" %}{{ chip("Live: answering every chat", "ok") }}{% elif p.fbweb_mode == "test" %}{{ chip("Test: only the test chat", "warn") }}{% else %}{{ chip("Off", "bad") }}{% endif %}</p>
+  {% for kind in b.blockers %}{% call alert("bad") %}{{ kind|blocker_words }}. Fix the browser, then resume on Spend.{% endcall %}{% endfor %}
+  <p class="muted">After every login or restart the browser goes back to Test. Choose a test chat (a tester's own account that wrote to the Page in the last 24 hours), send a test reply, check it arrived on the phone, then start. Chats that wrote while in Test are left for staff.</p>
+  {% if admin %}
+  <ol class="steps">
+    <li>
+      <form method="post" action="/pages/{{ p.id }}/browser/mode" class="inline">{{ csrf() }}
+        {% if p.fbweb_mode == "off" %}<button type="submit" name="mode" value="test" class="small">Turn on (Test)</button>
+        {% else %}<button type="submit" name="mode" value="off" class="small secondary">Turn off</button>{% endif %}
+      </form>
+    </li>
+    <li>
+      <form method="post" action="/pages/{{ p.id }}/browser/test-chat" class="inline">{{ csrf() }}
+        <label>Test chat
+          <select name="psid" required>
+            <option value="">Choose a chat the browser saw</option>
+            {% for c in b.chats %}<option value="{{ c.psid }}"{% if c.psid == p.fbweb_test_psid %} selected{% endif %}>{{ c.name or c.psid }} · {{ c.when|local }}</option>{% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="small secondary">Save</button>
+      </form>
+    </li>
+    <li>
+      <form method="post" action="/pages/{{ p.id }}/browser/test" class="inline">{{ csrf() }}
+        <label>Test text <input name="text" value="Test from the support bot. Please ignore." maxlength="500" required></label>
+        <button type="submit" class="small"{% if p.fbweb_mode == "off" or not p.fbweb_test_psid %} disabled{% endif %}>Send test reply</button>
+      </form>
+      <p class="muted">Last test reply:
+        {% if not b.test %}none yet
+        {% elif b.test.status == "done" %}{{ chip("Sent", "ok") }} {{ b.test.at|local }}
+        {% elif b.test.status in ("waiting", "running") %}{{ chip("Sending…", "warn") }} (reload in a few seconds)
+        {% elif b.test.result.get("outcome") == "uncertain" %}{{ chip("Unknown", "warn") }} check the phone
+        {% else %}{{ chip("Failed", "bad") }} {{ b.test.result.get("reason") or b.test.result.get("outcome") }}{% endif %}
+        {% if p.fbweb_test_ok_at %}<br>A test reply went out in this login.{% endif %}</p>
+    </li>
+    <li>
+      <form method="post" action="/pages/{{ p.id }}/browser/mode" class="inline">{{ csrf() }}
+        {% if p.fbweb_mode == "live" %}<button type="submit" name="mode" value="test" class="small danger">Stop (back to Test)</button>
+        {% else %}<button type="submit" name="mode" value="live" class="small"{% if not b.can_start %} disabled{% endif %}>Start full automation</button>
+        {% if not b.can_start %}<span class="muted">Needs a sent test reply in this login and a browser that reported in during the last 2 minutes.</span>{% endif %}{% endif %}
+      </form>
+    </li>
+  </ol>
+  {% endif %}
+</section>
+
+<section class="card" id="browser-status">
+  <h2>Browser status</h2>
+  <dl class="facts">
+    <dt>Last report</dt><dd>{% if b.reported_at %}{{ b.reported_at|local }} {{ chip("Working", "ok") if b.ready else chip("Not working", "bad") }}{% else %}{{ chip("Never reported", "bad") }} <span class="muted">Start the browser program on the computer with Chrome.</span>{% endif %}</dd>
+    <dt>Logged in</dt><dd>{% if not b.state %}Unknown{% elif b.state.get("logged_in") %}Yes{% else %}{{ chip("No: log in again in the Chrome window", "bad") }}{% endif %}</dd>
+    <dt>State</dt><dd>{{ {"ok": "Fine", "login_needed": "Login needed", "broken": "Facebook's screen changed"}.get(b.state.get("state"), "Unknown") }}</dd>
+    <dt>Last inbox read</dt><dd>{{ b.inbox_at|local }}</dd>
+    <dt>Replies sent in the last hour</dt><dd>{{ b.sends }}</dd>
+    <dt>Last error</dt><dd>{{ b.state.get("error") or "None" }}</dd>
+  </dl>
+</section>
+
+<section class="card" id="delays">
+  <h2>Random waits</h2>
+  <p class="muted">Each wait is a random time between "from" and "to", so the browser does not act like a program. Waits inside one reply are at most 8 seconds; the inbox checks and the breaks may be longer.</p>
+  {% set names = {"click": "Between clicks and key presses", "open_chat": "Before opening a changed chat", "read": "Reading before typing a reply", "typing": "Typing (longer for longer text)", "bubble": "Between bubbles of one reply", "inbox": "Between inbox checks", "break_every": "A short break every", "break_for": "The break lasts"} %}
+  <form method="post" action="/pages/{{ p.id }}/browser/delays">{{ csrf() }}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Wait</th><th>From (seconds)</th><th>To (seconds)</th><th>Default</th></tr></thead>
+        <tbody>
+          {% for key, range in b.delays.items() %}
+          <tr>
+            <td>{{ names.get(key, key) }}</td>
+            <td><input name="{{ key }}.from" value="{{ range[0] }}" inputmode="decimal" aria-label="{{ names.get(key, key) }} from"{% if not admin %} disabled{% endif %}></td>
+            <td><input name="{{ key }}.to" value="{{ range[1] }}" inputmode="decimal" aria-label="{{ names.get(key, key) }} to"{% if not admin %} disabled{% endif %}></td>
+            <td class="muted">{{ b.defaults[key][0] }} to {{ b.defaults[key][1] }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if admin %}<button type="submit">Save waits</button> <button type="submit" name="reset" value="1" class="secondary">Reset to defaults</button>{% endif %}
+  </form>
+</section>
+{% endif %}
 
 {% if admin %}
 <section class="card">
@@ -69,7 +158,7 @@
         {% for lang in languages if lang.code in own %}<option value="{{ lang.code }}"{% if lang.code == p.default_language %} selected{% endif %}>{{ lang.name }} ({{ lang.code }})</option>{% endfor %}
       </select>
     </label>
-    {% if telegram %}
+    {% if not meta_only %}
     <input type="hidden" name="human_label" value="{{ p.menu_human_label }}">
     <input type="hidden" name="start_message_key" value="{{ p.start_message_key or '' }}">
     {% else %}
@@ -84,7 +173,7 @@
   </form>
 </section>
 
-{% if not telegram %}
+{% if meta_only %}
 <section class="card">
   <h2>Ice breakers</h2>
   <form method="post" action="/pages/{{ p.id }}/ice-breakers">{{ csrf() }}
@@ -108,7 +197,7 @@
 {% endif %}
 
 <div class="cols">
-  {% if not telegram %}
+  {% if meta_only %}
   <section class="card">
     <h2>Replace the token</h2>
     <form method="post" action="/pages/{{ p.id }}/token">{{ csrf() }}
@@ -119,7 +208,7 @@
   {% endif %}
   <section class="card">
     <h2>Remove this Page</h2>
-    <p class="muted">{% if telegram %}The bot stops answering this Telegram account. Also remove the bot in the Telegram app (Telegram Business, Chatbots).{% else %}The bot stops answering this Page and forgets its token.{% endif %} Its chats, messages, reviews, and spend stay for reports.</p>
+    <p class="muted">{% if telegram %}The bot stops answering this Telegram account. Also remove the bot in the Telegram app (Telegram Business, Chatbots).{% elif browser %}The bot stops reading and answering this Page through the browser. Stop the browser program too.{% else %}The bot stops answering this Page and forgets its token.{% endif %} Its chats, messages, reviews, and spend stay for reports.</p>
     <form method="post" action="/pages/{{ p.id }}/remove">{{ csrf() }}
       <label>Type the Page ID ({{ p.id }}) to confirm <input name="confirm" autocomplete="off" required></label>
       <button type="submit" class="danger">Remove</button>
@@ -134,7 +223,7 @@
     <dt>Translated to English first</dt><dd>{{ p.translate_languages|join(", ") or "None" }}</dd>
     <dt>Language detection</dt><dd>{{ detectors[p.language_detector] }}</dd>
     <dt>Default language</dt><dd>{{ p.default_language or "None" }}</dd>
-    {% if not telegram %}<dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>{% endif %}
+    {% if meta_only %}<dt>Start message</dt><dd>{{ p.start_message_key or "None" }}</dd>{% endif %}
   </dl>
 </section>
 {% endif %}
