@@ -1175,3 +1175,12 @@ Follow `Docs/implementation-plan.md`:
 - Tests: 5 new in `tests/integration/test_fbweb_webhook.py`; handoff unit fakes and the rule and purge lists updated. Unit 1,341 and integration 828 pass.
 - Files: app/handoff/handoff.py, app/alerts/health.py, app/alerts/wording.py, app/budget/blockers.py, app/ops/purge.py, Docs/messenger-browser-plan.md, tests/integration/test_fbweb_webhook.py, tests/integration/test_ops.py, tests/unit/test_alerts.py, tests/unit/test_handoff.py, backlog.md.
 - Next: S30.8 (the bridge program that drives Chrome).
+
+## 2026-12-20: S30.8 the bridge program (stage/s30-fbweb)
+
+- Asked: "yes go ahead with s30.8".
+- Done: `app/fbweb/bridge.py` (settings, bot calls with the secret, random delays, the loop: heartbeat every 30 s with a new session id per start, commands first, then the inbox; breaks with the heartbeat going on; at most 20 sends a minute; `login` command; starts Chrome normally with its own profile and a local debugging port), `app/fbweb/inbox.py` (Playwright: rows, bubbles, open chat, type exactly with Shift+Enter for new lines, files with the Send button and the list after, Mark as Read after a reply, mark unread and add or remove the Human Needed label, mouse moved in small steps), `app/fbweb/selectors.py` (every screen part in one file), `app/fbweb/memory.py` (SQLite: row times, ids given to the bot, own texts for 15 minutes; `secrets/fbweb-memory.db`).
+- Decisions (defaults, not asked): first look at a chat takes the customer's last run of messages and what follows; three missing screen parts in a row report `broken`; a command has a 22 s budget and the waits shrink to fit; the login is checked before opening a chat. Playwright 1.66.1 (the S30.1 version) added as a dev tool; coverage follows greenlets.
+- Tests: new `tests/support/fbweb_inbox.html` (a fake inbox), `tests/integration/test_fbweb_bridge.py` (hidden Chrome), `tests/unit/test_fbweb_bridge.py`. Unit 1,350 and integration 848 pass; bridge 98%, inbox 95% covered.
+- Files: app/fbweb/bridge.py, inbox.py, selectors.py, memory.py (new), pyproject.toml, uv.lock, Docs/messenger-browser-plan.md, the three test files, backlog.md.
+- Next: S30.9 (dashboard screens and the runbook section).

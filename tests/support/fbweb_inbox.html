@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<!-- A fake Business Suite inbox for the bridge tests (plan S30.8). It has only the screen parts
+     app/fbweb/selectors.py looks for, laid out the same way. Driven by window.fake. -->
+<html><head><meta charset="utf-8"><title>Fake inbox</title>
+<style>
+  body { margin: 0; display: flex; font: 14px sans-serif; }
+  #list { width: 280px; } #main { width: 640px; } #side { width: 240px; }
+  [data-maiba-contact-id] { padding: 6px; cursor: pointer; }
+  [role=region] { display: flex; flex-direction: column; width: 600px; min-height: 300px; }
+  [data-message-id] { max-width: 260px; margin: 4px; padding: 4px; border: 1px solid #ccc; }
+  .in { align-self: flex-start; } .out { align-self: flex-end; }
+</style></head>
+<body>
+<div id="list"></div>
+<div id="main">
+  <div id="header"></div>
+  <div role="region" aria-label="Message list container" id="region"></div>
+  <div id="composer"></div>
+</div>
+<div id="side"></div>
+<script>
+const state = {
+  chats: {}, order: [], next: 1, loggedIn: true, noMid: false, composer: true, labelBox: true,
+};
+const q = () => new URLSearchParams(location.search);
+const selected = () => q().get('selected_item_id') || state.order[0];
+const el = (tag, attrs = {}, kids = []) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'text') e.textContent = v; else if (k === 'on') e.onclick = v; else e.setAttribute(k, v);
+  }
+  kids.forEach(k => e.appendChild(k));
+  return e;
+};
+function bubbleEl(b) {
+  const box = el('div', {'data-message-id': b.mid, class: b.dir});
+  if (b.text) {
+    const body = el('div', {dir: 'auto'});
+    b.text.split('\n').forEach((line, n) => {
+      if (n) body.appendChild(el('br'));
+      body.appendChild(document.createTextNode(line));
+    });
+    box.appendChild(body);
+  }
+  for (const a of b.attach || []) {
+    if (a === 'image') box.appendChild(el('img', {'aria-label': 'Image attachment: photo', alt: ''}));
+    if (a === 'audio') box.appendChild(el('div', {'aria-label': 'Voice Message'}));
+    if (a === 'video') box.appendChild(el('div', {'aria-label': 'Video player'}));
+    if (a === 'sticker') box.appendChild(el('img', {'aria-label': 'Coffee', alt: 'Coffee'}));
+  }
+  return box;
+}
+function render() {
+  document.getElementById('list').replaceChildren(...(state.loggedIn ? state.order.map(id => {
+    const c = state.chats[id];
+    return el('div', {'data-maiba-contact-id': id, 'data-maiba-contact-type': 'fb_user', on: () => {
+      history.replaceState(null, '', `?${q().toString().replace(/&?selected_item_id=[^&]*/, '')}&selected_item_id=${id}`);
+      render();
+    }}, [el('span', {text: c.name, style: `font-weight:${c.unread ? 700 : 400}`}),
+         el('span', {text: 'preview'}), el('abbr', {'data-utime': String(c.utime)})]);
+  }) : [el('input', {type: 'password'})]));
+  const c = state.chats[selected()];
+  if (!c || !state.loggedIn) return;
+  document.getElementById('region').replaceChildren(...c.bubbles.map(bubbleEl));
+  document.getElementById('header').replaceChildren(el('div', {
+    role: 'button', 'aria-label': c.unread ? 'Mark as Read' : 'Mark as Unread',
+    text: c.unread ? 'Mark as Read' : 'Mark as Unread',
+    on: () => { c.unread = !c.unread; render(); }}));
+  const composer = document.getElementById('composer');
+  if (!composer.firstChild && state.composer) {
+    const box = el('textarea', {role: 'textbox', 'aria-label': 'Reply'});
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendOut(box.value, []); box.value = ''; }
+    });
+    const input = el('input', {type: 'file', style: 'display:none'});
+    input.addEventListener('change', () => {
+      composer.appendChild(el('div', {role: 'button', 'aria-label': 'Send', text: 'Send', on: e => {
+        sendOut('', ['image']); e.target.remove(); }}));
+    });
+    composer.append(box, input,
+      el('div', {role: 'button', 'aria-label': 'Attach a file', text: '+', on: () => input.click()}));
+  }
+  if (!state.composer) composer.replaceChildren();
+  const side = document.getElementById('side');
+  const kids = [];
+  if (c.label) kids.push(el('div', {}, [
+    el('div', {role: 'button', 'aria-label': 'Human Needed', text: 'Human Needed'}),
+    el('div', {role: 'button', 'aria-label': 'clearLabel', text: 'x', on: () => { c.label = false; render(); }})]));
+  if (state.labelBox) {
+    const box = el('input', {role: 'combobox', 'aria-label': 'Add label'});
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && box.value === 'Human Needed') { c.label = true; render(); }
+    });
+    kids.push(box);
+  }
+  side.replaceChildren(...kids);
+}
+function sendOut(text, attach) {
+  const c = state.chats[selected()];
+  const b = {mid: String(Date.now()), dir: 'out', text, attach};  // a temporary id first
+  c.bubbles.push(b); c.utime += 1; render();
+  if (!state.noMid) setTimeout(() => { b.mid = `mid.$out${state.next++}`; render(); }, 300);
+}
+window.fake = {
+  chat(psid, name, bubbles = [], unread = false) {
+    state.chats[psid] = {name, utime: 1000 + state.next++, unread, label: false,
+                         bubbles: bubbles.map(b => ({attach: [], ...b}))};
+    state.order.push(psid); render();
+  },
+  incoming(psid, text, attach = []) {
+    const c = state.chats[psid];
+    c.bubbles.push({mid: `mid.$in${state.next++}`, dir: 'in', text, attach});
+    c.utime += 1; c.unread = true; render();
+  },
+  staff(psid, text) {  // a person typed in Business Suite
+    const c = state.chats[psid];
+    c.bubbles.push({mid: `mid.$staff${state.next++}`, dir: 'out', text, attach: []});
+    c.utime += 1; render();
+  },
+  set(key, value) { state[key] = value; render(); },
+  get(psid) { return state.chats[psid]; },
+};
+render();
+</script></body></html>

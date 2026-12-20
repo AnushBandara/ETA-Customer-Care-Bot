@@ -76,6 +76,13 @@ A Python program (`python -m app.fbweb.bridge`) that runs on the computer with C
 - **Heartbeat.** Every 30 seconds it reports to the bot: running, logged in, and the time of its last good inbox read.
 - **Screen parts in one file.** Every place the script looks on the screen is in `app/fbweb/selectors.py`. When Facebook changes its screen, that is the one file to fix.
 - **Local memory.** A small SQLite file (standard library) next to the profile keeps, for each chat: the last row time seen, the message ids already sent to the bot, and the texts it sent in the last 15 minutes. It survives a restart.
+- **Built in S30.8** (`app/fbweb/bridge.py`, `inbox.py`, `selectors.py`, `memory.py`):
+  - The memory file is `secrets/fbweb-memory.db`, so it stays out of git and backups like the profile.
+  - **First look at a chat** (no message ids remembered yet): the customer's last run of messages and everything after them are new; older bubbles are only remembered. When the mode changes to `test` or `live`, the bridge remembers every row's time, so only chats that change afterwards are read.
+  - **Screen changed:** a missing screen part fails that one command (to staff). Three misses in a row report `broken` (`WEB_BROKEN`), so one slow page load does not pause the Page.
+  - The login is checked before every chat is opened, so a login form is never typed into.
+  - A command has a 22-second budget on the bridge; the random waits shrink to fit it.
+  - Playwright 1.66.1 is a development tool of the project (`uv sync` installs it); it is not in the Docker image.
 
 ### 4.1 Finding new messages
 
@@ -308,7 +315,7 @@ These would be added to the implementation plan as B5, S30, and S31.
 | 30.5 | `app/fbweb/client.py`: the command queue with the deadline and cancel rules (§5.1), files by download (§5.2), and the channel choice in the send handler. | Done 2026-12-20 (15 s to take, 25 s to finish) |
 | 30.6 | Buttons as a numbered list in sending, the number and button-words matching before rules (§5.3), and the editor's length check. | Done 2026-12-20 |
 | 30.7 | Handoff and Return to bot commands (§6). Alerts and Spend wording (§7.3). The modes and the start check (§4.4). | Done 2026-12-20 (the start check and modes were built in 30.4) |
-| 30.8 | The bridge (§4): login command, loop, `selectors.py`, local memory, speed limit, heartbeat, session id, typing and files, and the random delays (§5.4). | |
+| 30.8 | The bridge (§4): login command, loop, `selectors.py`, local memory, speed limit, heartbeat, session id, typing and files, and the random delays (§5.4). | Done 2026-12-20 (tested against a fake inbox page in a hidden Chrome) |
 | 30.9 | Dashboard (§7.4), with the start check panel and the delay settings. Runbook: install and start the bridge, log in, do the start check, what to do when it says login needed or screen changed, what staff do (unread chats, the label, Return to bot), and how to stop it. | runbook section |
 | 30.10 | Tests (§9) and acceptance T24. Then a scripted session on the test Page with the API Page paused (so only one path answers): the start check (nothing answered before Start, the test reply, Start), greeting with name and the list, a number and button words, a language switch, an image, a request for a person, a staff reply, Return to bot, a picture and a recording, logging out on purpose and resuming. | backlog results |
 
