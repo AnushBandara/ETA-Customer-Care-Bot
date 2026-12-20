@@ -31,7 +31,9 @@ def typed_button(session: Session, conv: Conversation, text: str) -> str | None:
     if sent is None or not sent.quick_replies:
         return None
     typed = normalize(text)
-    if typed.isdigit():
+    if not typed:  # only emoji or punctuation: never a tap (S30.10 review)
+        return None
+    if typed.isdecimal() and typed.isascii():  # "²" or "①" are not list numbers
         n = int(typed)
         return sent.quick_replies[n - 1]["payload"] if 1 <= n <= len(sent.quick_replies) else None
     shown = {r["payload"] for r in sent.quick_replies}

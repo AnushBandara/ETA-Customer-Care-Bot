@@ -157,6 +157,13 @@ def add_page(token: str, user_id: int, name: str | None = None) -> str:
     Returns the Page ID. Labels and the Messenger profile follow with setup_page."""
     token = (token or "").strip()
     checked = check_token(token)
+    with transaction() as session:  # one way in per Page, or every customer is answered twice
+        browser = session.get(Page, f"fbweb:{checked.page_id}")
+        if browser is not None and browser.status != "removed":
+            raise PageError(
+                f"{browser.name} is answered through the browser. Remove it first (Pages), "
+                "then connect the Page with its token."
+            )
     subscribe(token, checked.page_id)
     with transaction() as session:
         page = session.get(Page, checked.page_id)

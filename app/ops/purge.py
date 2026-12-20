@@ -28,7 +28,7 @@ from app.jobs.celery_app import app
 log = logging.getLogger(__name__)
 
 ATTEMPTS_KEPT = timedelta(days=1)  # far longer than the 15-minute rate-limit window
-COMMANDS_KEPT = timedelta(days=7)  # finished browser bridge commands (design §33)
+COMMANDS_KEPT = timedelta(days=7)  # browser bridge commands, finished or not (design §33)
 DELETED = "(deleted)"
 
 # Referral details shrink to the ad id and time, which the Overview counts by.
@@ -125,7 +125,7 @@ def purge(session: Session) -> dict[str, int]:
             delete(login_attempts).where(login_attempts.c.at < now - ATTEMPTS_KEPT)
         ).rowcount,
         "fbweb_commands": session.execute(
-            delete(FbwebCommand).where(FbwebCommand.finished_at < now - COMMANDS_KEPT)
+            delete(FbwebCommand).where(FbwebCommand.created_at < now - COMMANDS_KEPT)
         ).rowcount,
     }
     days = retention_days(session)

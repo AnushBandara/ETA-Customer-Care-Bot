@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.orm import Session
 
 from app.budget.blockers import open_blocker
@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 # after being taken. A late take is retried; a taken send with no result goes to staff.
 SEND_DEADLINE = timedelta(seconds=15)
 RUN_LIMIT = timedelta(seconds=25)
+STALE = timedelta(minutes=2)  # running this long with no result: given up (marks: retried)
 TEST_DEADLINE = timedelta(minutes=2)  # nobody waits on the test reply
 MARK_DEADLINE = timedelta(minutes=10)
 MARK_ATTEMPTS = 3  # a handoff mark is tried this often, then given up quietly (plan §6)
@@ -94,6 +95,17 @@ def claim_next(page_id: str) -> dict[str, Any]:
                 status="cancelled", result={"outcome": "cancelled", "reason": LATE}, finished_at=now
             )  # fmt: skip
         )
+        stale = FbwebCommand.claimed_at <= now - STALE
+        retry = and_(FbwebCommand.kind.in_(MARKS), FbwebCommand.attempts < MARK_ATTEMPTS)
+        session.execute(  # taken, but the bridge never answered (it crashed or lost the call)
+            update(FbwebCommand)
+            .where(FbwebCommand.page_id == page_id, FbwebCommand.status == "running", stale)
+            .values(
+                status=case((retry, "waiting"), else_="failed"),
+                finished_at=case((retry, None), else_=now),
+                result={"outcome": "failed", "reason": "no result"},
+            )
+        )
         command = None
         if page.fbweb_mode != "off":
             command = session.scalars(
@@ -146,6 +158,9 @@ def save_result(page_id: str, command_id: int, result: dict[str, Any]) -> bool:
         ):
             page.fbweb_test_ok_at = now
         if outcome in BLOCKERS:
+            # Not ready until the bridge reports fine again: a Resume now would be refused.
+            state = {v: k for k, v in STATE_BLOCKERS.items()}[BLOCKERS[outcome]]
+            page.fbweb_state = {**(page.fbweb_state or {}), "state": state}
             go_back_to_test(session, page)
             open_blocker(session, BLOCKERS[outcome], f"bridge: {kept['reason']}", page_id=page_id)
         if command.status == "failed" and command.kind in MARKS:
@@ -190,13 +205,17 @@ def heartbeat(page_id: str, report: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def go_back_to_test(session: Session, page: Page) -> None:
-    """Live becomes test (off stays off), and waiting work is dropped: a send still waiting
-    hands off (WEB-03)."""
+    """Live becomes test (off stays off), and waiting sends are dropped: they hand off
+    (WEB-03). Handoff marks stay: staff find chats by them (S30.10 review)."""
     if page.fbweb_mode == "live":
         page.fbweb_mode = "test"
     session.execute(
         update(FbwebCommand)
-        .where(FbwebCommand.page_id == page.id, FbwebCommand.status == "waiting")
+        .where(
+            FbwebCommand.page_id == page.id,
+            FbwebCommand.status == "waiting",
+            FbwebCommand.kind.not_in(MARKS),
+        )
         .values(
             status="cancelled",
             result={"outcome": "cancelled", "reason": RESET},

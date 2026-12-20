@@ -28,7 +28,7 @@ from typing import Any
 import httpx
 
 from app.fbweb import selectors as sel
-from app.fbweb.inbox import Inbox, LoginNeeded, ScreenChanged, Unsure
+from app.fbweb.inbox import Inbox, Late, LoginNeeded, ScreenChanged, Unsure
 from app.fbweb.memory import Memory
 
 log = logging.getLogger("fbweb.bridge")
@@ -40,6 +40,7 @@ SENDS_PER_MINUTE = 20  # plan §5.2
 QUIET_BEFORE_BREAK = 30.0  # no break right after a command: a reply may follow
 MAX_BUBBLES = 50  # per events request (events.ChatRead)
 SENDS = ("send_text", "send_test", "send_file")
+MAX_TEXT, MAX_NAME = 5000, 200  # what the bot takes (app/fbweb/events.py); longer is cut
 SETTLE = 10  # seconds: a chat that changed this recently is read again (same time, more bubbles)
 # The bot's defaults (commands.DEFAULT_DELAYS); the heartbeat answer replaces them.
 DEFAULT_DELAYS = {
@@ -164,6 +165,9 @@ class Bridge:
             self.beat()
         if self.mode == "off":
             return self.delays.pick("inbox")
+        if self.full():  # take no command until a send ages out; keep reading
+            self.read_inbox()
+            return self.delays.pick("inbox")
         got = self.api.next()
         self.set_mode(got["mode"], self.test_psid)
         if got["command"]:
@@ -206,7 +210,10 @@ class Bridge:
                 if self.mode == "test" and row["psid"] != self.test_psid:
                     continue  # staff answer the other chats by hand
                 if self.memory.utime(row["psid"]) != row["utime"]:
-                    self.read_chat(row)
+                    try:
+                        self.read_chat(row)
+                    except httpx.HTTPStatusError as exc:  # one bad chat never blocks the rest
+                        log.warning("chat not taken in: %s", exc.response.status_code)
         except LoginNeeded:
             self.state = "login_needed"
             return
@@ -229,8 +236,8 @@ class Bridge:
             self.memory.mark_seen(psid, [b["mid"] for b in real if b not in new])
         for start in range(0, len(new), MAX_BUBBLES):
             part = new[start : start + MAX_BUBBLES]
-            chat = {"psid": psid, "name": row["name"], "bubbles": [
-                {**b, "from_bot": b["dir"] == "out"
+            chat = {"psid": psid, "name": row["name"][:MAX_NAME], "bubbles": [
+                {**b, "text": b["text"][:MAX_TEXT], "from_bot": b["dir"] == "out"
                  and self.memory.is_own(psid, b["mid"], b["text"])}
                 for b in part
             ]}  # fmt: skip
@@ -243,11 +250,11 @@ class Bridge:
     # ---- commands -----------------------------------------------------------------------
 
     def run(self, command: dict) -> None:
-        self.delays.budget_end = time.monotonic() + RUN_BUDGET
+        self.delays.budget_end = self.inbox.deadline = time.monotonic() + RUN_BUDGET
         try:
             result = self.do(command)
         finally:
-            self.delays.budget_end = None
+            self.delays.budget_end = self.inbox.deadline = None
             self.last_command = time.monotonic()
         log.info("command %s %s: %s", command["id"], command["kind"], result["outcome"])
         self.api.result(command["id"], result)
@@ -257,7 +264,7 @@ class Bridge:
         psid = payload["psid"]
         try:
             if kind in SENDS:
-                self.rate_limit()
+                self.sent_at.append(time.monotonic())
                 if not self.memory.knows_chat(psid):  # older messages there are not new
                     self.inbox.open_chat(psid)  # (a test reply once handed old ones to staff)
                     real = [b["mid"] for b in self.inbox.bubbles() if b["mid"].startswith("mid.")]
@@ -283,6 +290,8 @@ class Bridge:
             return {"outcome": "permission" if broken else "failed", "reason": f"not found: {exc}"}
         except Unsure:
             return {"outcome": "uncertain", "reason": "no new bubble"}
+        except Late:  # nothing typed; the bot hands the chat to staff
+            return {"outcome": "failed", "reason": "late: nothing typed"}
         except Exception as exc:  # anything else: a send may have gone out
             log.warning("command %s failed: %s", command["id"], type(exc).__name__)
             return {"outcome": "uncertain" if kind in SENDS else "failed",
@@ -302,19 +311,22 @@ class Bridge:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / f"file{suffix}"
             path.write_bytes(content)
-            if payload.get("after_text"):
-                self.memory.add_sent(psid, None, payload["after_text"])
-            mid = self.inbox.send_file(psid, str(path), payload.get("after_text"))
+            after = payload.get("after_text")
+            if after:
+                self.memory.add_sent(psid, None, after)
+            mid, list_mid = self.inbox.send_file(psid, str(path), after)
         self.memory.add_sent(psid, mid, "")
+        if list_mid:  # known by its id, not only by its text (S30.10 review)
+            self.memory.add_sent(psid, list_mid, after)
         return mid
 
-    def rate_limit(self) -> None:
+    def full(self) -> bool:
+        """20 sends in the last minute. Checked before a command is taken: waiting after
+        would run past the bot's limit, and it would hand the chat to staff (S30.10)."""
         now = time.monotonic()
         while self.sent_at and now - self.sent_at[0] > 60:
             self.sent_at.popleft()
-        if len(self.sent_at) >= SENDS_PER_MINUTE:
-            time.sleep(max(0.0, 60 - (now - self.sent_at[0])))
-        self.sent_at.append(time.monotonic())
+        return len(self.sent_at) >= SENDS_PER_MINUTE
 
     def strike(self, part: str) -> bool:
         """A screen part was missing. Three in a row: report broken (WEB_BROKEN)."""

@@ -31,6 +31,10 @@ class Unsure(Exception):
     """Typed and sent, but no new bubble showed: it may or may not have gone out."""
 
 
+class Late(Exception):
+    """Past the command's time before anything was typed: the bot has stopped waiting."""
+
+
 def no_pause(key: str, weight: float = 1.0, already: float = 0.0) -> None:
     pass
 
@@ -38,6 +42,7 @@ def no_pause(key: str, weight: float = 1.0, already: float = 0.0) -> None:
 class Inbox:
     def __init__(self, page: Page, url: str, pause: Pause = no_pause):
         self.page, self.url, self.pause = page, url, pause
+        self.deadline: float | None = None  # monotonic; set by the bridge for each command
         self.opened_at: dict[str, float] = {}
 
     # ---- looking ------------------------------------------------------------------------
@@ -93,6 +98,7 @@ class Inbox:
         if not box.count():
             raise self._why("reply box")
         self.pause("read", already=time.monotonic() - self.opened_at.get(psid, 0.0))
+        self.in_time()
         self.click(box)
         self.pause("typing", weight=min(1.0, len(text) / 200))
         lines = text.split("\n")
@@ -104,15 +110,18 @@ class Inbox:
         self.page.keyboard.press("Enter")
         return self.wait_new(before, NEW_BUBBLE)
 
-    def send_file(self, psid: str, path: str, after_text: str | None = None) -> str:
+    def send_file(
+        self, psid: str, path: str, after_text: str | None = None
+    ) -> tuple[str, str | None]:
         """Attach and send one file (the Send button: Enter does not send video or audio);
-        then the button list as one more bubble. Returns the file's message id."""
+        then the button list as one more bubble. Returns both message ids."""
         self.open_chat(psid)
         before = {b["mid"] for b in self.bubbles()}
         attach = self.page.get_by_label(sel.ATTACH).first
         if not attach.count():
             raise self._why("attach button")
         self.pause("read", already=time.monotonic() - self.opened_at.get(psid, 0.0))
+        self.in_time()  # before the file is attached: a staged file would stay behind
         with self.page.expect_file_chooser(timeout=WAIT_MS) as chooser:
             self.click(attach)
         chooser.value.set_files(path)
@@ -124,10 +133,11 @@ class Inbox:
             raise self._why("send button") from exc
         self.click(send)
         mid = self.wait_new(before, NEW_FILE)
-        if after_text:
-            self.pause("bubble")
-            self.send_text(psid, after_text)
-        return mid
+        if not after_text:
+            return mid, None
+        self.pause("bubble")
+        self.deadline = None  # the file went: the list follows even when late
+        return mid, self.send_text(psid, after_text)
 
     def wait_new(self, before: set[str], seconds: float) -> str:
         """The new outgoing bubble's real id (`mid.…`), once it has one."""
@@ -173,7 +183,12 @@ class Inbox:
         self.open_chat(psid)
         if self.has_label():
             self.pause("click")
-            self.page.evaluate(sel.CLEAR_LABEL_JS, sel.HUMAN_NEEDED)
+            if not self.page.evaluate(sel.CLEAR_LABEL_JS, sel.HUMAN_NEEDED):
+                raise self._why("label remove button")
+            try:
+                self.label_chip().wait_for(state="detached", timeout=WAIT_MS)
+            except PlaywrightError as exc:
+                raise self._why("label still there") from exc
 
     def label_chip(self) -> Locator:
         return self.page.get_by_role("button", name=sel.HUMAN_NEEDED, exact=True).first
@@ -182,6 +197,10 @@ class Inbox:
         return self.label_chip().count() > 0
 
     # ---- helpers ------------------------------------------------------------------------
+
+    def in_time(self) -> None:
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            raise Late()
 
     def wait_for(self, selector: str) -> None:
         try:

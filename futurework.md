@@ -43,6 +43,8 @@ Seeded on 2026-11-09 from the open items in the requirements (v2.1) and the tech
 | Hosted CI (for example GitHub Actions running `make ci`) | If the repository gets a remote. V1 uses local `make ci` and a pre-commit hook. | User testing rule, plan §0.4 | 2026-11-09 |
 | Cloudflare hostname `support-test.etabets.com` to `http://caddy:80` and the Access email login for the Oracle dashboard (runbook §12.1). Until then the dashboard opens only through an SSH link from the Mac (backlog 62). | When staff other than the developer need the dashboard. | User, 2026-12-15 | 2026-12-15 |
 | The rest of the S30.1 browser checks: login and customer id after 24 hours, a reply to a chat silent for 24 hours, any Facebook warning over a day, and speed with five chats (`Docs/fbweb-feasibility.md`) | Before the S31 pilot on the real Page. | User, 2026-12-20 ("we can do the tomorrow test later") | 2026-12-20 |
+| Browser Pages: let the bot's own echo confirm a send that ended "unsure" (today such a reply waits 2 minutes, then goes to staff, even though it was delivered) | If unsure sends show up often in the S31 pilot. Safe as it is: nothing is sent twice. | S30.10 code review | 2026-12-20 |
+| Browser bridge endpoints: cap the body size of chunked requests too (now only by Content-Length), and create an empty `secrets/fbweb_secret.txt` by default so the endpoints stay off where no browser Page is used | Before S31 on the production host. | S30.10 code review | 2026-12-20 |
 | Off-server copy of the nightly backups on the Oracle server | Backups stay on the server for now (design §30.2). | Oracle hosting, backlog 62 | 2026-12-15 |
 
 ## Outside V1 scope (possible later versions)

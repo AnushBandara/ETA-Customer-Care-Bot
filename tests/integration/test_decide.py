@@ -582,7 +582,7 @@ def test_browser_page_typed_tap(offer_sent, typed):
     selected("T_SEND", "si-Latn", path="payload")
 
 
-@pytest.mark.parametrize("typed", ["2", "0", "Ow please"])
+@pytest.mark.parametrize("typed", ["2", "0", "Ow please", "²", "①", "😡", "???"])
 def test_browser_page_other_text_is_text(offer_sent, typed):
     say(typed)
     assert decisions("u1")[-1].path != "payload"

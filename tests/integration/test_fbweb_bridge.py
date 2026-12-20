@@ -4,12 +4,14 @@
 import functools
 import http.server
 import threading
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 
-from app.fbweb.bridge import SCREEN_STRIKES, Bridge, Delays
-from app.fbweb.inbox import Inbox, LoginNeeded, ScreenChanged, Unsure
+from app.fbweb.bridge import SCREEN_STRIKES, SENDS_PER_MINUTE, Bridge, Delays
+from app.fbweb.inbox import Inbox, Late, LoginNeeded, ScreenChanged, Unsure
 from app.fbweb.memory import Memory
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -135,10 +137,20 @@ def test_send_text_exactly(inbox, page):
 def test_send_file_then_the_list(inbox, page, tmp_path):
     picture = tmp_path / "a.png"
     picture.write_bytes(b"\x89PNG")
-    mid = inbox.send_file(TESTER, str(picture), "1. Yes")
+    mid, list_mid = inbox.send_file(TESTER, str(picture), "1. Yes")
     bubbles = fake(page, "get('2001')")["bubbles"]
     assert bubbles[-2]["mid"] == mid and bubbles[-2]["attach"] == ["image"]
-    assert bubbles[-1]["text"] == "1. Yes"
+    assert (bubbles[-1]["mid"], bubbles[-1]["text"]) == (list_mid, "1. Yes")
+
+
+def test_nothing_is_typed_after_the_command_time(inbox, page, tmp_path):
+    inbox.deadline = time.monotonic() - 1
+    count = len(fake(page, "get('2001')")["bubbles"])
+    with pytest.raises(Late):
+        inbox.send_text(TESTER, "too late")
+    with pytest.raises(Late):
+        inbox.send_file(TESTER, str(tmp_path / "x.png"))
+    assert len(fake(page, "get('2001')")["bubbles"]) == count
 
 
 def test_no_real_id_is_unsure(inbox, page, monkeypatch):
@@ -232,6 +244,39 @@ def test_old_messages_are_not_new_after_a_first_send(bridge, bot, page):
     bridge.step()
     texts = [b["text"] for c in bot.chats for b in c["bubbles"] if b["dir"] == "in"]
     assert texts == ["hi"]
+
+
+def test_no_command_is_taken_while_20_sends_are_recent(bridge, bot):
+    bridge.step()
+    bridge.sent_at.extend([time.monotonic()] * SENDS_PER_MINUTE)
+    bot.commands.append({"id": 1, "kind": "send_text", "payload": {"psid": TESTER, "text": "x"}})
+    bridge.step()
+    assert bot.results == [] and bot.commands  # still waiting in the queue, not taken
+
+
+def test_a_very_long_message_is_cut_and_a_refused_chat_blocks_no_other(bridge, bot, page):
+    bot.mode = "live"
+    bridge.step()
+    fake(page, "incoming('2001', 'x'.repeat(6000))")
+    fake(page, "incoming('2002', 'hi')")
+    refused = []
+    real = bot.events
+
+    def events(chat):
+        if chat["psid"] == TESTER and not refused:
+            refused.append(1)
+            request = httpx.Request("POST", "http://bot.test")
+            raise httpx.HTTPStatusError(
+                "400", request=request, response=httpx.Response(400, request=request)
+            )
+        return real(chat)
+
+    bot.events = events
+    bridge.step()  # the first chat is refused once; the second is still read
+    assert [c["psid"] for c in bot.chats] == [OTHER]
+    bridge.step()  # read again next turn, cut to what the bot takes
+    long = [b for c in bot.chats for b in c["bubbles"] if c["psid"] == TESTER]
+    assert len(long[-1]["text"]) == 5000
 
 
 def test_off_reads_nothing(bridge, bot, page):

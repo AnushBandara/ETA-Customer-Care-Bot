@@ -236,6 +236,34 @@ def test_auth_result_blocks_and_goes_back_to_test(page, published):
     assert command(waiting).result["reason"] == commands.RESET
 
 
+def test_a_reset_keeps_handoff_marks(page):
+    send, mark = add(), add("mark_handoff", {"psid": TESTER})
+    with transaction() as session:
+        commands.go_back_to_test(session, session.get(commands.Page, PAGE))
+    assert command(send).status == "cancelled"
+    assert command(mark).status == "waiting"  # staff still get the unread mark and label
+
+
+def test_a_command_taken_with_no_result_is_given_up_or_retried(page):
+    send, mark = add(), add("mark_handoff", {"psid": TESTER})
+    claim(), claim()
+    sql("UPDATE fbweb_commands SET claimed_at = now() - interval '3 minutes'")
+    assert claim()["command"]["id"] == mark  # the mark is tried again
+    assert command(send).status == "failed" and command(send).finished_at is not None
+
+
+def test_a_logout_result_is_not_ready_until_the_bridge_reports_fine(page):
+    beat(state="ok", logged_in=True)
+    send = add()
+    claim()
+    result(send, outcome="auth", reason="logged out")
+    with transaction() as session:
+        assert not commands.bridge_ready(session, session.get(commands.Page, PAGE))
+    beat(state="ok", logged_in=True)
+    with transaction() as session:
+        assert commands.bridge_ready(session, session.get(commands.Page, PAGE))
+
+
 # ---- Media --------------------------------------------------------------------------
 
 
@@ -522,14 +550,17 @@ def test_resume_needs_a_working_bridge(page, admin):
         assert resolve_blocker(session, "WEB_LOGIN", admin, page_id=PAGE)
 
 
-def test_purge_drops_old_finished_commands(page):
+def test_purge_drops_old_commands_finished_or_not(page):
     from app.ops.purge import purge
 
     old, recent, waiting = add(), add(), add()
-    sql("UPDATE fbweb_commands SET status = 'done', finished_at = now() - interval '8 days' "
-        "WHERE id = :i", i=old)  # fmt: skip
+    stuck = add()
+    sql("UPDATE fbweb_commands SET status = 'done', finished_at = now() - interval '8 days', "
+        "created_at = now() - interval '8 days' WHERE id = :i", i=old)  # fmt: skip
+    sql("UPDATE fbweb_commands SET status = 'running', created_at = now() - interval '8 days' "
+        "WHERE id = :i", i=stuck)  # never finished  # fmt: skip
     sql("UPDATE fbweb_commands SET status = 'done', finished_at = now() WHERE id = :i", i=recent)
     with transaction() as session:
-        assert purge(session)["fbweb_commands"] == 1
+        assert purge(session)["fbweb_commands"] == 2
     left = {r.id for r in sql("SELECT id FROM fbweb_commands WHERE page_id = :p", p=PAGE)}
     assert left == {recent, waiting}

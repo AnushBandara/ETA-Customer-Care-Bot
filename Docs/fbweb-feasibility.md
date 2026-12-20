@@ -20,6 +20,12 @@
 | 11 | Speed | Partly: a new customer message showed in the list on the next read; a sent text appeared at once and got its real id in about 2 s. Five chats at once needs more testers: measured in the S30.10 session. |
 | 12 | Facebook warnings | ⏳ None so far (about 1 hour of use). Checked over the day, on 2026-12-21. |
 
+## Screen changes found in the S30.10 session (same day, evening)
+
+- **Opening a chat no longer changes the address.** The id is no longer added as `selected_item_id`, and a chat opened by its address stays empty. The bridge now clicks the row and reads the open chat's id from its links on the screen (`a[href*="selected_item_id="]`). A chat not in the loaded list cannot be opened.
+- **The "Add label" box has no name**, only a placeholder. It also loads a moment after the chat. The bridge finds it by the placeholder and waits for it.
+- **A photo's caption** shows a moment after the photo, with the same row time. The bridge reads a chat again while its row time is under 10 seconds old.
+
 ## Changes to the plan (v0.3)
 
 - **Event key:** `web:<message id>` (Meta's `mid`) instead of a counted sequence. A bubble with a temporary number id is skipped until it has its `mid`.

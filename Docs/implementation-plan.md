@@ -53,7 +53,7 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | S28 | Telegram Business | L | S27, B4.1 | todo |
 | S29 | Telegram rules-only pilot | S | S28, B4.2 | todo |
 | B5 | **[HUMAN]** Bridge computer and staff account | | none | done for the test Page (2026-12-20) |
-| S30 | Messenger by browser (temporary) | L | S28, B5 | in progress (30.1 first day done; the next-day checks later, user 2026-12-20) |
+| S30 | Messenger by browser (temporary) | L | S28, B5 | built and tested 2026-12-20 (30.1 to 30.10); merge and tag `stage-30` after S28 is merged; the next-day checks later (user 2026-12-20) |
 | S31 | Browser pilot on the real Page | S | S30, B5.3 | todo |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |

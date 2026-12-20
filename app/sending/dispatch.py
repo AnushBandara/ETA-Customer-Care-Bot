@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.budget.blockers import open_blocker, paused
 from app.db.models.conversations import Conversation
@@ -52,6 +52,7 @@ BLOCKERS = {errors.AUTH: "META_AUTH", errors.PERMISSION: "META_PERMISSION"}
 TG_BLOCKERS = {errors.AUTH: "TG_AUTH", errors.PERMISSION: "TG_DISCONNECTED"}
 WEB_BLOCKERS = {errors.AUTH: "WEB_LOGIN", errors.PERMISSION: "WEB_BROKEN"}
 SHORT_WAIT = 5  # a later bubble waits once for a 429 this short (§32.6)
+NEXT_PART = "fbweb_next_part"  # the job runs again for a browser reply's next bubble
 
 
 @dataclass(frozen=True)
@@ -87,27 +88,38 @@ def handle_send(job: Job) -> None:
             retry_later(session, job, LOCK_WAIT, counts=False)
             return
         outbound = session.get(OutboundMessage, job.ref_id, populate_existing=True)
-        if _cut_short(outbound):
+        if _cut_short(outbound) and job.last_error == NEXT_PART:
+            # A browser reply's next bubble (send_bubbles). Clear the mark first: a crash
+            # while this bubble is typed must not send it twice.
+            session.execute(update(Job).where(Job.id == job.id).values(last_error=None))
+            conv = session.get(Conversation, outbound.conversation_id)
+            ready, start = Dispatch(
+                outbound.id, conv.page_id, conv.psid, outbound.rendered_text or "",
+                outbound.quick_replies or [], metadata(outbound.id), outbound.parts,
+            ), outbound.parts_sent  # fmt: skip
+        elif _cut_short(outbound):
             # A rerun after a crash between bubbles: the next one may have gone. Never resend.
             outbound.error_detail = f"partial {outbound.parts_sent}/{len(outbound.parts)}"
             open_handoff(session, session.get(Conversation, outbound.conversation_id),
                          "SEND_UNCERTAIN")  # fmt: skip
             complete(session, job)
             return
-        if upload_failure is not None and outbound.status == "queued":
-            if upload_failure.kind == errors.RETRYABLE and job.attempts < TEMPORARY_ATTEMPTS:
-                retry_later(session, job, backoff(job.attempts), upload_failure.reason)
+        else:
+            if upload_failure is not None and outbound.status == "queued":
+                if upload_failure.kind == errors.RETRYABLE and job.attempts < TEMPORARY_ATTEMPTS:
+                    retry_later(session, job, backoff(job.attempts), upload_failure.reason)
+                    return
+                # Out of tries: authorize still runs every gate first, so a newer turn or a
+                # pause wins; a reply that would go out hands off there (a file has no copy).
+                outbound.error_code = upload_failure.reason
+            start = 0
+            ready = authorize(session, outbound) if outbound.status == "queued" else None
+            if ready is None:
+                complete(session, job)  # ended by a gate, or already handled: never resend
                 return
-            # Out of tries: authorize still runs every gate first, so a newer turn or a
-            # pause wins; a reply that would go out hands off there (a file has no copy).
-            outbound.error_code = upload_failure.reason
-        ready = authorize(session, outbound) if outbound.status == "queued" else None
-        if ready is None:
-            complete(session, job)  # ended by a gate, or already handled: never resend
-            return
     # `dispatching` is committed: from here the send counts as possibly made (REL-01).
     if ready.parts is not None:
-        send_bubbles(job, ready)
+        send_bubbles(job, ready, start)
         return
     outcome, mid = send(ready)
     log.info("send outbound %s: %s", ready.outbound_id, outcome.reason)
@@ -260,10 +272,11 @@ def apply_result(session, job: Job, outbound_id: int, outcome: errors.Outcome, m
     return DONE
 
 
-def send_bubbles(job: Job, ready: Dispatch) -> None:
+def send_bubbles(job: Job, ready: Dispatch, start: int = 0) -> None:
     """Send a reply's bubbles in order (§27.4). Each result is recorded under the lock
-    before the next bubble; the first bubble that fails or is unknown ends the reply."""
-    for part in range(len(ready.parts)):
+    before the next bubble; the first bubble that fails or is unknown ends the reply. On a
+    browser Page each bubble may take 40 s, so each gets its own run of the job (S30.10)."""
+    for part in range(start, len(ready.parts)):
         outcome, mid = send(ready, part)
         if (
             part
@@ -281,6 +294,9 @@ def send_bubbles(job: Job, ready: Dispatch) -> None:
                 next_step = apply_later_bubble(session, ready, part, outcome, mid)
         if next_step is not CONTINUE:
             finish_job(job, next_step)
+            return
+        if is_fbweb_page(ready.page_id) and part + 1 < len(ready.parts):
+            finish_job(job, Next("retry", 0, NEXT_PART, counts=False))
             return
     finish_job(job, DONE)
 

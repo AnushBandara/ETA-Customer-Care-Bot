@@ -90,16 +90,15 @@ def test_bot_api_calls_carry_the_secret():
     assert api.media(7) == ("image/png", b"img")
 
 
-def test_rate_limit_waits_when_full(monkeypatch):
+def test_full_after_20_sends_in_a_minute():
     from app.fbweb import bridge as module
 
-    waits = []
-    monkeypatch.setattr(module.time, "sleep", waits.append)
     b = module.Bridge.__new__(module.Bridge)
     now = time.monotonic()
     b.sent_at = module.deque([now - 61] + [now - 1] * module.SENDS_PER_MINUTE)
-    b.rate_limit()
-    assert len(waits) == 1 and 58 <= waits[0] <= 60  # the oldest recent send ages out
+    assert b.full() and len(b.sent_at) == module.SENDS_PER_MINUTE  # the old one aged out
+    b.sent_at.popleft()
+    assert not b.full()
 
 
 def test_start_chrome(monkeypatch, tmp_path):
