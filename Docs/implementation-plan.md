@@ -1,6 +1,7 @@
 # Messenger Support Agent V1: Implementation Plan
 
-**Version** 1.7 · **Date** 19 December 2026  
+**Version** 1.8 · **Date** 20 December 2026  
+**Changes in 1.8:** temporary Messenger by browser until Meta verification (design v1.42 §33, requirements v2.12, `Docs/messenger-browser-plan.md`): human task B5, stage S30, and pilot S31.  
 **Changes in 1.7:** new stage S28 (Telegram Business, design v1.41 §32, requirements v2.11), new human task B4 (Telegram accounts), and new go-live stage S29 (Telegram rules-only pilot), which may run before S20.  
 **Changes in 1.6:** new stage S27 (language detector, design v1.34 §29, requirements v2.8), built before S20.  
 **Changes in 1.5:** new stage S26 (translate first, design v1.33 §28, requirements v2.7), built before S20.  
@@ -51,6 +52,9 @@ Claude updates this table at the end of every stage. Values: `todo`, `in progres
 | B4 | **[HUMAN]** Telegram accounts and bots | | none | todo |
 | S28 | Telegram Business | L | S27, B4.1 | todo |
 | S29 | Telegram rules-only pilot | S | S28, B4.2 | todo |
+| B5 | **[HUMAN]** Bridge computer and staff account | | none | done for the test Page (2026-12-20) |
+| S30 | Messenger by browser (temporary) | L | S28, B5 | in progress (30.1 first day done; the next-day checks later, user 2026-12-20) |
+| S31 | Browser pilot on the real Page | S | S30, B5.3 | todo |
 | S20 | Production install and rules-only pilot | M | S19, S24, S25, S26, S27 | todo |
 | S21 | Model verification | M | S20, B1 (Vercel) | done: Jev, cut-off 0.90, held-out 94.8% right when the model chooses; approved by the user (`Docs/model-evaluation.md`) |
 | S22 | Shadow mode | S | S21 | todo |
@@ -77,6 +81,7 @@ flowchart LR
   S18 & B3-->S19-->S20-->S21-->S22-->S23
   S19-->S24-->S25-->S26-->S27-->S20
   S27 & B4-->S28-->S29
+  S28 & B5-->S30-->S31
 ```
 
 S29 does not wait for S20: a Telegram Page needs no Meta verification, so it may go live first (user, 2026-12-19).
@@ -741,6 +746,10 @@ Values go into `secrets/` on the machines, never into chat or git (design §32.3
 **Done when:** the user signs off V1 against the “V1 is complete” statement in requirements §12.
 
 ---
+
+### B5, S30, S31. Messenger by browser (temporary)
+
+The human task B5, the stage S30 (tasks 30.1 to 30.10), and the pilot S31 are written out in [messenger-browser-plan.md](messenger-browser-plan.md) §10. **Done when:** T24 passes, the scripted session passes on the test Page, Messenger API and Telegram behaviour is unchanged, and the gate passes. **Tag:** `stage-30`.
 
 ## Risks
 

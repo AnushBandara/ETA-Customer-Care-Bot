@@ -1129,3 +1129,12 @@ Follow `Docs/implementation-plan.md`:
 - Files: Docs/fbweb-feasibility.md (new), Docs/messenger-browser-plan.md, scripts/fbweb_probe.py (new, throwaway), CLAUDE.md, backlog.md.
 - Next: on 2026-12-21, checks 1 and 3 after 24 hours, 9 (a chat silent for 24 hours), and 12 (any Facebook warning). The Chrome window stays open on the Mac until then. Then S30.2.
 
+## 2026-12-20: S30 started; S30.2 docs (stage/s30-fbweb)
+
+- Asked: "we can do the tomorrow test later. just start what is left".
+- Branch `stage/s30-fbweb` starts from the plan branch, which sits on `stage/s28-telegram`: the browser code builds on S28's channel column and is merged after S28.
+- The next-day checks of S30.1 moved to `futurework.md` (before the S31 pilot).
+- S30.2: requirements v2.12 (new §3.3 WEB-01 to WEB-08, T24, change list), design v1.42 (new §33, which makes the plan doc part of the design, and a §24 row), implementation plan v1.8 (B5, S30, S31). Old copies: `Docs/messenger-support-v1-requirements.v2.11.md`, `Docs/technical-design.v1.41.md`, `Docs/implementation-plan.v1.7.md`.
+- Files: the three docs and their old copies, futurework.md, backlog.md.
+- Next: S30.3 (migration 0014, secret setting, Compose port).
+

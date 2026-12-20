@@ -1,7 +1,7 @@
 # Messenger Support Agent V1: Technical Design
 
-**Version** 1.41 draft · **Date** 19 December 2026  
-**Implements** [Messenger Support Agent V1 requirements, v2.11](messenger-support-v1-requirements.md)  
+**Version** 1.42 draft · **Date** 20 December 2026  
+**Implements** [Messenger Support Agent V1 requirements, v2.12](messenger-support-v1-requirements.md)  
 **Audience** Engineers building, testing, and operating the system.
 
 Requirement IDs in brackets, such as [MSG-02], point to the requirements document. Where this design deviates from or adds to it, §24 says so.
@@ -1806,6 +1806,7 @@ Volume in the sample is about 200 new conversations and 1,800 messages a day. Po
 | Language detector built (v1.36, S27) | Jev pinned as the detector (user). `model_attempts.event_id` added so a crash during a detection never leaves a reservation held; phase 0 also skips affirmations, turns with no letters, menu-chosen languages, superseded turns, and staff-owned chats; token bounds 600 in and 60 out (measured); the staff reply's language proved a weak label between Sinhala script and Singlish, so the report adds agreement with sure word lists and unsure turns named. |
 | Dashboard sidebar and charts (v1.37) | A left sidebar replaces the top bar (a slide-in menu on phones), indigo colours, Overview tiles in one row, and two server-drawn per-day charts: Overview (messages, auto-replies, handoffs) and Spend (AI cost). No new route, library, or script exception. Tests cover the chart sizes and that both screens show their charts. |
 | Telegram Business (v1.41, requirements v2.11) | Customers write to the business's Telegram number; a second, customer bot connected through Telegram Business replies on behalf of that account (no Premium). Each approved connection is a Page with `channel = 'telegram'` and the id `tg:<account user id>`, so messages, languages, budgets, decisions, sends, handoffs, and review are reused unchanged. New: `pages.channel`, `telegram_connections`, the `/webhooks/telegram` path with a secret-token header, `app/telegram/`, job kind `tg_read` (mark read so handed-off chats stay unread), blocker kinds `TG_AUTH` and `TG_DISCONNECTED`. Labels, Messenger profile, menu, ice breakers, start message, and referrals do not apply. Buttons and staff-message detection depend on the S28.1 check. See §32. |
+| Messenger by browser (v1.42, requirements v2.12) | Temporary, until Meta verification: a bridge script drives the Business Suite inbox in Chrome; Pages of channel `fbweb`, a command queue for sends, modes Off/Test/Live, random delays, buttons as a numbered list, handoff by unread and the Human Needed label (§33). The system also reaches facebook.com through that browser for this period (user, 2026-12-20). |
 | Page default language (v1.40) | `pages.default_language`: a Page language used when a turn has no language at all, for that turn only (§31, LANG-06). |
 | Oracle Cloud A1 hosting (v1.39) | An optional host with no office network: the dashboard goes through the tunnel behind Cloudflare Access, and Caddy publishes no port (§30). |
 | Tunnel managed in Cloudflare (v1.38) | The client creates the named tunnel in its Cloudflare dashboard and gives a connector token (`secrets/tunnel_token.txt`), instead of a credentials file and a `config.yml` in the repository; the hostname and path rules live in Cloudflare. HTTP/2 instead of QUIC (UDP drops on the dev network). Test hostname `hooks-test.etabets.com` is live (2026-11-23). |
@@ -2420,3 +2421,20 @@ Labels and milestones in Meta (milestones are still recorded locally), the Messe
 - **Unit:** parsing each update and message type; staff versus customer versus bot messages; the secret check; the callback answer in the response; request bodies for each part type with and without buttons; `callback_data` length; error classification; the token scrub in logs; the 10 MB picture rule; the `tg_read` skip rules.
 - **Integration:** a text reply end to end with the name and a `tg_read`; media and a request for a person hand off with no `tg_read`; a staff message takes over; a bot echo does nothing; a button tap sends its message; an unapproved or ignored connection saves nothing; approval creates a paused Page with `NO_CAP`; disconnect and lost rights open `TG_DISCONNECTED` and alert; a 401 opens `TG_AUTH`; a second reply reuses the `file_id`; a refused `file_id` is uploaded again once; an uncertain send hands off; a Messenger Page on the same install is unchanged; budgets of a Telegram and a Messenger Page are separate.
 - **Acceptance:** T23 of the requirements, in the full test stack against the fakes. Then the S28.9 scripted session on the test account.
+
+## 33. Messenger by browser (v1.42)
+
+Requirements §3.3 (WEB-01 to WEB-08) and T24. Temporary, until Meta verification (user, 2026-12-20). **The detailed design is [messenger-browser-plan.md](messenger-browser-plan.md) v0.3, §3 to §9, and it is part of this design.** The checks it rests on are in [fbweb-feasibility.md](fbweb-feasibility.md). This section lists only what the code is built on.
+
+- **Page.** `pages.channel = 'fbweb'`, id `fbweb:<Facebook Page id>`, no token. Like a Telegram Page, it has no profile lookup, no Meta file copies, no Meta labels, and no Messenger profile; `app.pages.uses_graph(page_id)` is false for both.
+- **Schema (migration 0014).** `pages.channel` also allows `fbweb`; `pages.fbweb_mode` (`off`, `test`, `live`; default `off`), `fbweb_test_psid`, `fbweb_session`, `fbweb_test_ok_at`, `fbweb_delays` (jsonb). Table `fbweb_commands` (plan §7.1). Blocker kinds `WEB_LOGIN` and `WEB_BROKEN`, Page-only.
+- **Secret.** `FBWEB_SECRET` from `secrets/fbweb_secret.txt`; without it the `fbweb` endpoints answer 404.
+- **Endpoints** on the webhook app under `/webhooks/fbweb/` (plan §7.2), header `X-Fbweb-Secret`. Compose publishes the webhook on `127.0.0.1:8001` for a bridge on the same computer.
+- **Events.** `source_key = web:<mid>`, `psid` = the row's `data-maiba-contact-id`, `meta_ts` = when the bridge read it, first name from the header on each incoming message. Bot versus staff: the bridge's own list of sent texts (plan §4.2).
+- **Sending.** `app.fbweb.client` waits on a `send_text`, `send_file`, or `send_test` command with a 90 s deadline: done is `ok`, not taken by the deadline is cancelled and `retryable`, taken without a result is `uncertain` (to staff, never resent). Results map to `Outcome` kinds; `auth` and `permission` open `WEB_LOGIN` and `WEB_BROKEN`.
+- **Buttons.** Rendered as a numbered list at the end of the last text bubble (or one more bubble after a file). Before the rules, a turn that is only a listed number or exactly one button's words, after the bot's last message with buttons, becomes `BTN:<id>`.
+- **Handoff.** Opening a handoff (not `STAFF_TAKEOVER`) on a browser Page adds a `mark_handoff` command; Return to bot adds `label_remove`. After a reply the bridge clicks Mark as Read.
+- **Modes.** A new bridge session id, `WEB_LOGIN`, or `WEB_BROKEN` sets `test` and cancels waiting commands. In `test` only the test chat's events are saved; in `off`, none. **Start** needs `fbweb_test_ok_at` set in this session.
+- **Health.** The heartbeat is `heartbeats` component `fbweb`, instance the Page id; the `fbweb_down` rule alerts after 2 minutes, only for a Page in `test` or `live`.
+- **Tests.** Plan §9: unit, integration, the bridge against a fake inbox page with Playwright, and acceptance T24.
+
