@@ -58,21 +58,24 @@ def test_reps_see_but_cannot_change():
 
 def test_the_start_check_from_test_to_live_and_back():
     c = added()
-    assert post(c, f"/pages/{PAGE}/browser/mode", mode="test").status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/mode", mode="test").status_code == 303
     report()
     view = c.get(f"/pages/{PAGE}").text
     assert "Tester" in view and "Working" in view
-    assert post(c, f"/pages/{PAGE}/browser/test-chat", psid=TESTER).status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/test-chat", psid=TESTER).status_code == 303
     refused = post(c, f"/pages/{PAGE}/browser/mode", mode="live")
     assert refused.status_code == 400 and "test reply" in refused.text
-    assert post(c, f"/pages/{PAGE}/browser/test", text="Test please ignore").status_code == 200
+    sent = post(c, f"/pages/{PAGE}/browser/test", text="Test please ignore")
+    assert sent.status_code == 303  # a reload of the screen does not send it again
+    assert sent.headers["location"] == f"/pages/{PAGE}?done=sent"
+    assert "Test reply queued" in c.get(sent.headers["location"]).text
     assert "Sending" in c.get(f"/pages/{PAGE}").text
     command = commands.claim_next(PAGE)["command"]
     commands.save_result(PAGE, command["id"], {"outcome": "ok", "mid": "mid.$t"})
     assert "A test reply went out in this login" in c.get(f"/pages/{PAGE}").text
-    assert post(c, f"/pages/{PAGE}/browser/mode", mode="live").status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/mode", mode="live").status_code == 303
     assert "Live: answering every chat" in c.get(f"/pages/{PAGE}").text
-    assert post(c, f"/pages/{PAGE}/browser/mode", mode="test").status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/mode", mode="test").status_code == 303
     assert sql("SELECT fbweb_mode FROM pages WHERE id = :p", p=PAGE).scalar() == "test"
 
 
@@ -93,14 +96,14 @@ def test_waits_save_and_reset():
     form = {f"{k}.{end}": str(v[0] if end == "from" else v[1])
             for k, v in commands.DEFAULT_DELAYS.items() for end in ("from", "to")}  # fmt: skip
     form["read.from"], form["read.to"] = "1", "3"
-    assert post(c, f"/pages/{PAGE}/browser/delays", **form).status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/delays", **form).status_code == 303
     stored = sql("SELECT fbweb_delays FROM pages WHERE id = :p", p=PAGE).scalar()
     assert stored["read"] == [1.0, 3.0]
     form["typing.to"] = "30"  # above the 8 s cap inside a reply
     assert post(c, f"/pages/{PAGE}/browser/delays", **form).status_code == 400
     form["typing.to"] = "x"
     assert post(c, f"/pages/{PAGE}/browser/delays", **form).status_code == 400
-    assert post(c, f"/pages/{PAGE}/browser/delays", reset="1").status_code == 200
+    assert post(c, f"/pages/{PAGE}/browser/delays", reset="1").status_code == 303
     assert sql("SELECT fbweb_delays FROM pages WHERE id = :p", p=PAGE).scalar() is None
 
 

@@ -7,7 +7,6 @@ of plan §5.4; tests pass one that does not wait.
 import random
 import time
 from collections.abc import Callable
-from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page
@@ -57,7 +56,9 @@ class Inbox:
         return self.page.evaluate(sel.ROWS_JS, limit)
 
     def current(self) -> str | None:
-        return (parse_qs(urlparse(self.page.url).query).get(sel.CHAT_PARAM) or [None])[0]
+        """The open chat, from its links on the screen: since 2026-12-20 the address no longer
+        changes when a chat is clicked, and a chat opened by its address stays empty."""
+        return self.page.evaluate(sel.OPEN_CHAT_JS)
 
     def bubbles(self) -> list[dict]:
         found = self.page.evaluate(sel.BUBBLES_JS)
@@ -68,16 +69,16 @@ class Inbox:
     def open_chat(self, psid: str) -> None:
         if not self.logged_in():
             raise LoginNeeded("chat")
-        if self.current() == psid:
-            return
+        if self.current() == psid and self.page.locator(sel.BUBBLE).count():
+            return  # open and loaded (a chat opened by its address shows its links but no bubbles)
         self.pause("open_chat")
         row = self.page.locator(sel.ROW_OF.format(psid=psid)).first
-        if row.count():
-            self.click(row)
-        else:  # not among the top rows: open it by its address
-            self.page.goto(f"{self.url}&{sel.CHAT_PARAM}={psid}")
+        if not row.count():  # ponytail: only the loaded rows; scroll or search if chats get lost
+            raise self._why("chat in the list")
+        self.click(row)
         try:
-            self.page.wait_for_url(f"**{sel.CHAT_PARAM}={psid}**", timeout=WAIT_MS)
+            opened = f"(id) => ({sel.OPEN_CHAT_JS})() === id"
+            self.page.wait_for_function(opened, arg=psid, timeout=WAIT_MS)
         except PlaywrightError as exc:
             raise self._why("chat") from exc
         self.opened_at[psid] = time.monotonic()
@@ -154,9 +155,11 @@ class Inbox:
             self.click(unread.first)
         if self.has_label():
             return
-        box = self.page.get_by_role("combobox", name=sel.ADD_LABEL).first
-        if not box.count():
-            raise self._why("label box")
+        box = self.page.get_by_placeholder(sel.ADD_LABEL, exact=True).first
+        try:  # the right panel loads a moment after the chat (S30.10)
+            box.wait_for(timeout=WAIT_MS)
+        except PlaywrightError as exc:
+            raise self._why("label box") from exc
         self.pause("click")
         self.click(box)
         self.page.keyboard.insert_text(sel.HUMAN_NEEDED)

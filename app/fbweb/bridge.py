@@ -40,6 +40,7 @@ SENDS_PER_MINUTE = 20  # plan §5.2
 QUIET_BEFORE_BREAK = 30.0  # no break right after a command: a reply may follow
 MAX_BUBBLES = 50  # per events request (events.ChatRead)
 SENDS = ("send_text", "send_test", "send_file")
+SETTLE = 10  # seconds: a chat that changed this recently is read again (same time, more bubbles)
 # The bot's defaults (commands.DEFAULT_DELAYS); the heartbeat answer replaces them.
 DEFAULT_DELAYS = {
     "click": [0.4, 1.5], "open_chat": [1.0, 4.0], "read": [2.0, 8.0], "typing": [1.5, 6.0],
@@ -152,6 +153,7 @@ class Bridge:
         self.last_command = float("-inf")
         self.next_break = time.monotonic() + delays.pick("break_every")
         self.strikes = 0
+        self.struck = None  # the last command that found a screen part missing
         self.sent_at: deque[float] = deque()
 
     # ---- the loop -----------------------------------------------------------------------
@@ -234,7 +236,8 @@ class Bridge:
             ]}  # fmt: skip
             self.api.events(chat)  # raises on failure: read again next turn
             self.memory.mark_seen(psid, [b["mid"] for b in part])
-        if len(real) == len(bubbles):  # a bubble still without its id: look again
+        settled = time.time() - row["utime"] >= SETTLE  # a photo's caption shows a moment later
+        if len(real) == len(bubbles) and settled:  # else look again next turn
             self.memory.set_utime(psid, row["utime"])
 
     # ---- commands -----------------------------------------------------------------------
@@ -255,6 +258,10 @@ class Bridge:
         try:
             if kind in SENDS:
                 self.rate_limit()
+                if not self.memory.knows_chat(psid):  # older messages there are not new
+                    self.inbox.open_chat(psid)  # (a test reply once handed old ones to staff)
+                    real = [b["mid"] for b in self.inbox.bubbles() if b["mid"].startswith("mid.")]
+                    self.memory.mark_seen(psid, real)
                 mid = self.send(command)
                 self.inbox.mark_read()
                 outcome = {"outcome": "ok", "mid": mid}
@@ -269,8 +276,10 @@ class Bridge:
         except LoginNeeded as exc:
             self.state = "login_needed"
             return {"outcome": "auth", "reason": f"login needed at {exc}"}
-        except ScreenChanged as exc:
-            broken = self.strike(str(exc))
+        except ScreenChanged as exc:  # a retry of the same command counts once (S30.10)
+            again = command["id"] == self.struck
+            self.struck = command["id"]
+            broken = self.state == "broken" if again else self.strike(str(exc))
             return {"outcome": "permission" if broken else "failed", "reason": f"not found: {exc}"}
         except Unsure:
             return {"outcome": "uncertain", "reason": "no new bubble"}

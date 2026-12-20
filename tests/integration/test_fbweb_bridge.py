@@ -162,7 +162,15 @@ def test_read_unread_and_label(inbox, page):
     inbox.label_remove(TESTER)  # no label: nothing to do
 
 
-def test_missing_parts_and_logout(inbox, page):
+def test_label_box_that_loads_late(inbox, page):
+    fake(page, "set('labelBox', false)")
+    page.evaluate("setTimeout(() => window.fake.set('labelBox', true), 700)")
+    inbox.mark_handoff(TESTER)  # waits for the right panel instead of giving up at once
+    assert fake(page, "get('2001')")["label"]
+
+
+def test_missing_parts_and_logout(inbox, page, monkeypatch):
+    monkeypatch.setattr("app.fbweb.inbox.WAIT_MS", 300)
     fake(page, "set('composer', false)")
     with pytest.raises(ScreenChanged):
         inbox.send_text(TESTER, "hi")
@@ -200,6 +208,30 @@ def test_live_reads_every_changed_chat(bridge, bot, page):
     fake(page, "incoming('2002', 'hi')")
     bridge.step()
     assert [c["psid"] for c in bot.chats] == [OTHER]
+
+
+def test_a_caption_after_its_photo_is_read(bridge, bot, page):
+    bot.mode = "live"
+    bridge.step()
+    fake(page, "incoming('2002', '', ['image'])")
+    fake(page, "now('2002')")  # the photo just came: the chat is read again next turn
+    bridge.step()
+    fake(page, "caption('2002', 'with a caption')")  # same row time as the photo
+    bridge.step()
+    texts = [b["text"] for c in bot.chats for b in c["bubbles"]]
+    assert texts.count("with a caption") == 1
+
+
+def test_old_messages_are_not_new_after_a_first_send(bridge, bot, page):
+    fake(page, "incoming('2001', 'old, before the test')")
+    bridge.memory.set_utime(TESTER, 0)
+    bot.commands.append({"id": 1, "kind": "send_test", "payload": {"psid": TESTER, "text": "Test"}})
+    bridge.step()  # the test reply, to a chat the bridge never read
+    bridge.step()  # the reply changed the row: the chat is read
+    fake(page, "incoming('2001', 'hi')")
+    bridge.step()
+    texts = [b["text"] for c in bot.chats for b in c["bubbles"] if b["dir"] == "in"]
+    assert texts == ["hi"]
 
 
 def test_off_reads_nothing(bridge, bot, page):
@@ -250,6 +282,17 @@ def test_handoff_commands(bridge, bot, page):
     assert not fake(page, "get('2001')")["label"]
 
 
+def test_retries_of_one_command_count_once(bridge, bot, page, monkeypatch):
+    monkeypatch.setattr("app.fbweb.inbox.WAIT_MS", 200)
+    bridge.step()
+    fake(page, "set('labelBox', false)")
+    for _ in range(SCREEN_STRIKES):  # the bot tries the same handoff mark 3 times
+        bot.commands.append({"id": 9, "kind": "mark_handoff", "payload": {"psid": TESTER}})
+        bridge.step()
+    assert [r["outcome"] for _, r in bot.results] == ["failed"] * 3
+    assert bridge.state != "broken" and bridge.strikes == 1
+
+
 def test_screen_changes_become_broken(bridge, bot, page):
     bridge.step()
     fake(page, "set('composer', false)")
@@ -274,9 +317,9 @@ def test_logout_is_reported(bridge, bot, page):
     assert bridge.state == "login_needed"
 
 
-def test_open_by_address_logout_url_and_waits(inbox, page, server, monkeypatch):
-    inbox.open_chat("999")  # not among the rows: opened by its address
-    assert inbox.current() == "999"
+def test_chat_not_listed_logout_url_and_waits(inbox, page, server, monkeypatch):
+    with pytest.raises(ScreenChanged):
+        inbox.open_chat("999")  # not among the rows: never opened by its address (stays empty)
     monkeypatch.setattr("app.fbweb.inbox.WAIT_MS", 200)
     with pytest.raises(ScreenChanged):
         inbox.open()  # the reloaded fake inbox has no chats: no chat list shows

@@ -5,6 +5,7 @@ it; only admins change it. The header's Page switcher posts here too."""
 
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -201,8 +202,8 @@ def _when(value) -> datetime | None:
 
 
 @router.get("/pages/{page_id}", response_class=HTMLResponse)
-def page_page(request: Request, page_id: str, staff: Rep):
-    return _page_view(request, page_id, staff)
+def page_page(request: Request, page_id: str, staff: Rep, done: str = ""):
+    return _page_view(request, page_id, staff, notice=BROWSER_DONE.get(done))
 
 
 def _act(request, page_id, staff, action, done: str):
@@ -363,18 +364,24 @@ def change_language(request: Request, code: str, staff: Admin,
 
 
 def _browser_act(request, page_id, staff, action, done: str):
+    """Do it, then send the browser to the Page screen (303), so a reload does not press the
+    button again (a reload once sent the test reply again)."""
     try:
         with transaction() as session:
             action(session)
     except fbweb.FbwebError as exc:
         return _page_view(request, page_id, staff, error=str(exc), status=400)
-    return _page_view(request, page_id, staff, notice=done)
+    return RedirectResponse(f"/pages/{quote(page_id, safe=':')}?done={done}", status_code=303)
 
 
-MODE_DONE = {
+BROWSER_DONE = {
     "off": "The browser is off. It reads and sends nothing; staff answer by hand.",
     "test": "Test mode: only the test chat is read and answered.",
     "live": "Full automation is on for every chat.",
+    "chat": "Test chat saved.",
+    "sent": "Test reply queued. Reload in a few seconds to see the result, then check the phone.",
+    "waits": "Saved. The browser uses them within 30 s.",
+    "reset": "Back to the default waits.",
 }
 
 
@@ -384,7 +391,7 @@ def browser_mode(request: Request, page_id: str, staff: Admin,
     def action(session):
         fbweb.set_mode(session, page_id, mode, staff.id)
 
-    return _browser_act(request, page_id, staff, action, MODE_DONE.get(mode, "Saved."))
+    return _browser_act(request, page_id, staff, action, mode)
 
 
 @router.post("/pages/{page_id}/browser/test-chat")
@@ -393,7 +400,7 @@ def browser_test_chat(request: Request, page_id: str, staff: Admin,
     def action(session):
         fbweb.choose_test_chat(session, page_id, psid, staff.id)
 
-    return _browser_act(request, page_id, staff, action, "Test chat saved.")
+    return _browser_act(request, page_id, staff, action, "chat")
 
 
 @router.post("/pages/{page_id}/browser/test")
@@ -402,8 +409,7 @@ def browser_test(request: Request, page_id: str, staff: Admin,
     def action(session):
         fbweb.send_test(session, page_id, text, staff.id)
 
-    done = "Test reply queued. Reload in a few seconds to see the result, then check the phone."
-    return _browser_act(request, page_id, staff, action, done)
+    return _browser_act(request, page_id, staff, action, "sent")
 
 
 @router.post("/pages/{page_id}/browser/delays")
@@ -422,5 +428,5 @@ async def browser_delays(request: Request, page_id: str, staff: Admin):
     def action(session):
         fbweb.save_delays(session, page_id, ranges, staff.id)
 
-    done = "Back to the default waits." if reset else "Saved. The browser uses them within 30 s."
+    done = "reset" if reset else "waits"
     return await run_in_threadpool(_browser_act, request, page_id, staff, action, done)

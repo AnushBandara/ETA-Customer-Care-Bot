@@ -22,8 +22,8 @@
 const state = {
   chats: {}, order: [], next: 1, loggedIn: true, noMid: false, composer: true, labelBox: true,
 };
-const q = () => new URLSearchParams(location.search);
-const selected = () => q().get('selected_item_id') || state.order[0];
+let open = null;  // like Business Suite since 2026-12-20: the address does not change
+const selected = () => open || state.order[0];
 const el = (tag, attrs = {}, kids = []) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -54,8 +54,7 @@ function render() {
   document.getElementById('list').replaceChildren(...(state.loggedIn ? state.order.map(id => {
     const c = state.chats[id];
     return el('div', {'data-maiba-contact-id': id, 'data-maiba-contact-type': 'fb_user', on: () => {
-      history.replaceState(null, '', `?${q().toString().replace(/&?selected_item_id=[^&]*/, '')}&selected_item_id=${id}`);
-      render();
+      open = id; render();
     }}, [el('span', {text: c.name, style: `font-weight:${c.unread ? 700 : 400}`}),
          el('span', {text: 'preview'}), el('abbr', {'data-utime': String(c.utime)})]);
   }) : [el('input', {type: 'password'})]));
@@ -82,12 +81,12 @@ function render() {
   }
   if (!state.composer) composer.replaceChildren();
   const side = document.getElementById('side');
-  const kids = [];
+  const kids = [el('a', {href: `https://business.facebook.com/latest/inbox/messenger?selected_item_id=${selected()}`, text: 'profile'})];
   if (c.label) kids.push(el('div', {}, [
     el('div', {role: 'button', 'aria-label': 'Human Needed', text: 'Human Needed'}),
     el('div', {role: 'button', 'aria-label': 'clearLabel', text: 'x', on: () => { c.label = false; render(); }})]));
   if (state.labelBox) {
-    const box = el('input', {role: 'combobox', 'aria-label': 'Add label'});
+    const box = el('input', {role: 'combobox', placeholder: 'Add label'});
     box.addEventListener('keydown', e => {
       if (e.key === 'Enter' && box.value === 'Human Needed') { c.label = true; render(); }
     });
@@ -117,6 +116,11 @@ window.fake = {
     c.bubbles.push({mid: `mid.$staff${state.next++}`, dir: 'out', text, attach: []});
     c.utime += 1; render();
   },
+  caption(psid, text) {  // shows a moment after its photo, with the same time on the row
+    state.chats[psid].bubbles.push({mid: `mid.$in${state.next++}`, dir: 'in', text, attach: []});
+    render();
+  },
+  now(psid) { state.chats[psid].utime = Date.now() / 1000; render(); },
   set(key, value) { state[key] = value; render(); },
   get(psid) { return state.chats[psid]; },
 };

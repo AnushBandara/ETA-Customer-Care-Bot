@@ -7,6 +7,9 @@ Docs/fbweb-feasibility.md.
 
 INBOX_URL = "https://business.facebook.com/latest/inbox/messenger?asset_id={page}&mailbox_id={page}"
 CHAT_PARAM = "selected_item_id"
+# The open chat's id: its links (right panel) carry it. The address no longer does (2026-12-20).
+OPEN_CHAT_JS = r"""() => { const a = document.querySelector('a[href*="selected_item_id="]');
+  return a ? new URL(a.href).searchParams.get('selected_item_id') : null; }"""
 
 ROW = "[data-maiba-contact-id]"
 ROW_OF = '[data-maiba-contact-id="{psid}"]'
@@ -16,7 +19,9 @@ ATTACH = "Attach a file"  # label of the button that opens the file chooser
 SEND = "Send"  # label of the send button; files need it (Enter does not send them)
 MARK_READ = "Mark as Read"  # shown while the chat is unread
 MARK_UNREAD = "Mark as Unread"  # shown while the chat is read
-ADD_LABEL = "Add label"  # the label combobox in the right panel
+ADD_LABEL = (
+    "Add label"  # hint text (placeholder) of the label box in the right panel; it has no name
+)
 HUMAN_NEEDED = "Human Needed"
 LOGIN_HINTS = ("/login", "checkpoint", "two_step_verification")
 LOGIN_FORM = "input[type=password]"  # noqa: S105 (a selector: a login form is showing)
