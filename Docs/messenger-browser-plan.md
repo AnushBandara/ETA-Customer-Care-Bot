@@ -1,6 +1,7 @@
 # Messenger by Browser: Temporary Plan
 
-**Version** 0.2 draft · **Date** 20 December 2026  
+**Version** 0.3 draft · **Date** 20 December 2026  
+**Changes in 0.3:** findings of the S30.1 checks (`Docs/fbweb-feasibility.md`): Meta's message id as the event key, the row's exact time to find changes, Mark as Read after a reply, the Send button for files, recordings as voice messages, Chrome started normally and joined over a debugging port, the one-time label terms.  
 **Changes in 0.2:** a start check after every login (test reply to a chosen chat, then a Start button), and random human-like delays (§4.4, §5.4).  
 **Status** Plan for the user to approve. Nothing is built yet.  
 **Lifetime** Temporary. It runs only until Meta business verification and App Review pass (B1.4). Then the Page moves to the normal Messenger path (S20) and this is removed (§12).
@@ -31,7 +32,7 @@ Defaults assumed (say if any is wrong):
 - One bridge serves one Page. The first Page is the test Page (for the checks), then the real ETA Page.
 - Rules only at first, as in S20. The model is switched on later the same way as for any Page.
 - Milestone labels are not set in Business Suite. Only **Human Needed** is added and removed. Milestones are still recorded in the bot.
-- Voice recordings in a message go out as audio files, not as voice notes. Business Suite has no way to send a voice note from a file.
+- Voice recordings (MP3, M4A) go out as voice messages: Business Suite turns an attached audio file into one (S30.1 check 7).
 
 ## 3. How it works
 
@@ -68,24 +69,23 @@ The bridge only makes outgoing connections to the bot. The bot never connects to
 
 A Python program (`python -m app.fbweb.bridge`) that runs on the computer with Chrome, outside Docker.
 
-- **Chrome.** Playwright starts the installed Chrome (`channel="chrome"`) in a visible window, with its own profile folder `secrets/fbweb-profile/`. The login stays saved there. The folder is a secret: it is not in git, backups, or logs.
+- **Chrome.** The bridge starts the installed Chrome normally in a visible window, with its own profile folder `secrets/fbweb-profile/` and a debugging port on `127.0.0.1` only, and Playwright joins it over that port (`connect_over_cdp`). Chrome then does not report itself as automated (S30.1). The login stays saved there. The folder is a secret: it is not in git, backups, or logs.
 - **Login.** `python -m app.fbweb.bridge login` opens the window. A person logs in to the staff account, enters any code Facebook asks for, and opens the Page's inbox once. After that the bridge starts logged in.
 - **Settings** (in `.env` of the bridge computer): `FBWEB_BOT_URL` (the webhook app address: `http://localhost:8001` on the same computer, or the tunnel address), `FBWEB_PAGE_ID` (the Facebook Page id), `FBWEB_SECRET` (from `secrets/fbweb_secret.txt`, 64 random characters, the same on both sides).
 - **Loop.** Every second: run the next waiting command, if any. Every 3 seconds when there is no command: read the inbox list. Short random pauses (0.5 to 2 seconds) between clicks.
 - **Heartbeat.** Every 30 seconds it reports to the bot: running, logged in, and the time of its last good inbox read.
 - **Screen parts in one file.** Every place the script looks on the screen is in `app/fbweb/selectors.py`. When Facebook changes its screen, that is the one file to fix.
-- **Local memory.** A small SQLite file (standard library) next to the profile keeps, for each chat: the last bubble it has read, and the texts it sent in the last 15 minutes. It survives a restart.
+- **Local memory.** A small SQLite file (standard library) next to the profile keeps, for each chat: the last row time seen, the message ids already sent to the bot, and the texts it sent in the last 15 minutes. It survives a restart.
 
 ### 4.1 Finding new messages
 
 The bridge does **not** trust the unread mark alone. The staff account is also used by a person, and opening a chat on a phone marks it read.
 
 1. Open the Messenger tab of the Page's inbox (only Messenger, not Instagram or WhatsApp).
-2. Read the top 20 rows of the chat list: name, last-message preview, time, and unread mark.
-3. A row whose preview or time changed since the last look is opened. Rows that did not change are skipped. This stops the bridge from opening the same chat again and again.
-4. In the open chat, read the bubbles after the last one it saw. Each bubble gives: incoming or outgoing, text, and attachment kinds.
-5. Send them to the bot in one request, then remember the last bubble.
-6. Leave the chat (go back to the list, or to an empty view, whichever the check in S30.1 shows works), so the next new message shows in the list.
+2. Read the top 20 rows of the chat list (`[data-maiba-contact-id]`): the customer id, name, the exact time of the last message (`abbr[data-utime]`), and the unread mark (bold text).
+3. A row whose time changed since the last look is opened. Rows that did not change are skipped. This stops the bridge from opening the same chat again and again. A new message in the chat that is already open also changes its row (S30.1 check 5), so the bridge never needs to leave a chat.
+4. In the open chat, read the bubbles (`[data-message-id]`) it has not sent to the bot yet. Each bubble gives: Meta's message id, incoming or outgoing, text, and attachment kinds. A bubble that still has a temporary number id is skipped until it gets its real id.
+5. Send them to the bot in one request, then remember their ids.
 
 ### 4.4 Start check (after every login)
 
@@ -117,10 +117,10 @@ The staff account is shared with a person, so Business Suite shows the same send
 
 ### 4.3 Customer and time
 
-- **Customer id.** The chat's id in the Business Suite address (`selected_item_id`) becomes the conversation's `psid`. S30.1 checks that it stays the same for one customer. It is not Meta's PSID, so these conversations do not carry over to the API Page later (§12).
+- **Customer id.** The row's `data-maiba-contact-id` (the same as `selected_item_id` in the address) becomes the conversation's `psid`. It stayed the same after a restart (S30.1 check 3). It is not Meta's PSID, so these conversations do not carry over to the API Page later (§12).
 - **First name.** The first word of the name in the chat header, through the existing name check (`usable_first_name`). It is set on every incoming message, like Telegram. No profile lookup.
 - **Time.** The screen does not show exact times for every bubble, so `meta_ts` is the time the bridge read the bubble. The lateness and 24-hour rules use that time.
-- **Event key.** `source_key` is `web:<chat id>:<sequence>`, where the bridge counts bubbles per chat in its local memory. A resend of the same request saves nothing twice.
+- **Event key.** `source_key` is `web:<message id>`, Meta's own `mid` from the bubble. A resend of the same request saves nothing twice. The `mid` is also stored in `events.mid`.
 
 ## 5. Sending
 
@@ -149,7 +149,8 @@ The bridge never starts a command after its deadline. So a late bridge cannot ty
 ### 5.2 Typing
 
 - Text is put in with Playwright's `insert_text`, so Sinhala, emoji, links, and zero-width spaces go in exactly. New lines use Shift+Enter. Enter sends.
-- **Files.** The bridge downloads the file from the bot (`GET /webhooks/fbweb/media/<id>`, with the secret), saves it to a temporary file, puts it in the file chooser, and sends. The temporary file is deleted. There is no saved copy at Facebook, so `upload_attachment` does nothing and there is no warm-up.
+- **After the reply** (the last bubble seen), the bridge clicks **Mark as Read**. Opening a chat does not mark it read (S30.1 check 5), so this is what makes answered chats read.
+- **Files.** The bridge downloads the file from the bot (`GET /webhooks/fbweb/media/<id>`, with the secret), saves it to a temporary file, puts it in the file chooser (**Attach a file**), and clicks **Send** (Enter does not send videos or audio, S30.1 check 7). The temporary file is deleted. There is no saved copy at Facebook, so `upload_attachment` does nothing and there is no warm-up.
 - **Speed limit.** At most 20 sends a minute (a setting). The bot waits rather than rushing.
 
 ### 5.4 Random delays
@@ -190,9 +191,9 @@ Every wait is a random time inside a range, so no two actions take the same time
 
 ## 6. Staff signal and handoff
 
-- When a handoff opens on a browser Page, the same transaction adds a command `mark_handoff` for the chat (not for `STAFF_TAKEOVER`, where staff are already in the chat). The bridge marks the chat **unread** and adds the **Human Needed** label. Nobody waits for it. It retries 3 times and then gives up quietly and logs it.
+- When a handoff opens on a browser Page, the same transaction adds a command `mark_handoff` for the chat (not for `STAFF_TAKEOVER`, where staff are already in the chat). The bridge clicks **Mark as Unread** and adds the **Human Needed** label (type it in the **Add label** box, Enter; it is created if missing). Return to bot uses the label's remove button. Nobody waits for it. It retries 3 times and then gives up quietly and logs it.
 - **Return to bot** in the dashboard adds a command `label_remove` that takes the label off.
-- A chat the bot answered is read, because the bridge opened it. So in Business Suite, staff look at **unread** chats and the **Human Needed** label.
+- A chat the bot answered is read, because the bridge clicks **Mark as Read** after the reply. So in Business Suite, staff look at **unread** chats and the **Human Needed** label.
 - Staff reply in Business Suite as today. Their message is an `echo_staff` event, and the bot stays silent in that chat until **Return to bot**.
 
 ## 7. The bot side
@@ -273,7 +274,7 @@ Meta labels by API, milestone labels, the Messenger profile (menu, Get Started, 
 Tests are mandatory, as for every module.
 
 - **Fake inbox.** `tests/fakes/fbweb_inbox/`: a small local web page that looks like the parts of Business Suite the script reads (chat list, chat, text box, file chooser, unread, labels). Test code can add incoming messages, break a screen part, or show a login page. It records what was typed and clicked. It uses the same `selectors.py`.
-- **Unit:** the random delay picker stays inside each range and the typing time grows with length; the mode rules (a new session goes back to `test`, Start needs a sent test reply in this session);
+- **Unit:** reading a bubble's text (text nodes, `<br>`, emoji pictures, link cards left out); the random delay picker stays inside each range and the typing time grows with length; the mode rules (a new session goes back to `test`, Start needs a sent test reply in this session);
   bubble to event (each kind, bot versus staff); event keys; number and button-words matching (each language, too-big numbers, no list before); the numbered list in the text and the 2,000 limit; command results to outcomes; secret check; the deadline rule; the bridge's local memory.
 - **Integration (PostgreSQL):** the endpoints; a waiting command cancelled at the deadline is `retryable`; a taken command with no result is `uncertain` and goes to staff; two bridges never take the same command; a handoff adds `mark_handoff` (not for staff takeover); Return to bot adds `label_remove`; login and screen blockers pause only that Page and alert; a missing heartbeat alerts; in `test` mode only the test chat is saved and answered; a new session id or a blocker sets `test` and cancels waiting commands; Start is refused without a sent test reply; chats that waited during `test` are not answered after Start; Messenger and Telegram Pages are unchanged.
 - **Bridge with Playwright** against the fake inbox: reads new messages once, skips unchanged rows, sends text with Sinhala and emoji, sends a picture, marks unread and adds the label, stops on a login page, reports a missing screen part.
@@ -290,6 +291,7 @@ These would be added to the implementation plan as B5, S30, and S31.
 | --- | --- | --- |
 | B5.1 | Choose the staff account. Make sure it has full access to the Page's messages in Business Suite, and that its owner is ready to enter login codes. | The account's owner should know the risk in §11. |
 | B5.2 | The bridge computer: Mac or Windows, Chrome installed, never sleeps, the screen may lock but the user stays logged in. Same computer as the bot is fine. | For the checks, the Mac is enough. |
+| B5.2a | A Page admin accepts the **Page Contact Terms of Service** once in Business Suite (it pops up when a label is first added). Labels do not work before that. | Done for the test Page on 2026-12-20. |
 | B5.3 | Before go-live: turn off the real Page's own automatic replies in Business Suite, so customers do not get two answers (MSG-06). | As S20 step 3. |
 
 ### S30. Messenger by browser (temporary)
@@ -301,7 +303,7 @@ These would be added to the implementation plan as B5, S30, and S31.
 | --- | --- | --- |
 | 30.1 | **Checks on the test Page first**, with a throwaway script (`scripts/fbweb_probe.py`, not shipped), the staff account, and a tester's account as the customer. Answer the questions in §10.1. Record what was found, with names and ids removed. **Stop and ask the user** if check 1, 3, 4, or 6 fails. Adjust this plan for any other difference. | `Docs/fbweb-feasibility.md` |
 | 30.2 | Move this plan into the requirements (new WEB IDs, version 2.12) and the technical design (new §33, version 1.42); add B5, S30, S31 to the implementation plan. Save old copies first. | updated docs |
-| 30.3 | Migration 0014 (§7.1), the secret setting, and the blocker kinds. Test the migration on a copy of the dev database: other Pages unchanged. | migration, config |
+| 30.3 | Migration 0014 (§7.1), the secret setting, and the blocker kinds. Publish the webhook on `127.0.0.1:8001` in Compose for a bridge on the same computer. Test the migration on a copy of the dev database: other Pages unchanged. | migration, config |
 | 30.4 | Endpoints (§7.2), bubble normalization, and the heartbeat. Fake inbox page. | |
 | 30.5 | `app/fbweb/client.py`: the command queue with the deadline and cancel rules (§5.1), files by download (§5.2), and the channel choice in the send handler. | |
 | 30.6 | Buttons as a numbered list in sending, the number and button-words matching before rules (§5.3), and the editor's length check. | |
@@ -324,6 +326,8 @@ These would be added to the implementation plan as B5, S30, and S31.
 | 5 | Leaving a chat open hides new messages in it, or not, and which view to go back to. | Change §4.1 step 6. |
 | 6 | Text with new lines, Sinhala, emoji, and a link is sent exactly, and the new bubble can be seen. | Stop and ask the user. |
 | 7 | A picture, a video, and an MP3 or M4A file can be sent through the file chooser. | Hand off messages with that kind of file. |
+
+Results of the first day are in `Docs/fbweb-feasibility.md`.
 | 8 | Mark as unread and adding or removing a label work by clicking, and staff see them on phone and computer. | Use only the one that works. |
 | 9 | What Business Suite shows when the 24 hours have passed. | Record it; it becomes `permanent`. |
 | 10 | The bridge reaches the webhook app on the same computer and through the tunnel. | Fix the address or the tunnel path. |

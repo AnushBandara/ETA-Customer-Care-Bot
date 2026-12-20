@@ -1121,3 +1121,11 @@ Follow `Docs/implementation-plan.md`:
 - Files: Docs/messenger-browser-plan.md, backlog.md.
 - Next: the user approves or changes the plan.
 
+## 2026-12-20: S30.1 checks, first day (docs/messenger-browser-plan)
+
+- Asked: "yes approved, start s30.1 checks". The user confirmed Page 1078683011987726 is a test Page; the staff account's owner logged in and accepted the Page Contact terms; a tester sent and checked messages.
+- Done: Chrome opened normally with its own profile (`secrets/fbweb-profile/`) and a local debugging port; `scripts/fbweb_probe.py` (throwaway) joins it with Playwright. Checks 2, 4, 5, 6, 7, 8, 10 pass; 1 and 3 pass after a restart; 11 partly. Key facts: rows carry a fixed customer id and the exact last-message time; bubbles carry Meta's message id; an open chat still turns unread on a new message, and opening does not mark it read; files need the Send button; MP3 and M4A arrive as voice messages; labels need the Page Contact terms once, then type and Enter adds (and creates) a label.
+- Plan v0.3 with these changes. Results in new `Docs/fbweb-feasibility.md`.
+- Files: Docs/fbweb-feasibility.md (new), Docs/messenger-browser-plan.md, scripts/fbweb_probe.py (new, throwaway), CLAUDE.md, backlog.md.
+- Next: on 2026-12-21, checks 1 and 3 after 24 hours, 9 (a chat silent for 24 hours), and 12 (any Facebook warning). The Chrome window stays open on the Mac until then. Then S30.2.
+
