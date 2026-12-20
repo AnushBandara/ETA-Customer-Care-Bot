@@ -1113,3 +1113,11 @@ Follow `Docs/implementation-plan.md`:
 - Done: new `Docs/messenger-browser-plan.md` v0.1: a bridge program reads the Business Suite inbox and posts new bubbles to the webhook app; sends go through a command queue with a deadline, so the bridge only makes outgoing connections and can run beside the bot or apart from the Oracle server; bot and staff messages are told apart by the bridge's own sent list; new channel `fbweb`, table `fbweb_commands`, blockers `WEB_LOGIN` and `WEB_BROKEN`; heartbeat alert; tests with a fake inbox page; stages B5, S30 (12 checks first), S31; risks; how to remove it after verification. Requirements, design, and implementation plan are updated only after the user approves (S30.2).
 - Files: Docs/messenger-browser-plan.md (new), CLAUDE.md, backlog.md.
 - Next: the user approves or changes the plan.
+
+## 2026-12-20: Browser plan v0.2, start check and random delays (docs/messenger-browser-plan)
+
+- Asked: "after logged into staff account, can we set a button before answering to all customers, send a test reply to a chosen number and if it work then we can start the full automation. Also i need random delays between actions so it wont feel like an automation."
+- Done: `Docs/messenger-browser-plan.md` v0.2. New §4.4: modes Off, Test, Live; every new login, restart, or login/screen blocker goes back to Test; in Test only a chosen chat is read and answered (Messenger has no phone numbers, so the admin picks a chat, such as a tester's account); **Send test reply**, then **Start full automation**, enabled only after a sent test reply in this login; **Stop** any time; chats that waited during Test are left to staff. New §5.4: random ranges for clicks, opening a chat, reading, typing (typing dots for a time that grows with length), between bubbles, between inbox checks, and short breaks every 20 to 40 minutes; settings per Page; zero in tests. Command deadline 45 s to 90 s. Schema, endpoints, dashboard, tests, S30 tasks, and S31 updated to match.
+- Files: Docs/messenger-browser-plan.md, backlog.md.
+- Next: the user approves or changes the plan.
+

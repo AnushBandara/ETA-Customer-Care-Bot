@@ -1,6 +1,7 @@
 # Messenger by Browser: Temporary Plan
 
-**Version** 0.1 draft · **Date** 20 December 2026  
+**Version** 0.2 draft · **Date** 20 December 2026  
+**Changes in 0.2:** a start check after every login (test reply to a chosen chat, then a Start button), and random human-like delays (§4.4, §5.4).  
 **Status** Plan for the user to approve. Nothing is built yet.  
 **Lifetime** Temporary. It runs only until Meta business verification and App Review pass (B1.4). Then the Page moves to the normal Messenger path (S20) and this is removed (§12).
 
@@ -22,6 +23,8 @@ Until then, a small program drives a normal Chrome window. It reads new chats in
 | 4 | Where it runs | A **visible Chrome window** on a normal computer (Mac or Windows), with a saved login. |
 | 5 | Handoff signal | The chat is marked **unread** and gets the **Human Needed** label in Business Suite. |
 | 6 | Lifetime | Only until Meta verification passes. |
+| 7 | Start check | After every login or restart, the bot answers nobody until an admin sends a test reply to a chosen chat, sees it arrive, and presses **Start**. Messenger has no phone numbers, so the test goes to a chosen chat, such as a tester's Facebook account that has written to the Page (§4.4). |
+| 8 | Random delays | Random waits between every action, a random "reading" wait before a reply, a typing indicator for a time that depends on the text's length, and random waits between bubbles and between inbox checks (§5.4). |
 
 Defaults assumed (say if any is wrong):
 
@@ -84,6 +87,23 @@ The bridge does **not** trust the unread mark alone. The staff account is also u
 5. Send them to the bot in one request, then remember the last bubble.
 6. Leave the chat (go back to the list, or to an empty view, whichever the check in S30.1 shows works), so the next new message shows in the list.
 
+### 4.4 Start check (after every login)
+
+The bot answers nobody until a person has seen it work. Each browser Page has a mode:
+
+| Mode | What happens |
+| --- | --- |
+| `off` | The bridge reads nothing and sends nothing. Staff work by hand as today. |
+| `test` | The bridge reads only the chosen test chat. Only that chat gets replies. Other chats are not touched, so staff answer them by hand. |
+| `live` | Full automation for every chat. |
+
+1. **Every new login or restart goes back to `test`.** The bridge sends a new session id with its heartbeat. When the id changes, the bot sets the mode to `test` in one update, cancels waiting commands, and shows it on the dashboard. A `WEB_LOGIN` or `WEB_BROKEN` blocker also sets it back to `test`.
+2. **Choose the test chat.** On the browser Page screen, the dashboard lists the last 20 chats the bridge saw (name and time). The admin picks one, usually a tester's own account that sent a message to the Page in the last 24 hours.
+3. **Send a test reply.** The admin presses **Send test reply**. A `send_test` command types a fixed text (a setting, for example "Test from the support bot. Please ignore.") into that chat, with the normal delays. The screen shows the result: sent, failed (with the reason), or unknown.
+4. **Check it.** The admin or tester checks that the message arrived on the phone. The tester can also write to the Page, and the bot answers that chat in full, so the whole path (reading, rules, sending, handoff) can be tried.
+5. **Start.** **Start full automation** is enabled only when, since the last login, a test reply came back as sent and the heartbeat is fresh and logged in. Pressing it sets `live`. **Stop** sets `test` again at any time. Both are admin actions and are audited.
+6. **Waiting chats.** Messages that came in other chats during `test` are not answered when the mode turns `live`. The bridge remembers the list as it was at **Start** and only reacts to changes after that. Staff answer the older ones.
+
 ### 4.2 What each bubble becomes
 
 | Bubble | `kind` | Bot replies? |
@@ -110,7 +130,7 @@ The staff account is shared with a person, so Business Suite shows the same send
 
 A new table `fbweb_commands`. One `send_message` call:
 
-1. Adds a command (`send_text`, with the chat id and text) with a deadline 45 seconds ahead, and commits.
+1. Adds a command (`send_text`, with the chat id and text) with a deadline 90 seconds ahead (long enough for the random delays of §5.4), and commits.
 2. Checks every half second for its result.
 3. **Done:** returns `ok`.
 4. **Deadline passed and the bridge never took it:** cancels it in one update (`WHERE status = 'waiting'`). Nothing was typed, so this is `retryable`.
@@ -131,6 +151,24 @@ The bridge never starts a command after its deadline. So a late bridge cannot ty
 - Text is put in with Playwright's `insert_text`, so Sinhala, emoji, links, and zero-width spaces go in exactly. New lines use Shift+Enter. Enter sends.
 - **Files.** The bridge downloads the file from the bot (`GET /webhooks/fbweb/media/<id>`, with the secret), saves it to a temporary file, puts it in the file chooser, and sends. The temporary file is deleted. There is no saved copy at Facebook, so `upload_attachment` does nothing and there is no warm-up.
 - **Speed limit.** At most 20 sends a minute (a setting). The bot waits rather than rushing.
+
+### 5.4 Random delays
+
+Every wait is a random time inside a range, so no two actions take the same time. The ranges are settings on the browser Page screen; these are the defaults:
+
+| Moment | Default range | Notes |
+| --- | --- | --- |
+| Between any two clicks or key presses | 0.4 to 1.5 s | |
+| Before opening a changed chat | 1 to 4 s | |
+| "Reading" before typing a reply | 2 to 8 s | Counted from when the chat was opened, so time already spent counts. |
+| Typing | 1.5 to 6 s, longer for longer text | The typing dots show while the bridge waits; then the text is put in at once. Typing letter by letter would take minutes for long Sinhala messages. |
+| Between bubbles of one reply | 1 to 3 s | |
+| Between inbox checks | 2 to 5 s | |
+| A short break | every 20 to 40 minutes, 30 to 120 s with no reading or sending | Commands wait during the break. |
+
+- The mouse moves to a button in a few small steps before a click, instead of jumping.
+- The ranges add time: a short reply takes about 6 to 20 seconds from the customer's message. That is still far faster than staff today.
+- Tests set every range to zero, so they stay fast. Only the code that picks the times is tested with real ranges.
 
 ### 5.3 Buttons as a numbered list
 
@@ -169,7 +207,7 @@ CREATE TABLE fbweb_commands (
   id              bigserial PRIMARY KEY,
   page_id         text NOT NULL REFERENCES pages(id),
   conversation_id bigint REFERENCES conversations(id),
-  kind            text NOT NULL CHECK (kind IN ('send_text','send_file','mark_handoff','label_remove')),
+  kind            text NOT NULL CHECK (kind IN ('send_text','send_file','send_test','mark_handoff','label_remove')),
   payload         jsonb NOT NULL,     -- chat id, text or media id; no customer name
   status          text NOT NULL DEFAULT 'waiting'
                   CHECK (status IN ('waiting','running','done','failed','cancelled')),
@@ -183,6 +221,8 @@ CREATE TABLE fbweb_commands (
 CREATE INDEX fbweb_commands_waiting ON fbweb_commands (page_id, id) WHERE status = 'waiting';
 ```
 
+- `pages` gets `fbweb_mode text NOT NULL DEFAULT 'off' CHECK (fbweb_mode IN ('off','test','live'))`, `fbweb_test_psid text` (the chosen test chat), `fbweb_session text` (the bridge's session id), and `fbweb_test_ok_at timestamptz` (the last sent test reply in this session). They are null for other Pages.
+- The delay ranges of §5.4 are stored in `pages.fbweb_delays jsonb`, read by the bridge from the heartbeat answer.
 - `automation_blockers` gets the kinds `WEB_LOGIN` and `WEB_BROKEN`, both Page-only, like `TG_AUTH`.
 - Finished commands older than 7 days are deleted by the existing retention purge. The text in a command is customer-facing message text, which is already stored with the send.
 
@@ -192,11 +232,11 @@ All need the header `X-Fbweb-Secret`, compared with `hmac.compare_digest`. Missi
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /webhooks/fbweb/events` | A list of bubbles for one chat. Normalizes them (§4.2) and calls `ingest_batch`, with the same 200 and 503 rules as Meta. Only for a Page of channel `fbweb` that exists and is not removed. |
+| `POST /webhooks/fbweb/events` | A list of bubbles for one chat. Normalizes them (§4.2) and calls `ingest_batch`, with the same 200 and 503 rules as Meta. Only for a Page of channel `fbweb` that exists and is not removed. In `test` mode, only the test chat is saved; in `off` mode, nothing. |
 | `POST /webhooks/fbweb/commands/next` | Takes the oldest waiting command of the Page whose deadline has not passed (`FOR UPDATE SKIP LOCKED`), marks it `running`, returns it. Empty answer if none. |
 | `POST /webhooks/fbweb/commands/<id>/result` | Saves the result. A login or screen problem opens the blocker (§5.1). |
 | `GET /webhooks/fbweb/media/<id>` | The file of a message part, for a running `send_file` command only. |
-| `POST /webhooks/fbweb/heartbeat` | Saves the bridge's state in `heartbeats` (`fbweb:<page>`). A `login_needed` or `broken` state opens the blocker. |
+| `POST /webhooks/fbweb/heartbeat` | Saves the bridge's state in `heartbeats` (`fbweb:<page>`). A `login_needed` or `broken` state opens the blocker. A new session id sets the mode to `test` (§4.4). The answer gives the bridge its mode, the test chat, and the delay ranges. |
 
 If the bridge runs on another computer, the tunnel also routes the path `webhooks/fbweb` (as B4.3 did for Telegram).
 
@@ -209,6 +249,8 @@ If the bridge runs on another computer, the tunnel also routes the path `webhook
 ### 7.4 Dashboard
 
 - **Pages:** **Add a Facebook Page (browser)** with the Page id and name. It starts paused with `NO_CAP`, like any new Page. The channel column shows *Facebook (browser)*.
+- **Start check panel** (§4.4): the mode in large letters (Off, Test, Live), the list of recent chats to choose the test chat, **Send test reply** with its result, **Start full automation** (enabled only after a sent test reply in this login), and **Stop**.
+- **Delays:** the ranges of §5.4, with a **Reset to defaults** button.
 - **Browser Page screen:** shows the bridge state: last heartbeat, logged in or not, last inbox read, sends in the last hour, and the last error. It hides the token, menu, ice breakers, start message, profile push, and label setup.
 - **Conversation:** says *Open this chat in Business Suite; it is unread and has the Human Needed label*.
 - **Messages:** the editor checks the 2,000 characters with the numbered list.
@@ -231,10 +273,11 @@ Meta labels by API, milestone labels, the Messenger profile (menu, Get Started, 
 Tests are mandatory, as for every module.
 
 - **Fake inbox.** `tests/fakes/fbweb_inbox/`: a small local web page that looks like the parts of Business Suite the script reads (chat list, chat, text box, file chooser, unread, labels). Test code can add incoming messages, break a screen part, or show a login page. It records what was typed and clicked. It uses the same `selectors.py`.
-- **Unit:** bubble to event (each kind, bot versus staff); event keys; number and button-words matching (each language, too-big numbers, no list before); the numbered list in the text and the 2,000 limit; command results to outcomes; secret check; the deadline rule; the bridge's local memory.
-- **Integration (PostgreSQL):** the endpoints; a waiting command cancelled at the deadline is `retryable`; a taken command with no result is `uncertain` and goes to staff; two bridges never take the same command; a handoff adds `mark_handoff` (not for staff takeover); Return to bot adds `label_remove`; login and screen blockers pause only that Page and alert; a missing heartbeat alerts; Messenger and Telegram Pages are unchanged.
+- **Unit:** the random delay picker stays inside each range and the typing time grows with length; the mode rules (a new session goes back to `test`, Start needs a sent test reply in this session);
+  bubble to event (each kind, bot versus staff); event keys; number and button-words matching (each language, too-big numbers, no list before); the numbered list in the text and the 2,000 limit; command results to outcomes; secret check; the deadline rule; the bridge's local memory.
+- **Integration (PostgreSQL):** the endpoints; a waiting command cancelled at the deadline is `retryable`; a taken command with no result is `uncertain` and goes to staff; two bridges never take the same command; a handoff adds `mark_handoff` (not for staff takeover); Return to bot adds `label_remove`; login and screen blockers pause only that Page and alert; a missing heartbeat alerts; in `test` mode only the test chat is saved and answered; a new session id or a blocker sets `test` and cancels waiting commands; Start is refused without a sent test reply; chats that waited during `test` are not answered after Start; Messenger and Telegram Pages are unchanged.
 - **Bridge with Playwright** against the fake inbox: reads new messages once, skips unchanged rows, sends text with Sinhala and emoji, sends a picture, marks unread and adds the label, stops on a login page, reports a missing screen part.
-- **Acceptance T24** in the full test stack with the fake inbox: a greeting with the name and the numbered list; `2` and the button words both work; an image and a request for a person go to staff, unread, with the label; a staff message takes over; Return to bot removes the label; a lost login pauses only this Page.
+- **Acceptance T24** in the full test stack with the fake inbox: after login nothing is answered; a test reply reaches the chosen chat; Start turns on full automation; a greeting with the name and the numbered list; `2` and the button words both work; an image and a request for a person go to staff, unread, with the label; a staff message takes over; Return to bot removes the label; a lost login pauses only this Page.
 - `make ci` installs Playwright's Chromium for these tests. The bridge's packages are an optional group (`fbweb`), so the Docker image does not grow.
 
 ## 10. Build stages
@@ -262,10 +305,10 @@ These would be added to the implementation plan as B5, S30, and S31.
 | 30.4 | Endpoints (§7.2), bubble normalization, and the heartbeat. Fake inbox page. | |
 | 30.5 | `app/fbweb/client.py`: the command queue with the deadline and cancel rules (§5.1), files by download (§5.2), and the channel choice in the send handler. | |
 | 30.6 | Buttons as a numbered list in sending, the number and button-words matching before rules (§5.3), and the editor's length check. | |
-| 30.7 | Handoff and Return to bot commands (§6). Alerts and Spend wording (§7.3). | |
-| 30.8 | The bridge (§4): login command, loop, `selectors.py`, local memory, speed limit, heartbeat, typing and files. | |
-| 30.9 | Dashboard (§7.4). Runbook: install and start the bridge, log in, what to do when it says login needed or screen changed, what staff do (unread chats, the label, Return to bot), and how to stop it. | runbook section |
-| 30.10 | Tests (§9) and acceptance T24. Then a scripted session on the test Page with the API Page paused (so only one path answers): greeting with name and the list, a number and button words, a language switch, an image, a request for a person, a staff reply, Return to bot, a picture and a recording, logging out on purpose and resuming. | backlog results |
+| 30.7 | Handoff and Return to bot commands (§6). Alerts and Spend wording (§7.3). The modes and the start check (§4.4). | |
+| 30.8 | The bridge (§4): login command, loop, `selectors.py`, local memory, speed limit, heartbeat, session id, typing and files, and the random delays (§5.4). | |
+| 30.9 | Dashboard (§7.4), with the start check panel and the delay settings. Runbook: install and start the bridge, log in, do the start check, what to do when it says login needed or screen changed, what staff do (unread chats, the label, Return to bot), and how to stop it. | runbook section |
+| 30.10 | Tests (§9) and acceptance T24. Then a scripted session on the test Page with the API Page paused (so only one path answers): the start check (nothing answered before Start, the test reply, Start), greeting with name and the list, a number and button words, a language switch, an image, a request for a person, a staff reply, Return to bot, a picture and a recording, logging out on purpose and resuming. | backlog results |
 
 **Done when:** T24 passes, the scripted session passes on the test Page, Messenger API and Telegram behaviour is unchanged, and the stage gate passes.  
 **Tag:** `stage-30`.
@@ -293,7 +336,7 @@ These would be added to the implementation plan as B5, S30, and S31.
 
 1. Add the real Page as a browser Page. Copy the messages from the test Page (or import the CSV), check them, enable them, set a cap, and use `MODE=rules_only`.
 2. Turn off the real Page's own automatic replies (B5.3).
-3. Start the bridge. Send test messages from a staff phone.
+3. Start the bridge, log in, and do the start check (§4.4) with a staff phone as the test chat. Then press **Start**.
 4. Watch the first hours with the user: the queue, unread and labelled chats, reviews, alerts, and the bridge's speed.
 5. Daily until Meta verification passes: review all replies, fix triggers and messages, and check for any Facebook warning on the staff account.
 
@@ -303,11 +346,11 @@ These would be added to the implementation plan as B5, S30, and S31.
 
 | Risk | What could happen | What we do |
 | --- | --- | --- |
-| **Meta's rules** | Meta does not allow automated use of its website. It could warn, limit, or lock the staff account, and in a bad case the Page. | Visible Chrome, normal speed, short pauses, a speed limit, one computer and one network. Watch for warnings daily. Stop at the first warning and ask the user. |
+| **Meta's rules** | Meta does not allow automated use of its website. It could warn, limit, or lock the staff account, and in a bad case the Page. | Visible Chrome, random delays and breaks (§5.4), a speed limit, one computer and one network. Watch for warnings daily. Stop at the first warning and ask the user. |
 | **Staff account** | That person could lose their own Facebook account (user's choice, 2026-12-20). | The owner knows the risk before B5.1. Switching later to a separate account needs only a new login. |
 | **Facebook changes its screen** | The bridge stops reading or sending. | Everything it looks at is in one file. It notices, pauses the Page, and alerts. Staff answer by hand until it is fixed. |
 | **Security checks** | Facebook asks for a code or a check, and the bridge stops. | It pauses the Page and alerts *Login needed*. A person logs in again with `bridge login`. |
-| **Speed** | One window does one thing at a time. At busy times replies are slower. The October data shows about 200 new chats and 780 customer messages a day. | Measure in S30.1 check 11. Commands go before inbox reads. |
+| **Speed** | One window does one thing at a time, and the random delays add time. At busy times replies are slower. The October data shows about 200 new chats and 780 customer messages a day. | Measure in S30.1 check 11. Commands go before inbox reads. |
 | **Bot and person on one account** | A staff message could be taken for the bot's, or the other way. | The bridge's own sent list decides (§4.2). Only an exact copy within 15 minutes counts as the bot's. |
 | **Computer off or asleep** | No automated replies. | Heartbeat alert after 2 minutes. Staff answer as today. |
 | **No carry-over** | Browser chats use a different customer id than the API. | At the switch, staff see older chats in Business Suite as always; the bot starts fresh (§12). |
